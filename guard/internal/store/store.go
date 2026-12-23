@@ -153,11 +153,12 @@ func protect(path string) error {
 	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err == nil {
 		err = file.Close()
-	} else if errors.Is(err, fs.ErrExist) {
-		var info fs.FileInfo
-		if info, err = os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+	} else if info, missing := os.Lstat(path); missing == nil {
+		// It exists. Systems report a folder in this place in different ways.
+		if !info.Mode().IsRegular() {
 			return errors.New("store: the database is not a normal file")
 		}
+		err = nil
 	}
 	if err != nil {
 		return withoutPath("the database file cannot be made", err)
