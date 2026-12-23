@@ -1,0 +1,288 @@
+package decision
+
+import (
+	"encoding/json"
+	"math/rand/v2"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
+)
+
+func engine(t testing.TB, policies ...contracts.Policy) *Engine {
+	t.Helper()
+	made, err := New(policies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return made
+}
+
+func builtIn(t testing.TB, more ...contracts.Policy) *Engine {
+	t.Helper()
+	policies, err := BuiltIn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return engine(t, append(policies, more...)...)
+}
+
+func effect(kind string, labels ...string) contracts.Effect {
+	return contracts.Effect{Type: kind, Certainty: "exact", Target: contracts.Target{Kind: "path", Value: "C:/work/a.txt", Labels: labels}}
+}
+
+func ask(effects ...contracts.Effect) Question {
+	return Question{
+		UserID: "usr_local", Connector: "test", AgentProduct: "test",
+		Tool: &contracts.EventTool{Kind: "shell", Name: "Bash"}, Effects: effects,
+	}
+}
+
+func askWith(labels []string, effects ...contracts.Effect) Question {
+	q := ask(effects...)
+	q.Labels = labels
+	return q
+}
+
+// broken fits the schema, but fails when it runs: the number becomes too large.
+func broken(id string) contracts.Policy {
+	return policy(id, message, `forbid (principal, action == Pharos::Action::"delete", resource) when { 9223372036854775807 + 1 == 0 };`)
+}
+
+func approval(id, notes, action string) contracts.Policy {
+	return policy(id, message+` @on_deny("ask_approval") `+notes, `forbid (principal, action == Pharos::Action::"`+action+`", resource);`)
+}
+
+func TestDecide(t *testing.T) {
+	allow := policy("allow", "", permitAll)
+	redact := policy("redact", message+` @on_deny("redact")`, forbidReads)
+	block := policy("block", message, forbidReads)
+	notice := policy("notice", message, permitAll)
+	cases := []struct {
+		name      string
+		policies  []contracts.Policy
+		question  Question
+		decision  string
+		approvers string
+		reason    string
+		ids       string
+		message   bool
+	}{
+		{"allowed", []contracts.Policy{allow}, ask(effect("read")), "allow", "", "policy", "allow", false},
+		{"notice", []contracts.Policy{allow, notice}, ask(effect("read")), "allow", "", "policy", "notice", true},
+		{"no policies at all", nil, ask(effect("read")), "deny", "security", "no_matching_policy", "", true},
+		{"nothing allows it", []contracts.Policy{block}, ask(effect("write")), "deny", "security", "no_matching_policy", "", true},
+		{"redact", []contracts.Policy{allow, redact}, ask(effect("read")), "transform", "", "policy", "redact", true},
+		{"approval is stricter than redact", []contracts.Policy{allow, redact, approval("ask", "", "read")}, ask(effect("read")), "deny", "security", "policy", "ask", true},
+		{"block is stricter than approval", []contracts.Policy{allow, block, approval("ask", "", "read")}, ask(effect("read")), "deny", "", "policy", "block", true},
+		{"one bad effect is enough", []contracts.Policy{allow, block}, ask(effect("write"), effect("read"), effect("write")), "deny", "", "policy", "block", true},
+		{"two groups", []contracts.Policy{allow, approval("b", `@approver("hr")`, "read"), approval("a", `@approver("finance")`, "write")}, ask(effect("read"), effect("write")), "deny", "finance hr", "policy", "a b", true},
+		{"a group replaces self", []contracts.Policy{allow, approval("b", `@approver("self")`, "read"), approval("a", `@approver("hr")`, "read")}, ask(effect("read")), "deny", "hr", "policy", "a b", true},
+		{"only self", []contracts.Policy{allow, approval("a", `@approver("self")`, "read"), approval("b", `@approver("self")`, "read")}, ask(effect("read")), "deny", "self", "policy", "a b", true},
+		{"no match and self", []contracts.Policy{approval("a", `@approver("self")`, "read")}, ask(effect("read"), effect("write")), "deny", "security", "policy", "a", true},
+		{"broken policy", []contracts.Policy{allow, broken("broken")}, ask(effect("delete")), "deny", "", "policy_error", "broken", true},
+		{"broken policy hides a block", []contracts.Policy{allow, block, broken("broken")}, ask(effect("read"), effect("delete")), "deny", "", "policy_error", "broken", true},
+		{"broken policy about something else", []contracts.Policy{allow, broken("broken")}, ask(effect("read")), "allow", "", "policy", "allow", false},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			got := engine(t, test.policies...).Decide(test.question)
+			if got.Decision != test.decision || strings.Join(got.Approvers, " ") != test.approvers ||
+				got.ReasonCode != test.reason || strings.Join(got.PolicyIDs, " ") != test.ids || (got.Message != nil) != test.message {
+				t.Errorf("got %+v", got)
+			}
+		})
+	}
+}
+
+func TestMessageComesFromTheLowestID(t *testing.T) {
+	named := func(id string) contracts.Policy {
+		return policy(id, `@what("`+id+`") @why("Y") @next("N")`, forbidAll)
+	}
+	for _, order := range [][]string{{"a", "b", "c"}, {"c", "b", "a"}, {"b", "a", "c"}} {
+		var policies []contracts.Policy
+		for _, id := range order {
+			policies = append(policies, named(id))
+		}
+		if got := engine(t, policies...).Decide(ask(effect("read"))); got.Message.What != "a" {
+			t.Errorf("order %v: the message comes from %q", order, got.Message.What)
+		}
+	}
+}
+
+func TestNonsenseIsDenied(t *testing.T) {
+	made := engine(t, policy("allow", "", permitAll))
+	unknown := func(change func(*Question)) Question {
+		q := ask(effect("read"))
+		change(&q)
+		return q
+	}
+	cases := map[string]Question{
+		"no effect":              ask(),
+		"unknown effect":         ask(effect("read"), effect("teleport")),
+		"the group as an effect": ask(effect("any_effect")),
+		"a message as an effect": ask(effect("submit_prompt")),
+		"unknown certainty":      unknown(func(q *Question) { q.Effects[0].Certainty = "Exact" }),
+		"unknown session label":  unknown(func(q *Question) { q.Labels = []string{"confidental"} }),
+		"unknown target label":   ask(effect("write", "Secret")),
+		"no tool":                unknown(func(q *Question) { q.Tool = nil }),
+		"effect and message":     unknown(func(q *Question) { q.Prompt = &Prompt{} }),
+		"message with a tool":    unknown(func(q *Question) { q.Prompt, q.Effects = &Prompt{}, nil }),
+		"unknown message label":  {Prompt: &Prompt{Labels: []string{"x"}}},
+		"empty question":         {},
+	}
+	for name, question := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := made.Decide(question)
+			if got.Decision != "deny" || got.ReasonCode != "unreadable_action" || !slices.Equal(got.Approvers, []string{"security"}) || got.Message == nil {
+				t.Errorf("got %+v", got)
+			}
+		})
+	}
+	if got := made.Decide(askWith([]string{"secret", "x"}, effect("read"))); !slices.Equal(got.Labels, []string{"secret"}) {
+		t.Errorf("the answer lists an unknown label: %v", got.Labels)
+	}
+	if got := made.Decide(Question{Prompt: &Prompt{}}); got.Decision != "allow" {
+		t.Errorf("a plain message was not allowed: %+v", got)
+	}
+}
+
+func TestWhatTheActionReadsCounts(t *testing.T) {
+	made := builtIn(t)
+	send := effect("send_external")
+	cases := []struct {
+		name     string
+		question Question
+		decision string
+		labels   string
+	}{
+		{"sends nothing private", ask(effect("read"), send), "allow", ""},
+		{"reads and sends in one command", ask(effect("read", "confidential"), send), "deny", "confidential"},
+		{"in the other order", ask(send, effect("read", "confidential")), "deny", "confidential"},
+		{"fetches and deletes in one command", ask(effect("fetch_external", "untrusted_content"), effect("delete")), "deny", "untrusted_content"},
+		{"only writes to a private place", ask(effect("write", "confidential"), send), "allow", ""},
+		{"the session read it earlier", askWith([]string{"secret", "secret"}, send), "deny", "secret"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			got := made.Decide(test.question)
+			if got.Decision != test.decision || strings.Join(got.Labels, " ") != test.labels {
+				t.Errorf("got %+v", got)
+			}
+		})
+	}
+}
+
+// everyQuestion lists each combination that the built-in policies can tell apart.
+func everyQuestion() []Question {
+	names := []string{"confidential", "personal_data", "secret", "untrusted_content"}
+	effects := []string{"read", "fetch_external", "write", "delete", "execute", "send_external", "install_package", "change_permissions", "change_persistence", "spend"}
+	var questions []Question
+	for bits := range 1 << len(names) {
+		labels := []string{}
+		for i, name := range names {
+			if bits&(1<<i) != 0 {
+				labels = append(labels, name)
+			}
+		}
+		questions = append(questions,
+			Question{UserID: "usr_local", Connector: "test", AgentProduct: "test", Labels: labels, Prompt: &Prompt{}},
+			Question{UserID: "usr_local", Connector: "test", AgentProduct: "test", Prompt: &Prompt{Labels: labels}})
+		for _, name := range effects {
+			for _, certainty := range []string{"exact", "partial", "unknown"} {
+				one := effect(name)
+				one.Certainty = certainty
+				questions = append(questions, askWith(labels, one), askWith(labels, effect("read"), one))
+			}
+		}
+	}
+	return questions
+}
+
+func TestSameAnswerInAnyOrder(t *testing.T) {
+	policies, err := BuiltIn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	policies = append(policies, approval("zz.one", `@approver("hr")`, "send_external"), approval("aa.two", `@approver("finance")`, "send_external"),
+		policy("notice", message, permitAll), broken("broken"))
+	questions := []Question{
+		askWith([]string{"confidential"}, effect("send_external"), effect("read")),
+		askWith([]string{"untrusted_content"}, effect("delete"), effect("write")),
+		ask(effect("write"), effect("read")),
+		{Prompt: &Prompt{Labels: []string{"secret"}}},
+	}
+	var want []Answer
+	for _, question := range questions {
+		want = append(want, engine(t, policies...).Decide(question))
+	}
+	random := rand.New(rand.NewPCG(1, 2)) // a fixed start, so a failure can be repeated
+	for range 1000 {
+		random.Shuffle(len(policies), func(i, j int) { policies[i], policies[j] = policies[j], policies[i] })
+		made := engine(t, policies...)
+		for i, question := range questions {
+			effects := slices.Clone(question.Effects)
+			random.Shuffle(len(effects), func(i, j int) { effects[i], effects[j] = effects[j], effects[i] })
+			question.Effects = effects
+			if got := made.Decide(question); !reflect.DeepEqual(got, want[i]) {
+				t.Fatalf("question %d: got %+v, first answer was %+v", i, got, want[i])
+			}
+		}
+	}
+}
+
+// How strict an answer is: allow, notice, transform, approval, block.
+func strictnessOf(answer Answer) int {
+	switch {
+	case answer.Decision == "deny" && answer.Approvers == nil:
+		return 4
+	case answer.Decision == "deny":
+		return 3
+	case answer.Decision == "transform":
+		return 2
+	case answer.Message != nil:
+		return 1
+	}
+	return 0
+}
+
+func TestOneMoreForbidNeverLoosens(t *testing.T) {
+	before := builtIn(t)
+	for _, onDeny := range []string{"block", "ask_approval", "redact"} {
+		after := builtIn(t, policy("extra", message+` @on_deny("`+onDeny+`")`,
+			`forbid (principal, action, resource) when { context.labels.contains("personal_data") };`))
+		for _, question := range everyQuestion() {
+			if a, b := before.Decide(question), after.Decide(question); strictnessOf(b) < strictnessOf(a) {
+				t.Fatalf("%s: %+v became %+v for %+v", onDeny, a, b, question)
+			}
+		}
+	}
+}
+
+func TestPoliciesKnowEveryEffect(t *testing.T) {
+	data, err := os.ReadFile(root + "contracts/schemas/common.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var common struct {
+		Defs map[string]struct {
+			Enum []string `json:"enum"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(data, &common); err != nil {
+		t.Fatal(err)
+	}
+	want := append([]string{"submit_prompt", "any_effect"}, common.Defs["effect_type"].Enum...)
+	var have []string
+	for id := range engine(t).actions {
+		have = append(have, string(id.ID))
+	}
+	slices.Sort(want)
+	slices.Sort(have)
+	if len(want) != 12 || !slices.Equal(want, have) {
+		t.Errorf("contract: %v\npolicies: %v", want, have)
+	}
+}
