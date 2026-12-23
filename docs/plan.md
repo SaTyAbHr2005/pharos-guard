@@ -170,7 +170,7 @@ These five connectors come first because they can be tested without a company co
 
 **Tasks**
 
-- [ ] M4.1 Handle paths: absolute form, links resolved, Windows and Linux rules
+- [ ] M4.1 Handle paths: absolute form, links resolved, Windows and Linux rules. Choose one fixed spelling for paths and domains, write it in contracts section 11, and test that `c:/HR/pay.csv` cannot slip past a policy about `C:/hr/*`
 - [ ] M4.2 Write the first analyser: files, web addresses, MCP tool settings, and the simple form of common commands in Bash and PowerShell, such as `cat`, `cp`, `rm`, `curl`, `wget`, `git push`, `pip install` and `npm install`. A plain command it does not know gets certainty `partial`. Anything it cannot read gets `unknown`
 - [ ] M4.3 Add the self-protection check
 - [ ] M4.4 Store sessions and labels in SQLite, following the label rules

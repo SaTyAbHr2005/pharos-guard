@@ -521,6 +521,7 @@ Policies are written in Cedar. **The files in `policies/` win, and this section 
 | [`policies/pharos.cedarschema`](../policies/pharos.cedarschema) | Everything a policy can ask about |
 | `policies/builtin/<policy ID>.cedar` | The built-in policies, one in each file |
 | `policies/tests/<policy ID>.json` | The tests of each built-in policy |
+| `guard/internal/decision/policies/` | A copy that is built into the program, because Go can only include files from its own folder. A test fails when the two differ |
 
 ### What a policy can ask about
 
@@ -535,6 +536,8 @@ Policies are written in Cedar. **The files in `policies/` win, and this section 
 | `context.connector`, `context.agent_product` | Where the action came from |
 | `context.certainty`, `context.tool_kind`, `context.tool_name` | Only for effects. A message has no tool |
 | `context.mcp_server` | Only for effects, and only when there is one. Ask `context has mcp_server` first |
+
+**Cedar compares text letter by letter.** For a policy, `C:/hr/pay.csv` and `c:/HR/pay.csv` are different. So every path and domain must reach the policies in one fixed spelling. M4 decides which one and writes it here.
 
 A policy that uses one of the last two rows must say which effects it is about, for example with `any_effect`. Otherwise it is refused.
 
