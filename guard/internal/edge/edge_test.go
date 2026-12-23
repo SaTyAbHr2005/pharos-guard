@@ -245,9 +245,9 @@ func TestSelfProtection(t *testing.T) {
 	open := start(t, func(files *local.Files) {
 		files.Policies = []contracts.Policy{{ID: "x", Mode: "enforce", Cedar: `@id("x") @title("x") permit (principal, action, resource);`}}
 	})
-	expect(t, "with a policy that allows everything",
-		open.decide(t, call(t, newID(t, "ses"), "file_write", "Write", map[string]string{"file_path": filepath.ToSlash(open.files.Folder) + "/token"})),
-		"deny", "self_protection")
+	write := call(t, newID(t, "ses"), "file_write", "Write", map[string]string{"file_path": "token"})
+	*write.Tool.Cwd = filepath.ToSlash(open.files.Folder)
+	expect(t, "with a policy that allows everything", open.decide(t, write), "deny", "self_protection")
 }
 
 func TestLabelsAfterATool(t *testing.T) {
