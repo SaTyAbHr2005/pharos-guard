@@ -2,7 +2,7 @@
 
 One place to see what people ask AI agents and what the agents do, to stop risky actions, and to explain why in plain words. It is designed for many agents, not for one vendor.
 
-> **Status: design.** Nothing here runs yet. The [plan](docs/plan.md) shows what is built.
+> **Status: design.** Pharos does not watch or stop any agent yet. Only the project setup exists. The [plan](docs/plan.md) shows what is built.
 
 ## What it is for
 
@@ -47,6 +47,17 @@ What each one lets Pharos see and stop is listed in [connector facts](docs/conne
 - See personal devices, personal accounts or agents that are not connected.
 - See everything that happens inside a vendor's own cloud.
 - Replace a sandbox or limited permissions. Pharos is a guardrail and can be bypassed.
+
+## Developing
+
+You need Go 1.27.5 or newer and Python 3.11, both on your PATH. No virtual environment is used.
+
+```powershell
+py -3.11 -m pip install -r server/requirements-dev.txt
+py -3.11 scripts/check.py
+```
+
+On Linux, use `python3.11` instead of `py -3.11`. The second command checks formatting, linting and tests for every part.
 
 ## Security
 
