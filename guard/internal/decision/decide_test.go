@@ -176,6 +176,46 @@ func TestWhatTheActionReadsCounts(t *testing.T) {
 	}
 }
 
+func TestSilentPolicies(t *testing.T) {
+	allow := policy("allow", "", permitAll)
+	cases := []struct {
+		name     string
+		policies []contracts.Policy
+		question Question
+		want     string
+	}{
+		{"would block", []contracts.Policy{allow, silent(policy("s", message, forbidReads))}, ask(effect("read")), "s"},
+		{"would block something else", []contracts.Policy{allow, silent(policy("s", message, forbidReads))}, ask(effect("write")), ""},
+		{"already blocked", []contracts.Policy{allow, policy("b", message, forbidReads), silent(policy("s", message, forbidReads))}, ask(effect("read")), ""},
+		{"approval becomes a block", []contracts.Policy{allow, approval("a", "", "read"), silent(policy("s", message, forbidReads))}, ask(effect("read")), "s"},
+		{"one more approver", []contracts.Policy{allow, approval("a", "", "read"), silent(approval("s", `@approver("hr")`, "read"))}, ask(effect("read")), "s"},
+		{"the same approver", []contracts.Policy{allow, approval("b", "", "read"), silent(approval("a", "", "read"))}, ask(effect("read")), ""},
+		{"would show a notice", []contracts.Policy{allow, silent(policy("s", message, permitAll))}, ask(effect("read")), "s"},
+		{"would allow", []contracts.Policy{silent(allow)}, ask(effect("read")), "allow"},
+		{"would allow one of two effects", []contracts.Policy{approval("a", `@approver("self")`, "read"), silent(policy("s", "", `permit (principal, action == Pharos::Action::"write", resource);`))}, ask(effect("read"), effect("write")), "s"},
+		{"broken", []contracts.Policy{allow, silent(broken("s"))}, ask(effect("delete")), "s"},
+		{"each is tried alone", []contracts.Policy{allow, silent(policy("s2", message, forbidReads)), silent(policy("s1", message, forbidAll))}, ask(effect("read")), "s1 s2"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			var enforced []contracts.Policy
+			for _, p := range test.policies {
+				if p.Mode == "enforce" {
+					enforced = append(enforced, p)
+				}
+			}
+			got := engine(t, test.policies...).Decide(test.question)
+			if strings.Join(got.SilentPolicyIDs, " ") != test.want {
+				t.Errorf("silent policies: %v, want %q", got.SilentPolicyIDs, test.want)
+			}
+			got.SilentPolicyIDs = []string{}
+			if without := engine(t, enforced...).Decide(test.question); !reflect.DeepEqual(got, without) {
+				t.Errorf("a silent policy changed the answer from %+v to %+v", without, got)
+			}
+		})
+	}
+}
+
 // everyQuestion lists each combination that the built-in policies can tell apart.
 func everyQuestion() []Question {
 	names := []string{"confidential", "personal_data", "secret", "untrusted_content"}
@@ -208,7 +248,7 @@ func TestSameAnswerInAnyOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	policies = append(policies, approval("zz.one", `@approver("hr")`, "send_external"), approval("aa.two", `@approver("finance")`, "send_external"),
-		policy("notice", message, permitAll), broken("broken"))
+		policy("notice", message, permitAll), broken("broken"), silent(policy("quiet.one", message, forbidAll)), silent(policy("quiet.two", message, forbidReads)))
 	questions := []Question{
 		askWith([]string{"confidential"}, effect("send_external"), effect("read")),
 		askWith([]string{"untrusted_content"}, effect("delete"), effect("write")),

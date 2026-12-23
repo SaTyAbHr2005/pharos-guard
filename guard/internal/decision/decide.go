@@ -53,7 +53,9 @@ type Answer struct {
 	ReasonCode string
 	Message    *contracts.Message
 	PolicyIDs  []string
-	Labels     []string // every label that counted
+	// Policies in silent mode that would have changed the answer.
+	SilentPolicyIDs []string
+	Labels          []string // every label that counted
 }
 
 // Answers that do not come from a policy. The texts are in docs/contracts.md.
@@ -83,12 +85,34 @@ func (e *Engine) Decide(q Question) Answer {
 		message := unreadable
 		return Answer{
 			Decision: "deny", Approvers: []string{defaultApprover}, ReasonCode: "unreadable_action",
-			Message: &message, PolicyIDs: []string{}, Labels: labels,
+			Message: &message, PolicyIDs: []string{}, SilentPolicyIDs: []string{}, Labels: labels,
 		}
 	}
 	answer := e.ask(requests, e.enforce)
+	answer.SilentPolicyIDs = e.trySilent(requests, answer)
 	answer.Labels = labels
 	return answer
+}
+
+// trySilent tries each silent policy alone, on top of the enforced ones, and
+// returns those that would have changed the answer. Another wording is no change.
+func (e *Engine) trySilent(requests []request, answer Answer) []string {
+	var changed []string
+	for _, policy := range e.silent {
+		alone := policyList{policy}
+		if !slices.ContainsFunc(requests, func(r request) bool {
+			_, details := cedar.Authorize(alone, r.entities, r.Request)
+			return len(details.Reasons)+len(details.Errors) > 0
+		}) {
+			continue // it says nothing about this action
+		}
+		other := e.ask(requests, slices.Concat(e.enforce, alone))
+		if other.Decision != answer.Decision || !slices.Equal(other.Approvers, answer.Approvers) ||
+			(other.Message == nil) != (answer.Message == nil) {
+			changed = append(changed, string(policy.id))
+		}
+	}
+	return unique(changed)
 }
 
 // request is one question for Cedar, with the entities it is about.
