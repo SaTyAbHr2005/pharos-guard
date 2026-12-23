@@ -617,3 +617,25 @@ func prefill(b *testing.B, s *Store, count int64) {
 		b.Fatal(err)
 	}
 }
+
+func TestWhatAFullBufferMayLose(t *testing.T) {
+	decided := func(decision string) contracts.Event {
+		return contracts.Event{EventType: "action_decided", Verdict: &contracts.EventVerdict{Decision: decision}}
+	}
+	for name, test := range map[string]struct {
+		event contracts.Event
+		want  bool
+	}{
+		"allowed":            {decided("allow"), true},
+		"denied":             {decided("deny"), false},
+		"cleaned":            {decided("transform"), false},
+		"a tool that ended":  {contracts.Event{EventType: "action_finished"}, true},
+		"an approval":        {contracts.Event{EventType: "approval_updated"}, false},
+		"a connector change": {contracts.Event{EventType: "connector_changed"}, false},
+		"lost events":        {contracts.Event{EventType: "edge_health"}, false},
+	} {
+		if got := droppable(test.event); got != test.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}

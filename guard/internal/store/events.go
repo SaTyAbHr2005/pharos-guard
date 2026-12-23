@@ -100,7 +100,7 @@ func droppable(event contracts.Event) bool {
 	if event.Verdict != nil {
 		return event.Verdict.Decision == "allow"
 	}
-	return event.EventType != "edge_health" && event.EventType != "connector_changed"
+	return event.EventType != "edge_health" && event.EventType != "connector_changed" && event.EventType != "approval_updated"
 }
 
 // makeRoom drops the oldest events that may be lost and records how many. It
