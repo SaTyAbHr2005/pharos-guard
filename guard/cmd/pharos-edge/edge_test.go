@@ -224,7 +224,7 @@ func TestTheRealProgram(t *testing.T) {
 		}
 	}
 	status := m.output(t, 0, "status")
-	for _, part := range []string{"ok", "base.allow", "none installed", "10 stored, 0 dropped"} {
+	for _, part := range []string{"ok", "base.allow", "prompt.no_secrets", "none installed", "10 stored, 0 dropped"} {
 		if !strings.Contains(status, part) {
 			t.Errorf("status does not say %q:\n%s", part, status)
 		}

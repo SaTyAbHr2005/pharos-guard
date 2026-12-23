@@ -95,7 +95,11 @@ func showStatus(ctx context.Context, out io.Writer) error {
 	fmt.Fprintf(table, "Pharos\t%s, since %s\n", oneLine(status.Status), oneLine(status.StartedAt))
 	fmt.Fprintf(table, "Mode\t%s\n", oneLine(status.Mode))
 	fmt.Fprintf(table, "Address\t127.0.0.1:%d\n", files.Port)
-	fmt.Fprintf(table, "Policies\t%s\n", oneLine(strings.Join(status.PolicyIDs, ", ")))
+	name := "Policies"
+	for _, id := range status.PolicyIDs {
+		fmt.Fprintf(table, "%s\t%s\n", name, oneLine(id))
+		name = ""
+	}
 	connectors := "none installed"
 	if len(status.Connectors) > 0 {
 		connectors = strings.Join(status.Connectors, ", ")
