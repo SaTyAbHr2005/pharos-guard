@@ -79,7 +79,8 @@ Example: the agent wants to run a shell command.
 7. **Policy runs once per effect.** The strictest result wins.
 8. **Connector answers** in the vendor's format. If the vendor cannot do what was decided, the fallback in section 6 applies.
 9. **An event is written** to the local buffer, then sent to the server in the background. Sending never delays the answer.
-10. **After the tool runs**, a second event records the outcome and adds labels for whatever the agent has now read.
+10. **Labels are added** to the session. What an allowed action is known to read counts at once, so a lost second message cannot hide it.
+11. **After the tool runs**, a second event records the outcome and adds labels for whatever the result holds.
 
 ### Time budget
 
@@ -142,7 +143,7 @@ An agent is protected by hooks or by the gateway, not both. Otherwise one tool c
 2. A sub-agent starts with its parent's labels.
 3. When a sub-agent returns a result, its labels are added to the parent.
 4. An approval allows one exact action. It does not remove a label.
-5. If the engine cannot tell where content came from, it adds `untrusted_content`.
+5. If the engine cannot tell where content came from, it adds `untrusted_content`. That includes the output of every program whose behaviour Pharos cannot see.
 6. The person's own message counts as something the agent reads. A password in it adds `secret`. It never adds `untrusted_content`.
 
 ### Built-in sequence rules

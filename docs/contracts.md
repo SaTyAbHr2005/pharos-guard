@@ -192,8 +192,11 @@ What an action would really do. The analyser works effects out. Connectors never
 3. A fetch can also carry data out inside its address. If the address has a query string, a fragment or a path part longer than 64 characters, add `send_external` with certainty `partial`.
 4. A web search sends its query out, so it is `fetch_external` plus `send_external` with certainty `partial`.
 5. An MCP tool's effects come from the company's settings (section 12), never from hints sent by the server. A tool with no settings is `execute` with certainty `unknown`.
-6. Compare paths in absolute form, with links resolved and forward slashes. Ignore upper and lower case on Windows. Check both the written path and the resolved path.
+6. Paths and domains use the fixed spelling from [section 11](#one-spelling-for-paths-and-domains). Check both the written path and the path after following links. When they differ, each one gets its own effect.
 7. Never run anything to find out what it does.
+8. The target of a `fetch_external` has the label `untrusted_content`. The one exception is a request that also sends data to the same place: that data leaves before the answer comes back, so the answer cannot have caused it.
+9. A path on another machine, such as `//server/share/x`, is a place like a web address. When the server is not on the trusted list, reading there is also `fetch_external`, and writing there is also `send_external`.
+10. The target of an `execute` is only the name of the program, never its arguments, because arguments can hold secrets.
 
 ## 5. Labels
 
@@ -308,7 +311,9 @@ The engine's answer to one action.
 | `unreadable_action` | The vendor message or the command could not be understood |
 | `degraded` | Something was unavailable, so the risk rule decided |
 | `approved` | An approval allowed it |
-| `approval_unavailable` | Approval was needed but cannot be requested here |
+| `approval_unavailable` | Approval was needed but cannot be requested here. It replaces every other reason except `degraded` |
+
+After a tool ran, there is nothing left to stop. The answer to `post_tool_call` is then a plain `allow` with the reason `policy` and no policy IDs. It carries the findings in the result and all labels of the session.
 
 How several results combine is defined in [architecture.md](architecture.md) section 4.
 
@@ -537,9 +542,24 @@ Policies are written in Cedar. **The files in `policies/` win, and this section 
 | `context.certainty`, `context.tool_kind`, `context.tool_name` | Only for effects. A message has no tool |
 | `context.mcp_server` | Only for effects, and only when there is one. Ask `context has mcp_server` first |
 
-**Cedar compares text letter by letter.** For a policy, `C:/hr/pay.csv` and `c:/HR/pay.csv` are different. So every path and domain must reach the policies in one fixed spelling. M4 decides which one and writes it here.
+**Cedar compares text letter by letter.** For a policy, `C:/hr/pay.csv` and `c:/HR/pay.csv` are different. So every path and domain reaches the policies in one fixed spelling. Write policies in the same spelling.
 
 A policy that uses one of the last two rows must say which effects it is about, for example with `any_effect`. Otherwise it is refused.
+
+### One spelling for paths and domains
+
+| Place | Spelling | Example |
+|---|---|---|
+| Path on Windows | Absolute, forward slashes, drive letter in upper case, the rest in lower case | `C:/hr/pay.csv` |
+| Path on another machine | Two slashes, then the server, all in lower case | `//server/share/pay.csv` |
+| Path on Linux | Absolute, upper and lower case as written | `/home/sam/Pay.csv` |
+| Path on macOS | Absolute, all in lower case, because its disks can ignore case | `/users/sam/pay.csv` |
+| Domain | Lower case, no dot at the end, no port, other alphabets in their `xn--` form | `files.example.net` |
+
+- No path has `.`, `..` or a slash at the end.
+- The form of the path and of the folder it starts from decides between Windows and Linux, not only the machine. So `hr/pay.csv` in `C:/work` is `C:/work/hr/pay.csv` everywhere.
+- `like` in a policy and `**` in a setting work on this spelling. A path label in the settings may be written in any case and with any slash.
+- A path that cannot be put in this spelling makes the action unreadable.
 
 ### Notes that Pharos reads from a policy
 
@@ -569,7 +589,7 @@ The schema cannot catch a misspelled label or site inside a rule, because both a
 
 ### From Cedar's answer to a verdict
 
-1. Check self-protection first. If a target is Pharos's own program, settings or hook configuration, deny with `self_protection`. No policy can switch this off.
+1. Check self-protection first. Deny with `self_protection` when an action touches the folder of Pharos in any way, also by reading it, because it holds the token and the keys. The same goes for changing or removing Pharos's program or hook configuration, and for removing a folder that holds one of them. When Pharos cannot see what an action does, naming the folder `.pharos` in it is enough, and so is stopping a program together with the word `pharos`. No policy can switch this off.
 2. If the question itself makes no sense, for example an effect type that does not exist, deny with `unreadable_action`, approval possible.
 3. Ask Cedar once per effect, using only policies in `enforce` mode.
 4. **If Cedar reports any policy error, deny with `policy_error`, without approval, and raise an alert.** Cedar skips a policy that fails and carries on, so a broken `forbid` would otherwise let the action through. Approval is not offered, because the broken policy may be one that never allows it. `policy_ids` names the policies that failed.
@@ -587,6 +607,11 @@ The schema cannot catch a misspelled label or site inside a rule, because both a
 | `policy_error` | Pharos stopped this action. | A company policy is broken, so Pharos cannot tell if this is allowed. | Ask the person who manages Pharos to fix the policy, then try again. |
 | `no_matching_policy` | Pharos stopped this action. | No company policy allows it. | Ask for approval, or ask the person who manages Pharos for a policy that allows it. |
 | `unreadable_action` | Pharos stopped this action. | It could not work out what the action would do. | Ask the agent to do it in simpler steps, or ask for approval. |
+| `self_protection` | Pharos stopped this action. | It touches the files or the program of Pharos itself, and agents must not do that. | If you want to change Pharos, do it yourself, outside the agent. |
+| `degraded`, denied | Pharos stopped this action. | A part of Pharos is not working, so only reading is allowed right now. | Try again later, or ask the person who manages Pharos. |
+| `degraded`, allowed | Pharos let this action through with fewer checks. | A part of Pharos is not working right now. | If you see this again, tell the person who manages Pharos. |
+
+With `approval_unavailable`, the person sees the message of the policy that stopped the action.
 
 ### What `redact` does
 
@@ -700,7 +725,11 @@ They live in `%USERPROFILE%\.pharos\` on Windows and `~/.pharos/` elsewhere. Onl
 | `policies/*.cedar` | Policies in standalone mode, one in each file, named after its ID. The first start copies the built-in ones here, so they can be read and changed |
 | `gateway.json` | The MCP servers behind the gateway. It names where a login comes from and never holds the login itself |
 | `token` | The token for the local API |
+| `device` | The ID of this device, made at the first start |
+| `keys` | The buffer key and the fingerprint key, protected as described in D-028 |
 | `edge.db` | Unsent events, session labels and the current bundle |
+
+A file that is damaged stops the edge. Pharos never replaces it, because that could lose events or quietly change what is protected.
 
 ### What `pharos-edge hook` does when something fails
 
@@ -718,7 +747,11 @@ They live in `%USERPROFILE%\.pharos\` on Windows and `~/.pharos/` elsewhere. Onl
 - Listens on `127.0.0.1` only. The default port is 47600 and can be changed.
 - Needs `Authorization: Bearer <token>`. The token is in a file that only the current user can read.
 - Rejects any request with an `Origin` header or an unexpected `Host`, so a web page cannot call it.
+- `POST /v1/decide` needs `Content-Type: application/json`. An action has at most 1 MiB.
+- An error is a problem document (RFC 9457) with `title` and `status`. It never repeats the input.
 - A caller that gets anything other than status 200 applies the risk rule.
+- In standalone mode the edge does not believe what the caller says about the person, the groups and the device. It uses its own.
+- `GET /v1/status` answers `{ "status", "mode", "started_at", "bundle_version", "policy_ids", "connectors", "keys_protected", "events" }`. `status` is `ok` or `degraded`, `keys_protected` is `dpapi` or `file`, and `events` holds `waiting`, `dropped` and `last_sequence`.
 
 An agent runs as the same user, so it could read the token. That is why this API can only ask for verdicts and add events. It cannot approve, change policy or remove a label.
 
