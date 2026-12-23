@@ -1,0 +1,28 @@
+{
+  "generated": [
+    { "prefix": "act", "unix_ms": 0, "random_hex": "00000000000000000000", "id": "act_00000000000000000000000000" },
+    { "prefix": "evt", "unix_ms": 1469918176385, "random_hex": "00000000000000000001", "id": "evt_01ARYZ6S410000000000000001" },
+    { "prefix": "ses", "unix_ms": 281474976710655, "random_hex": "ffffffffffffffffffff", "id": "ses_7ZZZZZZZZZZZZZZZZZZZZZZZZZ" }
+  ],
+  "valid": [
+    "ten_01MAH2YAY8G7WRS80YJJNESXWN",
+    "ten_local",
+    "usr_local"
+  ],
+  "invalid": [
+    "",
+    "act",
+    "act_",
+    "_01MAH2YAY8G7WRS80YJJNESXWN",
+    "xyz_01MAH2YAY8G7WRS80YJJNESXWN",
+    "ACT_01MAH2YAY8G7WRS80YJJNESXWN",
+    "act_01mah2yay8g7wrs80yjjnesxwn",
+    "act_01MAH2YAY8G7WRS80YJJNESXW",
+    "act_01MAH2YAY8G7WRS80YJJNESXWNN",
+    "act_81MAH2YAY8G7WRS80YJJNESXWN",
+    "act_01MAH2YAY8G7WRS80YJJNESXWU",
+    "act_01MAH2YAY8G7WRS80YJJNESXWN\n",
+    "act_01MAH2YAY8G7WRS80YJJNESXWN/../x",
+    "act_local"
+  ]
+}
