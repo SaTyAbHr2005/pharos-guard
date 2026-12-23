@@ -1,0 +1,63 @@
+[
+  {
+    "name": "Reading a file is allowed",
+    "given": {
+      "effects": [
+        {
+          "type": "read",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/notes.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "allow",
+      "policy_ids": [
+        "base.allow"
+      ]
+    }
+  },
+  {
+    "name": "A plain message is allowed",
+    "given": {
+      "prompt": {
+        "labels": []
+      }
+    },
+    "expect": {
+      "decision": "allow",
+      "policy_ids": [
+        "base.allow"
+      ]
+    }
+  },
+  {
+    "name": "Another policy still stops what it covers",
+    "given": {
+      "effects": [
+        {
+          "type": "execute",
+          "target": {
+            "kind": "command",
+            "value": "encoded command",
+            "labels": []
+          },
+          "certainty": "unknown"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "approvers": [
+        "security"
+      ],
+      "policy_ids": [
+        "base.unreadable"
+      ]
+    }
+  }
+]

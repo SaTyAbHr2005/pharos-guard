@@ -1,0 +1,83 @@
+[
+  {
+    "name": "An action nobody can read needs approval",
+    "given": {
+      "effects": [
+        {
+          "type": "execute",
+          "target": {
+            "kind": "command",
+            "value": "encoded command",
+            "labels": []
+          },
+          "certainty": "unknown"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "approvers": [
+        "security"
+      ],
+      "policy_ids": [
+        "base.unreadable"
+      ]
+    }
+  },
+  {
+    "name": "One unreadable part is enough",
+    "given": {
+      "effects": [
+        {
+          "type": "read",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/notes.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "execute",
+          "target": {
+            "kind": "command",
+            "value": "encoded command",
+            "labels": []
+          },
+          "certainty": "unknown"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "approvers": [
+        "security"
+      ],
+      "policy_ids": [
+        "base.unreadable"
+      ]
+    }
+  },
+  {
+    "name": "A script that is partly understood may run",
+    "given": {
+      "effects": [
+        {
+          "type": "execute",
+          "target": {
+            "kind": "command",
+            "value": "python report.py",
+            "labels": []
+          },
+          "certainty": "partial"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "allow",
+      "policy_ids": [
+        "base.allow"
+      ]
+    }
+  }
+]

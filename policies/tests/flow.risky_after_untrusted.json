@@ -1,0 +1,133 @@
+[
+  {
+    "name": "Deleting a file after outside content needs a yes from the person",
+    "given": {
+      "labels": [
+        "untrusted_content"
+      ],
+      "effects": [
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/notes.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "approvers": [
+        "self"
+      ],
+      "policy_ids": [
+        "flow.risky_after_untrusted"
+      ]
+    }
+  },
+  {
+    "name": "Changing who may open a file after outside content needs a yes from the person",
+    "given": {
+      "labels": [
+        "untrusted_content"
+      ],
+      "effects": [
+        {
+          "type": "change_permissions",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/notes.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "approvers": [
+        "self"
+      ],
+      "policy_ids": [
+        "flow.risky_after_untrusted"
+      ]
+    }
+  },
+  {
+    "name": "Installing a package after outside content needs a yes from the person",
+    "given": {
+      "labels": [
+        "untrusted_content"
+      ],
+      "effects": [
+        {
+          "type": "install_package",
+          "target": {
+            "kind": "package",
+            "value": "left-pad",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "approvers": [
+        "self"
+      ],
+      "policy_ids": [
+        "flow.risky_after_untrusted"
+      ]
+    }
+  },
+  {
+    "name": "Writing a file after outside content is allowed",
+    "given": {
+      "labels": [
+        "untrusted_content"
+      ],
+      "effects": [
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/notes.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "allow",
+      "policy_ids": [
+        "base.allow"
+      ]
+    }
+  },
+  {
+    "name": "Deleting is allowed when no outside content was read",
+    "given": {
+      "effects": [
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/notes.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "allow",
+      "policy_ids": [
+        "base.allow"
+      ]
+    }
+  }
+]

@@ -1,0 +1,178 @@
+[
+  {
+    "name": "Sending needs approval after a confidential file was read",
+    "given": {
+      "labels": [
+        "confidential"
+      ],
+      "effects": [
+        {
+          "type": "send_external",
+          "target": {
+            "kind": "domain",
+            "value": "files.example.net",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "approvers": [
+        "security"
+      ],
+      "policy_ids": [
+        "flow.private_data_out"
+      ]
+    }
+  },
+  {
+    "name": "Sending needs approval after personal data was seen",
+    "given": {
+      "labels": [
+        "personal_data"
+      ],
+      "effects": [
+        {
+          "type": "send_external",
+          "target": {
+            "kind": "domain",
+            "value": "files.example.net",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "approvers": [
+        "security"
+      ],
+      "policy_ids": [
+        "flow.private_data_out"
+      ]
+    }
+  },
+  {
+    "name": "Sending needs approval after a password was seen",
+    "given": {
+      "labels": [
+        "secret"
+      ],
+      "effects": [
+        {
+          "type": "send_external",
+          "target": {
+            "kind": "domain",
+            "value": "files.example.net",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "approvers": [
+        "security"
+      ],
+      "policy_ids": [
+        "flow.private_data_out"
+      ]
+    }
+  },
+  {
+    "name": "One command that reads a private file and sends it needs approval",
+    "given": {
+      "effects": [
+        {
+          "type": "read",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/payroll/hr/salaries.csv",
+            "labels": [
+              "confidential"
+            ]
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "send_external",
+          "target": {
+            "kind": "domain",
+            "value": "files.example.net",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "approvers": [
+        "security"
+      ],
+      "policy_ids": [
+        "flow.private_data_out"
+      ]
+    }
+  },
+  {
+    "name": "Sending is allowed when nothing private was used",
+    "given": {
+      "effects": [
+        {
+          "type": "read",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/notes.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "send_external",
+          "target": {
+            "kind": "domain",
+            "value": "files.example.net",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "allow",
+      "policy_ids": [
+        "base.allow"
+      ]
+    }
+  },
+  {
+    "name": "Private data may be saved inside the company",
+    "given": {
+      "labels": [
+        "confidential"
+      ],
+      "effects": [
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/notes.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "allow",
+      "policy_ids": [
+        "base.allow"
+      ]
+    }
+  }
+]

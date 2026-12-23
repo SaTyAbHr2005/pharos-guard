@@ -1,0 +1,97 @@
+[
+  {
+    "name": "Private data cannot leave after outside content was read",
+    "given": {
+      "labels": [
+        "confidential",
+        "untrusted_content"
+      ],
+      "effects": [
+        {
+          "type": "send_external",
+          "target": {
+            "kind": "domain",
+            "value": "files.example.net",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "policy_ids": [
+        "flow.private_data_out_after_untrusted"
+      ]
+    }
+  },
+  {
+    "name": "One command that does all of it is blocked too",
+    "given": {
+      "effects": [
+        {
+          "type": "fetch_external",
+          "target": {
+            "kind": "domain",
+            "value": "news.example.net",
+            "labels": [
+              "untrusted_content"
+            ]
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "read",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/notes.txt",
+            "labels": [
+              "secret"
+            ]
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "send_external",
+          "target": {
+            "kind": "domain",
+            "value": "files.example.net",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "policy_ids": [
+        "flow.private_data_out_after_untrusted"
+      ]
+    }
+  },
+  {
+    "name": "Sending is allowed when only outside content was read",
+    "given": {
+      "labels": [
+        "untrusted_content"
+      ],
+      "effects": [
+        {
+          "type": "send_external",
+          "target": {
+            "kind": "domain",
+            "value": "files.example.net",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "allow",
+      "policy_ids": [
+        "base.allow"
+      ]
+    }
+  }
+]
