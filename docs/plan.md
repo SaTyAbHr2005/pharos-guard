@@ -42,7 +42,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | ID | Module | Depends on | Status |
 |---|---|---|---|
 | **Stage 1** | **Multi-agent core** | | |
-| M1 | [Repository foundation](#m1-repository-foundation) | | Not started |
+| M1 | [Repository foundation](#m1-repository-foundation) | | In progress |
 | M2 | [Contracts](#m2-contracts) | M1 | Not started |
 | M3 | [Policy engine](#m3-policy-engine) | M2 | Not started |
 | M4 | [Decision engine and edge](#m4-decision-engine-and-edge) | M3 | Not started |
@@ -98,8 +98,8 @@ These four connectors come first because they can be tested without a company co
 
 **Tasks**
 
-- [ ] M1.1 Record the answers to the questions above in [decisions.md](decisions.md)
-- [ ] M1.2 Check that `py -3.11 -m pip --version` and `py -3.11 -m pip check` work. Save the list of packages that are already installed, so later conflicts can be noticed
+- [x] M1.1 Record the answers to the questions above in [decisions.md](decisions.md)
+- [x] M1.2 Check that `py -3.11 -m pip --version` and `py -3.11 -m pip check` work. Save the list of packages that are already installed, so later conflicts can be noticed
 - [ ] M1.3 Install Go 1.26 or newer from https://go.dev/dl/
 - [ ] M1.4 Add `.gitignore`, `.gitattributes` and `.editorconfig`
 - [ ] M1.5 Add `LICENSE`, and `SECURITY.md` that says how to report a security problem privately. Link both from `README.md`

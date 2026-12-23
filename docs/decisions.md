@@ -15,7 +15,7 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 |---|---|---|
 | [D-001](#d-001-the-project-is-called-pharos) | The project is called Pharos | Decided |
 | [D-002](#d-002-build-the-full-scope-in-module-order) | Build the full scope, in module order | Decided |
-| [D-003](#d-003-one-decision-engine-written-in-go) | One decision engine, written in Go | Default |
+| [D-003](#d-003-one-decision-engine-written-in-go) | One decision engine, written in Go | Decided |
 | [D-004](#d-004-cedar-is-the-policy-language) | Cedar is the policy language | Default |
 | [D-005](#d-005-follow-the-agent-hooks-checkpoints-and-verdicts) | Follow the Agent Hooks checkpoints and verdicts | Default |
 | [D-006](#d-006-each-session-has-exactly-one-owner) | Each session has exactly one owner | Default |
@@ -28,11 +28,14 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-013](#d-013-one-repository-for-everything) | One repository for everything | Default |
 | [D-014](#d-014-self-hosted-first) | Self-hosted first | Default |
 | [D-015](#d-015-vendor-facts-need-a-source-before-code-uses-them) | Vendor facts need a source before code uses them | Decided |
-| [D-016](#d-016-published-packages-use-the-name-pharos-guard) | Published packages use the name `pharos-guard` | Open |
+| [D-016](#d-016-published-packages-use-the-name-pharos-guard) | Published packages use the name `pharos-guard` | Default |
 | [D-017](#d-017-agents-reach-the-edge-through-one-small-command) | Agents reach the edge through one small command | Default |
 | [D-018](#d-018-an-agent-is-protected-by-hooks-or-by-the-gateway-not-both) | An agent is protected by hooks or by the gateway, not both | Default |
 | [D-019](#d-019-pharos-only-restricts-it-never-grants) | Pharos only restricts, it never grants | Default |
 | [D-020](#d-020-an-agent-can-never-approve-itself) | An agent can never approve itself | Default |
+| [D-021](#d-021-pharos-is-a-portfolio-project) | Pharos is a portfolio project | Decided |
+| [D-022](#d-022-the-licence-is-apache-20) | The licence is Apache-2.0 | Decided |
+| [D-023](#d-023-the-repository-is-pharos-guard-and-starts-private) | The repository is `pharos-guard` and starts private | Decided |
 
 ---
 
@@ -191,7 +194,7 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 
 ## D-016: Published packages use the name `pharos-guard`
 
-**Status:** Open. **Needed by:** M1.
+**Date:** 23 December 2026. It follows the repository name (D-023) and can change until the first package is published.
 
 **Why:** plain `pharos` is taken on PyPI, npm and GitHub. `pharos-guard` had no PyPI package or GitHub account on 23 December 2026. The npm name was not checked.
 
@@ -233,17 +236,42 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 
 **Meaning:** `pharos-edge` has no approve command, and the local API has no approve endpoint. Approvals happen in the agent's own prompt to the person, or on the server after a person signs in.
 
+## D-021: Pharos is a portfolio project
+
+**Date:** 23 December 2026. **Answers** Q-1.
+
+**Meaning:** the scope and quality stay at industry level, but nothing is sold. The name clash in D-001 is acceptable.
+
+**Look again if:** someone wants to sell it.
+
+## D-022: The licence is Apache-2.0
+
+**Date:** 23 December 2026. **Answers** Q-2.
+
+**Why:** it lets anyone use and change the code, and it includes a patent grant. Cedar for Go uses the same licence.
+
+## D-023: The repository is `pharos-guard` and starts private
+
+**Date:** 23 December 2026. **Answers** Q-3.
+
+**Look again at:** the end of Stage 1 (M11), when it could become public.
+
 ---
 
 ## Open questions
 
 | ID | Question | Needed by | Suggested answer |
 |---|---|---|---|
-| Q-1 | Is this a portfolio project or a product to sell? | M1 | None. It affects the name and the licence |
-| Q-2 | Which licence? | M1 | Apache-2.0 if it is open source |
-| Q-3 | What is the GitHub repository called, and is it public? | M1 | `pharos-guard`, private until Stage 1 works |
 | Q-4 | Is there access to Claude Enterprise, ChatGPT Enterprise or Copilot Studio? | M23 | Assume no, and build against simulators |
 | Q-5 | May the hackathon dataset be used or published? | M13 | Leave it out until the organisers agree |
-| Q-6 | Is Go fine to install and learn? | M1 | Yes, see D-003 |
 | Q-7 | Which S3-compatible store for development? | M20 | Compare licence and maintenance first, then choose |
 | Q-8 | What checks policies against the schema: the experimental Go checker or the official Cedar command-line tool? | M3 | Try the Go checker first, and compare its answers with the official tool in tests |
+
+## Answered questions
+
+| ID | Question | Answer |
+|---|---|---|
+| Q-1 | Is this a portfolio project or a product to sell? | Portfolio, D-021 |
+| Q-2 | Which licence? | Apache-2.0, D-022 |
+| Q-3 | What is the GitHub repository called, and is it public? | `pharos-guard`, private for now, D-023 |
+| Q-6 | Is Go fine to install and learn? | Yes, D-003 |

@@ -747,7 +747,7 @@ Requests that vendor clouds send to `pharos-decision` follow each vendor's own f
 
 ## 15. Python SDK
 
-Package `pharos-guard` (proposed, D-016), imported as `pharos_guard`.
+Package `pharos-guard` (D-016), imported as `pharos_guard`.
 
 ```python
 from pharos_guard import PharosBlocked, guard
