@@ -34,7 +34,7 @@ var conditions = []string{
 // FuzzPolicies puts strange conditions into a policy. The loader must refuse them,
 // or the policy must lead to a complete answer. This searches for new problems:
 //
-//	go test -run=^$ -fuzz=FuzzPolicies -fuzztime=1m -fuzzminimizetime=10x ./internal/decision
+//	go test -run=NONE -fuzz=FuzzPolicies -fuzztime=1m -fuzzminimizetime=10x ./internal/decision
 func FuzzPolicies(f *testing.F) {
 	for _, condition := range conditions {
 		f.Add(condition)
