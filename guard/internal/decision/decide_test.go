@@ -114,6 +114,61 @@ func TestMessageComesFromTheLowestID(t *testing.T) {
 	}
 }
 
+// Everything that docs/contracts.md says a policy can ask about must arrive.
+func TestWhatPoliciesCanAskAbout(t *testing.T) {
+	server := "mail"
+	one := Question{
+		UserID: "usr_1", Groups: []string{"it", "hr"}, Connector: "sdk", AgentProduct: "helper",
+		Labels: []string{"confidential"}, FindingCategories: []string{"hidden_code"}, Degraded: true,
+		Tool: &contracts.EventTool{Kind: "mcp_tool", Name: "send", MCPServer: &server},
+		Effects: []contracts.Effect{{Type: "send_external", Certainty: "partial", Target: contracts.Target{
+			Kind: "domain", Value: "files.example.net", Labels: []string{"personal_data"},
+		}}},
+	}
+	another := ask(effect("write", "secret"))
+	chat := Question{UserID: "usr_1", Groups: []string{"hr"}, Connector: "sdk", AgentProduct: "helper", Labels: []string{"confidential"}, Degraded: true, Prompt: &Prompt{Labels: []string{"secret"}}}
+	const anyEffect, submitPrompt = `action in Pharos::Action::"any_effect"`, `action == Pharos::Action::"submit_prompt"`
+	cases := []struct {
+		scope, condition string
+		stops, lets      Question
+	}{
+		{anyEffect, `principal == Pharos::User::"usr_1"`, one, another},
+		{anyEffect, `principal in Pharos::Group::"it"`, one, another},
+		{anyEffect, `principal in Pharos::Group::"hr"`, one, another},
+		{anyEffect, `action == Pharos::Action::"send_external"`, one, another},
+		{anyEffect, `true`, one, chat},
+		{anyEffect, `resource == Pharos::Target::"files.example.net"`, one, another},
+		{anyEffect, `resource.kind == "domain"`, one, another},
+		{anyEffect, `resource.value == "files.example.net"`, one, another},
+		{anyEffect, `resource.labels == ["personal_data"]`, one, another},
+		{anyEffect, `context.labels == ["confidential"]`, one, another},
+		{anyEffect, `context.finding_categories == ["hidden_code"]`, one, another},
+		{anyEffect, `context.degraded`, one, another},
+		{anyEffect, `context.connector == "sdk"`, one, another},
+		{anyEffect, `context.agent_product == "helper"`, one, another},
+		{anyEffect, `context.certainty == "partial"`, one, another},
+		{anyEffect, `context.tool_kind == "mcp_tool"`, one, another},
+		{anyEffect, `context.tool_name == "send"`, one, another},
+		{anyEffect, `context has mcp_server && context.mcp_server == "mail"`, one, another},
+		{submitPrompt, `true`, chat, one},
+		{submitPrompt, `principal in Pharos::Group::"hr" && context.degraded && context.connector == "sdk" && context.agent_product == "helper"`, chat, one},
+		{submitPrompt, `resource.kind == "prompt" && resource.value == "" && resource.labels == ["secret"]`, chat, one},
+		{submitPrompt, `context.labels == ["confidential", "secret"]`, chat, one},
+	}
+	for _, test := range cases {
+		t.Run(test.condition, func(t *testing.T) {
+			made := engine(t, policy("allow", "", permitAll),
+				policy("a", message, "forbid (principal, "+test.scope+", resource) when { "+test.condition+" };"))
+			if got := made.Decide(test.stops); got.Decision != "deny" || got.ReasonCode != "policy" {
+				t.Errorf("it did not stop what it asks about: %+v", got)
+			}
+			if got := made.Decide(test.lets); got.Decision != "allow" {
+				t.Errorf("it stopped something else: %+v", got)
+			}
+		})
+	}
+}
+
 func TestNonsenseIsDenied(t *testing.T) {
 	made := engine(t, policy("allow", "", permitAll))
 	unknown := func(change func(*Question)) Question {
