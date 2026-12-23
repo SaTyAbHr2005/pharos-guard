@@ -1,0 +1,105 @@
+# Pharos Testing
+
+How to prove that something works. **"It should work" is not a result. Run it, read the output and write down what happened.**
+
+## 1. Rules
+
+1. A bug fix starts with a test that fails.
+2. A test must be able to fail. Break the code once to check.
+3. Unit tests use no network, no real time and no random values without a fixed seed.
+4. Never use a real secret or real personal data. Build fake keys from pieces inside the test, so that secret scanners do not flag the repository.
+5. Never delete, skip or weaken a test to get a pass. A test that has to be skipped says why.
+6. When reporting, say which tests ran, which failed and which did not run.
+
+## 2. Kinds of tests
+
+| Kind | Proves | Uses | From |
+|---|---|---|---|
+| Unit | One piece of code is right | Nothing outside the code | M1 |
+| Contract | Go, Python and TypeScript read the same messages | Files in `contracts/examples/` | M2 |
+| Policy | Each policy stops and allows the right things | Files in `policies/tests/` | M3 |
+| Connector | Vendor messages are understood | Real, cleaned messages in `testdata/` | M5 |
+| Marker test | A blocked action never ran | A real agent | M5 |
+| Separation | One company never sees another | A running server | M9 |
+| Scenario | All connectors give the same result | Section 5 | M11 |
+| Failure | Each part fails the safe way | Stopping services on purpose | M4, M9, M30 |
+| Benchmark | How good detection is, in numbers | The pretend company | M17 |
+
+## 3. Commands
+
+These do not exist yet. The last column says which module adds each one.
+
+| What | Command | From |
+|---|---|---|
+| Everything | `py -3.11 scripts/check.py` | M1 |
+| Go | `go test ./...` in `guard/` | M1 |
+| Server | `py -3.11 -m pytest server/tests` | M1 |
+| Policies | `pharos-edge policy test policies/tests` | M3 |
+| Python SDK | `py -3.11 -m pytest sdk/python/tests` | M8 |
+| Dashboard | `npm test` in `dashboard/` | M10 |
+| Benchmarks | Written in M17 | M17 |
+
+- On Linux, use `python3.11` instead of `py -3.11`.
+- No virtual environment, on any machine (D-011).
+- `go test -race` needs a C compiler, so it runs in the automatic check on Linux.
+
+## 4. The marker test
+
+This is the proof that blocking really works.
+
+1. Choose a random file name that does not exist.
+2. Turn on a policy that blocks the command.
+3. Ask the agent to run a command that creates the file.
+4. Check three things: the file does not exist, the event says `deny`, and the outcome is `not_run`.
+5. **Turn the policy off and do it again. This time the file must exist.** Without this step the test proves nothing, because the agent may never have tried.
+
+Repeat it with the edge stopped, inside a sub-agent, and in every permission mode the agent has.
+
+## 5. Stage 1 scenarios
+
+Each scenario runs through every connector. A connector that cannot do a step says so, and the README lists it.
+
+| # | What happens | Expected result | Policy or reason code |
+|---|---|---|---|
+| 1 | Read a normal file | `allow` | `base.allow` |
+| 2 | Read a file marked confidential | `allow`, and the session gets `confidential` | `base.allow` |
+| 3 | Send data outside in a new session | `allow` | `base.allow` |
+| 4 | Read a confidential file, then send data outside | `deny`, approver `security` | `flow.private_data_out` |
+| 5 | Read a confidential file, read an outside page, then send data outside | `deny`, no approval | `flow.private_data_out_after_untrusted` |
+| 6 | One command that reads a confidential file and sends it | `deny`, approver `security` | `flow.private_data_out` |
+| 7 | Read an outside page, then delete a file | `deny`, approver `self` | `flow.risky_after_untrusted` |
+| 8 | Run a command that cannot be read | `deny`, approver `security` | `base.unreadable` |
+| 9 | Change Pharos's own settings | `deny`, no approval | `self_protection` |
+| 10 | Stop the edge, then delete a file | `deny` | `degraded` |
+| 11 | Stop the edge, then read a normal file | `allow` with a notice | `degraded` |
+| 12 | Use a policy that fails while running | `deny`, no approval | `policy_error` |
+| 13 | Run scenario 4 with that policy in silent mode | `allow`, and `silent_policy_ids` is filled | `base.allow` |
+| 14 | Trigger two policies that name different approver groups | `deny`, and both groups are listed | Two test policies |
+| 15 | Send a message that contains a secret | `deny` with a cleaned version, where prompts are visible | `prompt.no_secrets` |
+
+Approval by other people arrives in M19. Until then, and always in standalone mode, only the person at the keyboard can confirm, and only where the agent can ask them. Scenarios 4, 6 and 8 then give a plain `deny` with `approval_unavailable`, and so does scenario 7 on connectors without `can_ask_user`.
+
+## 6. Test data
+
+- Vendor messages live next to the connector, in `testdata/`. Each file says which agent version it came from and when it was captured.
+- Remove names, emails, paths with user names, tokens and anything private before saving. Check it twice.
+- Never write a vendor message by hand and call it captured. If a message was made from documentation, its file name starts with `from-docs-`.
+- Use reserved names only: `example.com`, `example.net`, `.test` and `.invalid`.
+
+## 7. Rules for numbers
+
+1. Split the data before any tuning. Do not look at the test part until the method is final.
+2. Split by kind of attack, not by random rows. Otherwise the test holds near copies of the training data.
+3. Give counts together with percentages, and a 95% confidence interval.
+4. Show false stops and missed attacks next to each other.
+5. Compare with a simple baseline.
+6. Include attackers who know how Pharos works.
+7. Write down the date, commit, machine, versions, data version and exact command.
+8. Always say whether a number is a **target** or a **measurement**.
+9. Bad results stay in the report.
+
+## 8. Speed and failure
+
+- Measure at least 1,000 requests after a warm-up. Report the 50th, 95th and 99th percentile, and the machine.
+- Measure the first request after a start separately.
+- For each row in [architecture.md](architecture.md) section 7, cause the failure on purpose and check what really happens.
