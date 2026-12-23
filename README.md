@@ -54,10 +54,11 @@ You need Go 1.27.5 or newer and Python 3.11, both on your PATH. No virtual envir
 
 ```powershell
 py -3.11 -m pip install -r server/requirements-dev.txt
+py -3.11 scripts/get_cedar.py
 py -3.11 scripts/check.py
 ```
 
-On Linux, use `python3.11` instead of `py -3.11`. The second command checks formatting, linting and tests for every part.
+On Linux, use `python3.11` instead of `py -3.11`. The second command downloads [Cedar's own tool](https://github.com/cedar-policy/cedar), which only the tests use. The last one checks formatting, linting and tests for every part.
 
 ## Security
 

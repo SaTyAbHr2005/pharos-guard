@@ -27,8 +27,14 @@ def steps() -> list[tuple[str, list[str], Path]]:
         guard = ROOT / "guard"
         found += [
             ("go format", ["gofmt", "-l", "."], guard),
-            ("go vet", ["go", "vet", "./..."], guard),
+            ("go vet", ["go", "vet", "-tags=official", "./..."], guard),
             ("go test", ["go", "test", "./..."], guard),
+            # This one needs Cedar's own tool. Get it with scripts/get_cedar.py
+            (
+                "cedar comparison",
+                ["go", "test", "-tags=official", "-run=Official", "./internal/decision"],
+                guard,
+            ),
         ]
     if (ROOT / "server/pyproject.toml").exists():
         found.append(("server test", [python, "-m", "pytest", "-q", "server/tests"], ROOT))

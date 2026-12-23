@@ -306,6 +306,12 @@ So a faster language could save at most about 20 ms for each action. Rust was no
 - The tests ask both, about good and broken policies and about whole decisions. They fail when the answers differ.
 - Only the tests need Cedar's tool. It is never shipped with Pharos.
 
+**First result:** measured on 23 December 2026 with cedar-go 1.9.5 and Cedar's tool 4.16.0.
+
+- **Decisions:** all 22,920 were the same: the decision, the policies that caused it and the number of policies that failed.
+- **Policies:** 350 were compared. Both accepted 165 and both refused 125. Cedar's tool only warned about the other 60, because they can never match. Go refused 4 of those and accepted 56 without a word.
+- So the Go checker does not notice most policies that can never match. Pharos finds them another way: every policy needs a test in which it matches ([contracts section 11](contracts.md#11-policies)).
+
 **Look again if:** the two disagree in a way that matters, or the Go checker is no longer maintained.
 
 ---

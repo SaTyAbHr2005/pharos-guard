@@ -18,6 +18,8 @@ How to prove that something works. **"It should work" is not a result. Run it, r
 | Unit | One piece of code is right | Nothing outside the code | M1 |
 | Contract | Go, Python and TypeScript read the same messages | Files in `contracts/examples/` | M2 |
 | Policy | Each policy stops and allows the right things | Files in `policies/tests/` | M3 |
+| Comparison | Pharos accepts policies and decides like Cedar's own tool (D-026) | Cedar's command-line tool | M3 |
+| Strange input | Nothing that somebody writes can crash a part of Pharos | Random changes to real examples | M3 |
 | Connector | Vendor messages are understood | Real, cleaned messages in `testdata/` | M5 |
 | Marker test | A blocked action never ran | A real agent | M5 |
 | Separation | One company never sees another | A running server | M9 |
@@ -34,12 +36,16 @@ The last column says which module adds each command. A command exists only when 
 | Everything | `py -3.11 scripts/check.py` | M1 |
 | Go | `go test ./...` in `guard/` | M1 |
 | Server | `py -3.11 -m pytest server/tests` | M1 |
-| Policies | `pharos-edge policy test policies/tests` | M3 |
+| Policies | `go run ./cmd/pharos-edge policy test ../policies/tests` in `guard/` | M3 |
+| Comparison with Cedar | `py -3.11 scripts/get_cedar.py` once, then `go test -tags=official -run=Official ./internal/decision` in `guard/` | M3 |
+| Strange policies | `go test -run=NONE -fuzz=FuzzPolicies -fuzztime=1m -fuzzminimizetime=10x ./internal/decision` in `guard/` | M3 |
+| Speed of the policy engine | `go test -run=NONE -bench=Benchmark -benchtime=1000x ./internal/decision` in `guard/` | M3 |
 | Python SDK | `py -3.11 -m pytest sdk/python/tests` | M8 |
 | Dashboard | `npm test` in `dashboard/` | M10 |
 | Benchmarks | Written in M17 | M17 |
 
 - On Linux, use `python3.11` instead of `py -3.11`.
+- The first command includes the comparison with Cedar, so it needs `scripts/get_cedar.py` once. The speed and the search for strange policies take a minute each and run by hand.
 - No virtual environment, on any machine (D-011).
 - `go test -race` needs a C compiler, so it runs in the automatic check on Linux.
 
