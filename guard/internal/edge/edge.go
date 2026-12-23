@@ -11,8 +11,11 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -240,7 +243,7 @@ func (e *Edge) after(ctx context.Context, action contracts.Action) (contracts.Ve
 	if err != nil {
 		return contracts.Verdict{}, err
 	}
-	event.Effects, event.Findings, event.Outcome = redacted(effects), findings, &outcome
+	event.Effects, event.Findings, event.Outcome = redacted(effects, action.Tool.Input), findings, &outcome
 	event.Labels, event.LabelsAdded = union(known, labels), without(labels, known)
 	if err := e.record(ctx, event, labels); err != nil {
 		degraded = true
@@ -283,7 +286,7 @@ func (e *Edge) verdict(action contracts.Action, answer decision.Answer, effects 
 		SchemaVersion: schemaVersion, VerdictID: id, ActionID: action.ActionID,
 		Decision: answer.Decision, Transform: transform, ReasonCode: answer.ReasonCode, Message: answer.Message,
 		PolicyIDs: list(answer.PolicyIDs), SilentPolicyIDs: list(answer.SilentPolicyIDs),
-		Effects: redacted(effects), Findings: list(findings), Labels: list(answer.Labels),
+		Effects: redacted(effects, action.Tool.Input), Findings: list(findings), Labels: list(answer.Labels),
 		Degraded: degraded, DecidedBy: "edge",
 		DecisionMS: float64(time.Since(start).Microseconds()) / 1000,
 	}
@@ -346,15 +349,49 @@ func readable(value jsontext.Value) string {
 	return string(value)
 }
 
+// eachString calls visit for every string and name in a JSON value.
+func eachString(value jsontext.Value, visit func(string)) error {
+	decoder := jsontext.NewDecoder(bytes.NewReader(value))
+	for {
+		token, err := decoder.ReadToken()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if token.Kind() == '"' {
+			visit(token.String())
+		}
+	}
+}
+
 func eventTool(tool contracts.Tool) *contracts.EventTool {
 	return &contracts.EventTool{Kind: tool.Kind, Name: tool.Name, MCPServer: tool.MCPServer}
 }
 
 // redacted returns a copy without secrets. A path or an address can hold one.
-func redacted(effects []contracts.Effect) []contracts.Effect {
+func redacted(effects []contracts.Effect, input jsontext.Value) []contracts.Effect {
+	// Paths and domains are in lower case by now, and most keys are only
+	// recognised as they were written. So look for them in the input.
+	var secrets []string
+	if err := eachString(input, func(text string) {
+		runes := []rune(text)
+		for _, match := range leaks.Find(text) {
+			secrets = append(secrets, strings.ToLower(string(runes[match.Start:match.Start+match.Length])))
+		}
+	}); err != nil {
+		secrets = nil // the values below are still redacted by themselves
+	}
 	copies := make([]contracts.Effect, len(effects))
 	for i, effect := range effects {
-		value := []rune(leaks.Redact(effect.Target.Value))
+		text := effect.Target.Value
+		for _, secret := range secrets {
+			if strings.Contains(strings.ToLower(text), secret) {
+				text = regexp.MustCompile(`(?i)`+regexp.QuoteMeta(secret)).ReplaceAllLiteralString(text, "[SECRET]")
+			}
+		}
+		value := []rune(leaks.Redact(text))
 		effect.Target.Value = string(value[:min(len(value), maxTargetValue)])
 		effect.Target.Labels = list(effect.Target.Labels)
 		copies[i] = effect
