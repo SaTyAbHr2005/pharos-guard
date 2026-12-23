@@ -729,7 +729,7 @@ They live in `%USERPROFILE%\.pharos\` on Windows and `~/.pharos/` elsewhere. Onl
 | `keys` | The buffer key and the fingerprint key, protected as described in D-028 |
 | `edge.db` | Unsent events, session labels and the current bundle |
 
-A file that is damaged stops the edge. Pharos never replaces it, because that could lose events or quietly change what is protected.
+A file that is damaged stops the edge. Pharos never replaces it, because that could lose events or quietly change what is protected. On Linux and macOS, a file that other users can read stops it as well. After editing a policy or the settings there, `chmod 600` puts that right.
 
 ### What `pharos-edge hook` does when something fails
 
