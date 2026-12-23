@@ -72,7 +72,27 @@ func TestFindSecrets(t *testing.T) {
 		{"key option", "tool --api-key ", "hunter2", ""},
 		{"option in a list", `run(["tool", "--password", "`, "hunter2", `"])`},
 		{"environment", "export DB_PASSWORD=", "hunter2", "\nx"},
-		{"weak password", "password: ", "changeme", ""},
+		{"weak password", "password=", "changeme", ""},
+		{"weak password of a setting", "DB_PASSWORD: ", "changeme", ""},
+		{"password in one word", "DBPASS=", "hunter2", ""},
+		{"password in upper case", "MYSQL_PASS=", "hunter2", ""},
+		{"encryption key", "ENCRYPTION_" + "K" + "EY=", letters[:32], ""},
+		{"signing key", "SIGNING_KEY=", letters[:32], ""},
+		{"session cookie", "Cookie: theme=dark; session=", "q1w2e3", "; lang=en\nHost: x"},
+		{"long cookie", "Set-Cookie: id=", letters[:24], "; Path=/; SameSite=Lax"},
+		{"cookie in an option", `curl -H "Cookie: sid=`, "q1w2e3", `" https://example.com`},
+		{"redis password", "redis-cli -h x -a ", "hunter2", " ping"},
+		{"docker password", "docker login -u bob -p ", "hunter2", " example.com"},
+		{"docker password with an equals sign", "docker login -p=", "hunter2", " example.com"},
+		{"netrc", "machine example.com login bob password ", "hunter2", "\n"},
+		{"netrc in lines", "machine example.com\n  login bob\n  password ", "hunter2", "\n"},
+		{"XML", "<db><password>", "hunter", "</password></db>"},
+		{"sentence", "My password is ", "hunter2zz", " and more"},
+		{"sentence with a sign", "the API key is ", "ab$cd", "\n"},
+		{"name and value", `{"name": "DB_PASSWORD", "value": "`, "x", `"}`},
+		{"name and value in YAML", "- name: DB_PASSWORD\n  value: ", "hunter", "\n"},
+		{"name and value in XML", `<add key="DbPassword" value="`, "x", `"/>`},
+		{"signature", "https://example.com/a?sv=1&sig=", letters[:40] + "%3D", "&se=2"},
 		{"password that is its own name", "DB_PASSWORD=", "password", ""},
 		{"JSON", `{"password": "`, "x", `", "a": 1}`},
 		{"JSON inside JSON", `{\"password\": \"`, "hunter2", `\", \"a\": 1}`},
@@ -121,9 +141,34 @@ func TestFindSecrets(t *testing.T) {
 	}
 }
 
+// Every row must be found as it is and in lower case.
+func TestEveryFormat(t *testing.T) {
+	for _, f := range formats {
+		body := letters[:f.least]
+		if !f.inside('a') {
+			body = strings.ToUpper(body)
+		}
+		text := "see " + f.prefix + strings.Repeat("a.", f.dots) + body
+		if got := Find(text); len(got) != 1 || got[0].Start != 4 || got[0].Length != len(text)-4 || got[0].Severity == "" {
+			t.Errorf("%s: found %+v", f.prefix, got)
+		}
+		if got := RedactAnyCase(strings.ToLower(text)); got != "see "+mark {
+			t.Errorf("%s in lower case: %q", f.prefix, got)
+		}
+	}
+}
+
 func TestFindNothing(t *testing.T) {
 	for _, text := range []string{
-		"", "password", "password=", "password: ", `{"password": ""}`, `password = ''`, "password=\nx=1",
+		"", "password", "password=",
+		"Unexpected token: punc (})", "Token: EOF", "expected token: identifier", "token = tokens[i]", "secrets: inherit",
+		"secretKeyRef: db", "secretKeyRef: my-db", "passwd: files systemd", "Reset your password: click the link",
+		"Password: at least 12 characters", "Add token: refresh flow", "forgot password: email sent",
+		"The password is case-sensitive and the token is base64 encoded.", "the password is 8-character", "the token is user.id2",
+		"the password is not set", "the key is a1b2", "PASS: TestFind", "BYPASS=1", "Cookie: theme=dark; lang=en", "Set-Cookie: a=b; Expires=Wed, 21 Oct 2026",
+		"Cookie: a small file", "?sig=short", "docker login; docker run -p 8080", "docker run -p 80:80 login", "ls -a login", "machine x login y",
+		"<password></password>", "<password>Enter your password</password>", "<token>${TOKEN}</token>", "a</password>",
+		"name: DB_HOST\nvalue: abc", `{"name": "password", "value": ""}`, "xai-org/some-long-repository-name", "dop_v1_short", "password: ", `{"password": ""}`, `password = ''`, "password=\nx=1",
 		"the password is needed", "The token expired, so ask for a new token.", "password: the one from step 2",
 		"password: string", `{"password": "string"}`, "token?: string;", "password: Optional[str] = None",
 		"Password string `json:\"password\"`", "tokens: list[str]", "password: z.string().min(8)",
@@ -150,6 +195,21 @@ func TestFindNothing(t *testing.T) {
 		}
 		if got := Redact(text); got != text {
 			t.Errorf("Redact(%q) = %q", text, got)
+		}
+	}
+}
+
+func TestRedactAnyCase(t *testing.T) {
+	key := "AKIA" + strings.Repeat("Q7", 8)
+	for text, want := range map[string]string{
+		"C:/work/" + strings.ToLower(key) + "/a.txt":       "C:/work/[SECRET]/a.txt",
+		"C:/work/" + key + ".txt":                          "C:/work/[SECRET].txt",
+		"/x/" + strings.ToLower("GOC"+"SPX-"+letters[:28]): "/x/[SECRET]",
+		"C:/Work/notes.txt":                                "C:/Work/notes.txt",
+		"":                                                 "",
+	} {
+		if got := RedactAnyCase(text); got != want {
+			t.Errorf("got %q, want %q", got, want)
 		}
 	}
 }
@@ -192,7 +252,7 @@ func TestHuge(t *testing.T) {
 	// The last secret is after the first MiB, so nothing may be cut off.
 	const size = 3 << 19
 	for _, part := range []string{"a", " ", "=", ":", "-", "a:b ", "://", "://a:b", "eyJ-", "sk-", "password=", `password="`, `password='<a `,
-		`password=\"`, "password=a\"b ", "password=)", "curl -u ", "curl -u a:b ", "-----BEGIN ", begin, "\xff", "a,b=", "token: x\n", "1", `\`, "\\\"password\\\":\\\\\\\""} {
+		`password=\"`, "password=a\"b ", "password=)", "curl -u ", "curl -u a:b ", "-----BEGIN ", begin, "\xff", "a,b=", "token: x\n", "?sig=", "Cookie:", "value:", "</password>", "token is ", "machine a login ", "1", `\`, "\\\"password\\\":\\\\\\\""} {
 		text := strings.Repeat(part, size/len(part)) + "\n" + block
 		got := Find(text)
 		if len(got) == 0 {
@@ -229,7 +289,7 @@ func checkMatches(t *testing.T, text string) {
 
 func FuzzFind(f *testing.F) {
 	for _, seed := range []string{"password=a\"b c\"d", `{"token": "x"}`, "curl -u a:b", "mysql -p'x", "a://b:c/d@e", github, block, webToken,
-		`\"password\": \"a\\\"b\"`, "${PASSWORD:-x}", "Authorization: Bearer x", "password: str = 'x'", "\xff=\x00", "--password [SECRET]x"} {
+		`\"password\": \"a\\\"b\"`, "${PASSWORD:-x}", "Authorization: Bearer x", "password: str = 'x'", "Cookie: sid=a; b", "<token>x</token>", "token is a1", "docker login -p x", "name: pwd value: x", "machine a login b password c", "\xff=\x00", "--password [SECRET]x"} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, text string) { checkMatches(t, text) })

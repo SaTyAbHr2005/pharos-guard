@@ -29,10 +29,12 @@ type group struct {
 	hidden bool   // a name on the way holds a secret
 }
 
-// piece is one string of a JSON value: a value, or the name of one.
+// piece is one string of a JSON value: a value, or the name of one. It can also
+// be a number that is a password.
 type piece struct {
-	start, end int // in the JSON, with the quotes
-	text       string
+	start, end int    // in the JSON, with the quotes
+	text       string // for a number, its spelling
+	number     bool
 	isName     bool
 	in         *group
 	inside     bool   // step belongs to the pointer
@@ -78,7 +80,8 @@ func InJSON(field string, value jsontext.Value) ([]contracts.Finding, error) {
 	return findings, nil
 }
 
-// RedactJSON returns the value with every secret replaced. Everything else
+// RedactJSON returns the value with every secret replaced. A number that is a
+// password becomes the text [SECRET]. Everything else
 // keeps its exact spelling and order. It is an error when the result would be
 // larger than InJSON accepts.
 func RedactJSON(value jsontext.Value) (jsontext.Value, error) {
@@ -158,6 +161,8 @@ type level struct {
 	secret bool   // the name just read holds a secret
 	before string // the string just before in an array
 	inKey  bool   // inside a private key that is split over the array
+	pair   string // the text of "name" or "key" in this object
+	held   int    // where the text of "value" is in the pieces, plus one
 }
 
 func read(value jsontext.Value) ([]piece, error) {
@@ -192,19 +197,22 @@ func read(value jsontext.Value) ([]piece, error) {
 				return nil, bad()
 			}
 			stack = stack[:len(stack)-1]
-		case '"':
+		case '"', '0':
 			// ReadValue keeps the exact spelling, which gives the position.
 			raw, err := decoder.ReadValue()
 			if err != nil {
 				return nil, bad()
 			}
-			text, err := jsontext.AppendUnquote(nil, raw)
-			if err != nil {
-				return nil, bad()
-			}
 			end := int(decoder.InputOffset())
-			p := piece{start: end - len(raw), end: end, text: string(text), in: top.group}
-			p.found = search(p.text)
+			p := piece{start: end - len(raw), end: end, text: string(raw), number: next == '0', in: top.group}
+			if !p.number {
+				text, err := jsontext.AppendUnquote(nil, raw)
+				if err != nil {
+					return nil, bad()
+				}
+				p.text = string(text)
+				p.found = search(p.text)
+			}
 			holder, length := decoder.StackIndex(decoder.StackDepth())
 			if holder == '{' && length%2 == 1 {
 				p.isName = true
@@ -213,15 +221,32 @@ func read(value jsontext.Value) ([]piece, error) {
 				continue
 			}
 			p.inside, p.step, p.hidden = len(stack) > 1, top.step(), top.secret
-			if s, ok := byName(top.name, p.text); ok {
-				p.found = append(p.found, s)
+			p.named(top.name)
+			held := false
+			if holder == '{' {
+				// {"name": "DB_PASSWORD", "value": "x"}, in any order
+				switch strings.ToLower(top.name) {
+				case "name", "key":
+					top.pair = p.text
+					if top.held > 0 {
+						pieces[top.held-1].named(top.pair)
+					}
+				case "value":
+					p.named(top.pair)
+					held = true
+				}
 			}
-			if top.array {
+			if top.array && !p.number {
 				p.found = append(p.found, top.neighbours(p.text, seen)...)
 			}
-			seen.see(p.text)
-			if len(p.found) > 0 {
+			if !p.number {
+				seen.see(p.text)
+			}
+			if len(p.found) > 0 || held {
 				pieces = append(pieces, p)
+			}
+			if held {
+				top.held = len(pieces)
 			}
 			top.before = p.text
 			top.count++
@@ -248,11 +273,35 @@ func (l *level) step() string {
 	return l.name
 }
 
+// named looks at the piece together with a name.
+func (p *piece) named(name string) {
+	if p.number {
+		// Shorter numbers are counts and lengths.
+		whole, _, _ := strings.Cut(strings.TrimPrefix(p.text, "-"), ".")
+		if len(whole) < 4 {
+			return
+		}
+		if what, ok := secretName(tail(name)); ok && what.note == "Password" {
+			p.found = append(p.found, span{0, len(p.text), what})
+		}
+		return
+	}
+	if isCookie(name) {
+		p.found, _ = cookies(p.text, 0, p.found)
+	}
+	if s, ok := byName(name, p.text); ok {
+		p.found = append(p.found, s)
+	}
+}
+
+// tail keeps the end of a name. A list can have thousands of strings under one
+// very long name.
+func tail(name string) string { return name[max(0, len(name)-4*maxName):] }
+
 // byName looks at a string together with its name, because {"password": "x"}
 // is harmless without the name.
 func byName(name, text string) (span, bool) {
-	// A list can have thousands of strings under one very long name.
-	name = name[max(0, len(name)-4*maxName):]
+	name = tail(name)
 	what, ok := secretName(name)
 	if !ok {
 		return span{}, false

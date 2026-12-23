@@ -59,6 +59,24 @@ func Redact(text string) string {
 	return text
 }
 
+// RedactAnyCase also finds a key whose upper and lower case was changed, as in
+// the fixed spelling of a path.
+func RedactAnyCase(text string) string {
+	text = Redact(text)
+	lower := strings.ToLower(text)
+	if len(lower) != len(text) { // some letters have another length in lower case
+		text = lower
+	}
+	var found []span
+	for _, f := range formats {
+		f.prefix = strings.ToLower(f.prefix)
+		inside := f.inside
+		f.inside = func(c byte) bool { return inside(c) || c >= 'a' && c <= 'z' && inside(c-'a'+'A') }
+		found = f.find(lower, found)
+	}
+	return replace(text, merge(found))
+}
+
 // Preview redacts first and then cuts to at most 500 code points.
 func Preview(text string) string {
 	// Cleaning comes first, because a changed character can end a secret in

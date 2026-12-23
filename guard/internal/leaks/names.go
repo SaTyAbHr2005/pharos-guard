@@ -2,6 +2,7 @@ package leaks
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -25,6 +26,8 @@ var keywords = []struct {
 	{"apikey", kind{"API key", "high", 0.8}},
 	{"accesskey", kind{"Access key", "high", 0.8}},
 	{"privatekey", kind{"Private key", "critical", 0.8}},
+	{"encryptionkey", kind{"Encryption key", "critical", 0.8}},
+	{"signingkey", kind{"Signing key", "critical", 0.8}},
 	{"accountkey", kind{"Azure storage key", "critical", 0.9}},
 	{"secretaccesskey", kind{"AWS secret access key", "critical", 0.9}},
 	{"authorization", kind{"Sign-in header", "high", 0.9}},
@@ -32,7 +35,7 @@ var keywords = []struct {
 
 // about lists what can follow a keyword when the value only describes the
 // secret, such as password_file or token_count.
-var about = regexp.MustCompile(`^s?(?:name|type|id|count|limit|len|size|file|path|dir|ur[il]|endpoint|policy|ttl|expir|lifetime|field|label|prompt|enabled|required|usage|budget|version|manager|provider|ref|regex|pattern|placeholder|store|reset|status|valid|strength|min|max|format|error|help|description|stdin|per|used|left|less|class|rotat|iz|ary)`)
+var about = regexp.MustCompile(`^s?(?:name|type|id|count|limit|len|size|file|path|dir|ur[il]|endpoint|policy|ttl|expir|lifetime|field|label|prompt|enabled|required|usage|budget|version|manager|provider|ref|regex|pattern|placeholder|store|reset|status|valid|strength|min|max|format|error|help|description|stdin|per|used|left|less|class|rotat|chang|updat|creat|last|keyref|iz|ary)`)
 
 // pageToken is a place in a long list. Many harmless answers hold one.
 var pageToken = regexp.MustCompile(`(?:page|continuation|next)token$`)
@@ -61,7 +64,9 @@ func secretName(name string) (kind, bool) {
 	}
 	if end == 0 {
 		lower := strings.ToLower(name)
-		if strings.HasSuffix(lower, "_pass") || strings.HasSuffix(lower, "-pass") {
+		// DBPASS is a setting. PASS alone is mostly a test result.
+		upper := name == strings.ToUpper(name) && len(name) > len("PASS") && strings.HasSuffix(name, "PASS")
+		if strings.HasSuffix(lower, "_pass") || strings.HasSuffix(lower, "-pass") || upper && !strings.HasSuffix(name, "BYPASS") {
 			return keywords[0].kind, true
 		}
 		return kind{}, false
@@ -265,7 +270,7 @@ var (
 	generic   = regexp.MustCompile(`(?i)^(?:list|dict|set|tuple|optional|union|option|vec|array|map|promise|result)[\[<]`)
 	structure = regexp.MustCompile(`^[\[({][\w.,$:\[\]()]*[\])}]*$`)
 	call      = regexp.MustCompile(`^[&*!]?[A-Za-z_$][\w$]*(?:(?:(?:\.|->|::)[A-Za-z_$][\w$]*)+\(|\((?:\)|["'A-Za-z_]|$))`)
-	index     = regexp.MustCompile(`^[&*]?[A-Za-z_$][\w$.]*\[(?:["':]\w|\d+\])`)
+	index     = regexp.MustCompile(`^[&*]?[A-Za-z_$][\w$.]*\[(?:["':]\w|\d+\]|\w+\]$)`)
 	member    = regexp.MustCompile(`^[&*!]?[A-Za-z_$][\w$]*(?:(?:\.|->|::|\?\.)[A-Za-z_$][\w$]*)+$`)
 	owner     = regexp.MustCompile(`^[&*!]?(?:self|this|config|cfg|settings|args|opts|options|props|req|request|env|user|params|data|ctx)\W`)
 )
@@ -331,6 +336,10 @@ func isSecret(name, text string, v value) bool {
 	if !v.quoted && v.start > 0 && text[v.start-1] == ' ' && sentence[strings.ToLower(content)] {
 		return false
 	}
+	setting := v.start > 0 && text[v.start-1] > ' ' || name == strings.ToUpper(name) && strings.Contains(name, "_")
+	if !v.quoted && !setting && plainWord(content) {
+		return false
+	}
 	short := plain(name)
 	if strings.HasSuffix(short, "authorization") && !v.signIn && (len(content) < 16 || strings.Contains(content, " ")) {
 		return false
@@ -343,6 +352,26 @@ func isSecret(name, text string, v value) bool {
 		return false // the working directory
 	}
 	return v.quoted || !variable(name, content)
+}
+
+func letter(r rune) bool { return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' }
+
+// plainWord reports whether a value is one word in one case, as in
+// "unexpected token: identifier". A weak password that is only letters is
+// therefore missed after "password: ". It is found in quotes, after
+// password= without a space, and after a name such as DB_PASSWORD.
+func plainWord(text string) bool {
+	text = strings.TrimRight(text, ".")
+	return len(text) <= 20 && strings.TrimFunc(text, letter) == "" &&
+		(text == strings.ToLower(text) || text == strings.ToUpper(text))
+}
+
+// plainWords reports whether a value is a phrase, such as "Enter your password".
+func plainWords(text string) bool {
+	fields := strings.Fields(text)
+	return len(fields) > 1 && !slices.ContainsFunc(fields, func(word string) bool {
+		return strings.TrimFunc(word, func(r rune) bool { return letter(r) || r == '.' }) != ""
+	})
 }
 
 var location = regexp.MustCompile(`^(?:[/~.]|[A-Za-z]:[\\/])`)

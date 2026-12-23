@@ -13,6 +13,9 @@ var (
 	addressLogin   = kind{"Password in an address", "high", 0.9}
 	loginOption    = kind{"Password in a command", "high", 0.9}
 	passwordOption = kind{"Password in a command", "high", 0.8}
+	spokenSecret   = kind{"Password in a sentence", "high", 0.7}
+	signedAddress  = kind{"Signature in an address", "high", 0.9}
+	sessionCookie  = kind{"Session cookie", "high", 0.8}
 )
 
 // A format is a secret that starts with fixed text. The lengths are shorter
@@ -36,13 +39,18 @@ var formats = []format{
 	{"ghr_", wordDashDot, 20, 0, kind{"GitHub token", "critical", 1}},
 	{"github_pat_", wordOrDash, 20, 0, kind{"GitHub token", "critical", 1}},
 	{"glpat-", wordDashDot, 16, 0, kind{"GitLab token", "critical", 1}},
+	{"glrt-", wordDashDot, 16, 0, kind{"GitLab runner token", "critical", 1}},
 	{"xoxb-", wordDashDot, 10, 0, kind{"Slack token", "high", 1}},
 	{"xoxp-", wordDashDot, 10, 0, kind{"Slack token", "high", 1}},
 	{"xoxa-", wordDashDot, 10, 0, kind{"Slack token", "high", 1}},
 	{"xoxr-", wordDashDot, 10, 0, kind{"Slack token", "high", 1}},
 	{"xoxs-", wordDashDot, 10, 0, kind{"Slack token", "high", 1}},
 	{"xapp-", wordDashDot, 10, 0, kind{"Slack token", "high", 1}},
+	{"xoxc-", wordDashDot, 10, 0, kind{"Slack token", "high", 1}},
 	{"hooks.slack.com/", pathPart, 24, 0, kind{"Slack hook address", "high", 1}},
+	{"discord.com/api/webhooks/", pathPart, 40, 0, kind{"Discord hook address", "high", 1}},
+	{"discord.com/api/v10/webhooks/", pathPart, 40, 0, kind{"Discord hook address", "high", 1}},
+	{"discordapp.com/api/webhooks/", pathPart, 40, 0, kind{"Discord hook address", "high", 1}},
 	{"sk_live_", wordOrDash, 10, 0, kind{"Stripe live key", "critical", 1}},
 	{"rk_live_", wordOrDash, 10, 0, kind{"Stripe live key", "critical", 1}},
 	{"sk_test_", wordOrDash, 10, 0, kind{"Stripe test key", "medium", 1}},
@@ -54,6 +62,22 @@ var formats = []format{
 	{"pypi-", wordOrDash, 32, 0, kind{"PyPI token", "critical", 1}},
 	{"SG.", wordDashDot, 32, 1, kind{"SendGrid API key", "high", 1}},
 	{"hf_", alnum, 30, 0, kind{"Hugging Face token", "high", 1}},
+	{"dckr_pat_", wordOrDash, 20, 0, kind{"Docker token", "critical", 1}},
+	{"dop_v1_", wordOrDash, 40, 0, kind{"DigitalOcean token", "critical", 1}},
+	{"doo_v1_", wordOrDash, 40, 0, kind{"DigitalOcean token", "critical", 1}},
+	{"shpat_", wordOrDash, 24, 0, kind{"Shopify token", "critical", 1}},
+	{"shpss_", wordOrDash, 24, 0, kind{"Shopify shared secret", "critical", 1}},
+	{"gsk_", wordOrDash, 40, 0, kind{"Groq API key", "high", 1}},
+	{"xai-", wordOrDash, 40, 0, kind{"xAI API key", "high", 1}},
+	{"GOCSPX-", wordOrDash, 20, 0, kind{"Google client secret", "critical", 1}},
+	{"ya29.", wordDashDot, 20, 0, kind{"Google access token", "high", 1}},
+	{"ATATT3x", base64Part, 40, 0, kind{"Atlassian API token", "critical", 1}},
+	{"lin_api_", wordOrDash, 30, 0, kind{"Linear API key", "high", 1}},
+	{"ntn_", wordOrDash, 36, 0, kind{"Notion token", "high", 1}},
+	{"sbp_", wordOrDash, 30, 0, kind{"Supabase token", "critical", 1}},
+	{"whsec_", base64Part, 20, 0, kind{"Webhook signing secret", "high", 1}},
+	{"hvs.", wordDashDot, 20, 0, kind{"HashiCorp Vault token", "critical", 1}},
+	{"AGE-SECRET-KEY-1", upperOrDigit, 40, 0, kind{"age secret key", "critical", 1}},
 	{"eyJ", wordDashDot, 16, 2, kind{"JSON web token", "high", 0.9}},
 }
 
@@ -63,6 +87,7 @@ func alnum(c byte) bool        { return upperOrDigit(c) || c >= 'a' && c <= 'z' 
 func wordOrDash(c byte) bool   { return alnum(c) || c == '_' || c == '-' }
 func wordDashDot(c byte) bool  { return wordOrDash(c) || c == '.' }
 func pathPart(c byte) bool     { return wordOrDash(c) || c == '/' }
+func base64Part(c byte) bool   { return pathPart(c) || c == '+' || c == '=' }
 
 // search runs every check once. Each one reads the text a fixed number of times.
 func search(text string) []span {
@@ -77,6 +102,9 @@ func search(text string) []span {
 	found = addresses(text, found)
 	found = named(text, found)
 	found = options(text, found)
+	found = elements(text, found)
+	found = spoken(text, found)
+	found = netrc(text, found)
 	return merge(found)
 }
 
@@ -226,6 +254,7 @@ func addresses(text string, found []span) []span {
 
 // named finds the value in NAME=value, NAME: value and NAME => value.
 func named(text string, found []span) []span {
+	cookiesRead := 0
 	for i := 0; ; {
 		next := strings.IndexAny(text[i:], "=:")
 		if next < 0 {
@@ -241,6 +270,25 @@ func named(text string, found []span) []span {
 			}
 		}
 		name := nameBefore(text, sep)
+		if isCookie(name) {
+			if sep >= cookiesRead {
+				found, cookiesRead = cookies(text, sep+1, found)
+			}
+			continue
+		}
+		switch strings.ToLower(name) {
+		case "sig":
+			start := sep - len(name)
+			if start == 0 || strings.IndexByte("?&;", text[start-1]) >= 0 {
+				if v := bare(text, i); v.end-v.start >= 20 {
+					found = append(found, span{v.start, v.end, signedAddress})
+					i = v.end
+				}
+			}
+			continue
+		case "value":
+			name = pairName(text, sep)
+		}
 		what, ok := secretName(name)
 		if !ok {
 			continue
@@ -277,12 +325,15 @@ func telegram(text string, colon int) (span, bool) {
 
 // programs remembers which programs a command has named so far, because -u and
 // -p mean a password only for some of them.
-type programs struct{ curl, mysql, sshpass bool }
+type programs struct{ curl, mysql, sshpass, redis, docker, login bool }
 
 func (p *programs) see(text string) {
 	p.curl = p.curl || strings.Contains(text, "curl")
 	p.mysql = p.mysql || strings.Contains(text, "mysql") || strings.Contains(text, "mariadb")
 	p.sshpass = p.sshpass || strings.Contains(text, "sshpass")
+	p.redis = p.redis || strings.Contains(text, "redis-cli")
+	p.docker = p.docker || strings.Contains(text, "docker") || strings.Contains(text, "podman")
+	p.login = p.login || strings.Contains(text, "login")
 }
 
 // option says where the secret of a command option is.
@@ -308,10 +359,14 @@ func secretOption(word string, seen programs) (option, bool) {
 			return option{loginOption, at, true}, true
 		}
 	}
-	if (seen.mysql || seen.sshpass) && strings.HasPrefix(word, "-p") && len(word) > 2 {
+	signIn := seen.docker && seen.login
+	if (seen.mysql || seen.sshpass || signIn) && strings.HasPrefix(word, "-p") && len(word) > 2 {
+		if signIn && word[2] == '=' && len(word) > 3 {
+			return option{passwordOption, 3, false}, true
+		}
 		return option{passwordOption, 2, false}, true
 	}
-	if seen.sshpass && word == "-p" {
+	if (seen.sshpass || signIn) && word == "-p" || seen.redis && (word == "-a" || word == "--pass") {
 		return option{passwordOption, 0, false}, true
 	}
 	if strings.Contains(word, "=") {
@@ -332,6 +387,9 @@ func (o option) secretIn(value string, quoted bool) (int, bool) {
 		from = colon + 1
 	}
 	secret := value[from:]
+	if ports.MatchString(value) {
+		return 0, false // docker run -p 80:80
+	}
 	if len(secret) > 0 && secret[0] == '-' && !quoted && from == 0 && o.glued == 0 {
 		return 0, false // the next option
 	}
@@ -345,6 +403,8 @@ func (o option) secretIn(value string, quoted bool) (int, bool) {
 	}
 	return from, !harmless(secret, quoted)
 }
+
+var ports = regexp.MustCompile(`^(?:[\d.]+:)?\d+:\d+(?:/\w+)?$`)
 
 // options finds the value in --password value, curl -u and mysql -p.
 func options(text string, found []span) []span {
@@ -408,10 +468,13 @@ func (p programs) upTo(text string, from, to int) programs {
 			if strings.HasPrefix(rest, "&&") || strings.HasPrefix(rest, "| ") || strings.HasPrefix(rest, "||") || strings.HasPrefix(rest, "; ") {
 				p = programs{}
 			}
-		case 'c', 'm', 's':
+		case 'c', 'm', 's', 'r', 'd', 'p', 'l':
 			p.curl = p.curl || strings.HasPrefix(rest, "curl")
 			p.mysql = p.mysql || strings.HasPrefix(rest, "mysql") || strings.HasPrefix(rest, "mariadb")
 			p.sshpass = p.sshpass || strings.HasPrefix(rest, "sshpass")
+			p.redis = p.redis || strings.HasPrefix(rest, "redis-cli")
+			p.docker = p.docker || strings.HasPrefix(rest, "docker") || strings.HasPrefix(rest, "podman")
+			p.login = p.login || strings.HasPrefix(rest, "login")
 		}
 	}
 	return p
@@ -438,4 +501,122 @@ func nextWord(text string, i int) int {
 		return i
 	}
 	return -1
+}
+
+// pair is the first half of name: DB_PASSWORD, value: x, with or without quotes.
+var pair = regexp.MustCompile(`(?i)(?:name|key)["'\\]*\s*[:=]\s*["'\\]*([\w.-]+)["'\\]*\s*,?\s*["'\\]*$`)
+
+// pairName returns the name that belongs to the word value before position end.
+func pairName(text string, end int) string {
+	_, start := wordBefore(text, end)
+	if half := pair.FindStringSubmatch(text[max(0, start-200):start]); half != nil {
+		return half[1]
+	}
+	return ""
+}
+
+var (
+	// cookieDetail is a part of Set-Cookie that says how to use the cookie.
+	cookieDetail = regexp.MustCompile(`(?i)^(?:path|domain|expires|max-age|samesite|priority|version|comment)$`)
+	cookieName   = regexp.MustCompile(`(?i)sess|sid|auth|jwt|csrf|xsrf|login|remember`)
+)
+
+func isCookie(name string) bool {
+	return strings.EqualFold(name, "cookie") || strings.EqualFold(name, "set-cookie")
+}
+
+// cookies finds the values in the rest of a Cookie or Set-Cookie header, and
+// returns where the header ends. A short value such as theme=dark is no secret.
+func cookies(text string, start int, found []span) ([]span, int) {
+	for start < len(text) && strings.IndexByte(" \t\"'`\\", text[start]) >= 0 {
+		start++
+	}
+	end := len(text)
+	if stop := strings.IndexAny(text[start:], "\"'`\\\r\n"); stop >= 0 {
+		end = start + stop
+	}
+	at := start
+	for part := range strings.SplitSeq(text[start:end], ";") {
+		name, content, ok := strings.Cut(part, "=")
+		from := at + len(name) + 1
+		at += len(part) + 1
+		name = strings.TrimSpace(name)
+		if !ok || cookieDetail.MatchString(name) || harmless(content, true) {
+			continue
+		}
+		if _, secret := secretName(name); secret || len(content) >= 16 || cookieName.MatchString(name) {
+			found = append(found, span{from, from + len(content), sessionCookie})
+		}
+	}
+	return found, end
+}
+
+// elements finds the value in <password>value</password>.
+func elements(text string, found []span) []span {
+	last := 0
+	for i := 0; ; {
+		next := strings.Index(text[i:], "</")
+		if next < 0 {
+			return found
+		}
+		end := i + next
+		i = end + 2
+		for i < len(text) && (wordDashDot(text[i]) || text[i] == ':') {
+			i++
+		}
+		// Only the text since the last closing tag is read, so the work stays linear.
+		open := strings.LastIndexByte(text[last:end], '>')
+		from := last + open + 1
+		last = i
+		if open < 0 || i == len(text) || text[i] != '>' {
+			continue
+		}
+		content := text[from:end]
+		if what, ok := secretName(text[end+2 : i]); ok && !harmless(content, true) && !plainWords(content) {
+			found = append(found, span{from, end, what})
+		}
+	}
+}
+
+// spoken finds "the password is x". Most sentences only describe a password, so
+// x needs letters together with a digit or a sign.
+func spoken(text string, found []span) []span {
+	const is = " is "
+	for i := 0; ; {
+		next := strings.Index(text[i:], is)
+		if next < 0 {
+			return found
+		}
+		at := i + next
+		i = at + len(is) - 1 // the space can start the next one
+		name, _ := wordBefore(text, at)
+		if _, ok := secretName(name); !ok {
+			continue
+		}
+		v := valueAt(text, at+len(is))
+		content := strings.TrimRight(text[v.start:v.end], ".,:!?")
+		if strings.ContainsFunc(content, letter) && strings.ContainsAny(content, "0123456789!@#$%^&*+=~") &&
+			!harmless(content, v.quoted) && !technical.MatchString(content) && !member.MatchString(content) {
+			found = append(found, span{v.start, v.end, spokenSecret})
+			i = max(i, v.end)
+		}
+	}
+}
+
+// technical is a word with a digit that describes a password.
+var technical = regexp.MustCompile(`(?i)^(?:\d+-?[a-z]{2,}|(?:base|sha-?|md|utf-?|oauth|aes-?|hs|rs|es|v)\d+(?:-?[a-z]+)?)$`)
+
+var netrcLine = regexp.MustCompile(`\b(?:machine\s+\S+|default)\s+login\s+\S+\s+password\s+`)
+
+// netrc finds the value in machine example.com login bob password x.
+func netrc(text string, found []span) []span {
+	if !strings.Contains(text, "login") || !strings.Contains(text, "password") {
+		return found
+	}
+	for _, line := range netrcLine.FindAllStringIndex(text, -1) {
+		if v := bare(text, line[1]); !harmless(text[v.start:v.end], false) {
+			found = append(found, span{v.start, v.end, keywords[0].kind})
+		}
+	}
+	return found
 }

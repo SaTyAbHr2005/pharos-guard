@@ -49,6 +49,14 @@ func TestInJSON(t *testing.T) {
 			"{\"z\" : 1.50E+3,\n \"a\":\"\\u0041\\/\", \"token\" :\t\"[SECRET]\", \"n\": 12345678901234567890}"},
 		{"a pointer that is too long", `{"` + strings.Repeat("a ", 600) + `": {"password": "hunter2"}}`, "null", ""},
 		{"a secret split over two names", `{"password=": {"hunter2": {"token": "x"}}}`, "null", ""},
+		{"name and value", `[{"name": "DB_PASSWORD", "value": "x"}]`, "/in/0/value 0 1", `[{"name": "DB_PASSWORD", "value": "[SECRET]"}]`},
+		{"value before name", `{"value": "x", "a": "` + awsID + `", "Key": "DB_PASSWORD"}`, "/in/value 0 1, /in/a 0 20", `{"value": "[SECRET]", "a": "[SECRET]", "Key": "DB_PASSWORD"}`},
+		{"a number", `{"password": 12345678, "n": 12345678}`, "/in/password 0 8", `{"password": "[SECRET]", "n": 12345678}`},
+		{"a number as a value", `{"name": "db_password", "value": 1234}`, "/in/value 0 4", `{"name": "db_password", "value": "[SECRET]"}`},
+		{"harmless numbers", `{"password": 123, "max_tokens": 4096, "password_updated_at": 1700000000, "token": 123456, "pwd": -123, "passwd": 0.12345}`, "", ""},
+		{"a harmless name and value", `{"name": "color", "value": "red"}`, "", ""},
+		{"docker in a list", `["docker", "login", "-u", "bob", "-p", "x y"]`, "/in/5 0 3", `["docker", "login", "-u", "bob", "-p", "[SECRET]"]`},
+		{"a cookie", `{"Cookie": "theme=dark; session=q1w2e3"}`, "/in/Cookie 20 6", `{"Cookie": "theme=dark; session=[SECRET]"}`},
 		{"harmless values", `{"password": "string", "token": "", "secret": "${X}", "max_tokens": "4096", "api_key": "[SECRET]", "Authorization": "none"}`, "", ""},
 		{"names in a list", `["username", "password", "email"]`, "", ""},
 		{"an option without a value", `["--password", "--host", "x"]`, "", ""},
@@ -102,6 +110,7 @@ func TestFindingsNeverShowTheSecret(t *testing.T) {
 	const hidden = "zq9Xv7Lk2Wm4"
 	for _, value := range []string{
 		`{"password": "` + hidden + `"}`, `{"password=` + hidden + `": {"token": "` + hidden + `"}}`,
+		`{"name": "token", "value": "` + hidden + `"}`, `["the password is ` + hidden + `", "Cookie: sid=` + hidden + `"]`,
 		`["--token", "` + hidden + `"]`, `{"a": {"postgres://u:` + hidden + `@h": ["` + github + `"]}}`,
 		`{"` + hidden + `": {"secret": "` + hidden + `"}}`,
 	} {
@@ -177,7 +186,7 @@ func TestManyFindings(t *testing.T) {
 
 func FuzzInJSON(f *testing.F) {
 	for _, seed := range []string{`{"password": "x"}`, `["--password", "x", "-p"]`, `["curl", "-u", "a:b"]`, `{"password=a": 1, "password=b": 2}`,
-		`["` + begin + `", "a"]`, `{"a": {"token=x": ["Bearer y"]}}`, `[]`, `"\ud83d\ude00 pwd=x"`} {
+		`["` + begin + `", "a"]`, `{"a": {"token=x": ["Bearer y"]}}`, `{"name": "pwd", "value": "x"}`, `{"value": 1234, "key": "pwd"}`, `{"Cookie": "sid=a"}`, `[]`, `"\ud83d\ude00 pwd=x"`} {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
