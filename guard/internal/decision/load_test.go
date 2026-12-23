@@ -47,6 +47,11 @@ func policy(id, notes, rule string) contracts.Policy {
 	return contracts.Policy{ID: id, Mode: "enforce", Cedar: `@id("` + id + `") @title("Test") ` + notes + " " + rule}
 }
 
+// when builds a policy that stops everything for which the condition is true.
+func when(condition string) contracts.Policy {
+	return policy("a", message, "forbid (principal, action, resource) when { "+condition+" };")
+}
+
 func silent(p contracts.Policy) contracts.Policy {
 	p.Mode = "silent"
 	return p
@@ -97,12 +102,19 @@ func TestRefusedPolicies(t *testing.T) {
 		{"asks a message about its tool", policy("a", message, `forbid (principal, action, resource) when { context.tool_name == "Bash" };`), "does not fit the schema"},
 		{"server may be missing", policy("a", message, `forbid (principal, action in Pharos::Action::"any_effect", resource) when { context.mcp_server == "mail" };`), "does not fit the schema"},
 		{"too long", policy("a", "", permitAll+strings.Repeat(" ", maxPolicySize)), "longer than"},
+		{"calls inside calls", when(strings.Repeat("ip(", 1001) + `"1"` + strings.Repeat(")", 1001)), "opening brackets"},
+		{"records inside records", when(strings.Repeat("{a:", 1001) + "1" + strings.Repeat("}", 1001) + " == 1"), "opening brackets"},
+		{"brackets in a comment", policy("a", "// "+strings.Repeat("[", 1001)+"\n", permitAll), "opening brackets"},
+		{"error with a long text", when(`ip("` + strings.Repeat("a", 60_000) + `") == 1`), "does not fit the schema"},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			engine, err := New([]contracts.Policy{policy("good", "", permitAll), test.policy})
 			if engine != nil || err == nil || !strings.Contains(err.Error(), test.reason) {
 				t.Errorf("want an error with %q, got: %v", test.reason, err)
+			}
+			if err != nil && len(err.Error()) > 1000 {
+				t.Errorf("the error has %d bytes", len(err.Error()))
 			}
 		})
 	}
@@ -116,6 +128,25 @@ func TestRefusedPolicies(t *testing.T) {
 	_, err := New([]contracts.Policy{policy("a", "", forbidAll), policy("b", "", forbidAll)})
 	if err == nil || strings.Count(err.Error(), "@what is missing") != 2 {
 		t.Error("not every problem was reported:", err)
+	}
+}
+
+// The deepest policies that fit within the limits. Go stops the whole program
+// when a function calls itself too often, and nothing can catch that.
+func TestDeepPolicies(t *testing.T) {
+	room := maxPolicySize - 200
+	for name, condition := range map[string]string{
+		"not":      strings.Repeat("!", room&^1) + "true",
+		"minus":    strings.Repeat("-", room&^1) + "1 == 1",
+		"plus":     strings.Repeat("0+", room/2) + "0 == 0",
+		"brackets": strings.Repeat("(", 900) + "true" + strings.Repeat(")", 900),
+	} {
+		t.Run(name, func(t *testing.T) {
+			made := engine(t, policy("allow", "", permitAll), when(condition))
+			if got := made.Decide(ask(effect("read"))); got.Decision != "deny" || got.ReasonCode != "policy" {
+				t.Errorf("got %+v", got)
+			}
+		})
 	}
 }
 

@@ -31,6 +31,13 @@ const (
 	maxPolicySize = 65_536 // characters
 )
 
+// maxBrackets keeps policies from being nested too deeply. The size limit is not
+// enough: 16,000 calls inside each other took 21 seconds to load. Counting every
+// opening bracket is simple and leaves no way around it.
+const maxBrackets = 1000
+
+const maxReason = 300 // characters. One Cedar error had over a million
+
 // Go can embed only files inside this module, so this folder is a copy of
 // policies/. A test fails when the two differ.
 //
@@ -74,7 +81,8 @@ func (l policyList) All() iter.Seq2[cedar.PolicyID, *cedar.Policy] {
 }
 
 // New loads policies. One refused policy refuses the whole set, because leaving
-// it out could leave a hole that nobody notices.
+// it out could leave a hole that nobody notices. The error can quote the policy,
+// so show it to the author and never log it.
 func New(policies []contracts.Policy) (*Engine, error) {
 	if len(policies) > maxPolicies {
 		return nil, fmt.Errorf("more than %d policies", maxPolicies)
@@ -96,7 +104,7 @@ func New(policies []contracts.Policy) (*Engine, error) {
 			err = errors.New("another policy has the same ID")
 		}
 		if err != nil {
-			problems = append(problems, fmt.Errorf("policy %q: %w", source.ID, err))
+			problems = append(problems, fmt.Errorf("policy %q: %s", source.ID, shorten(err.Error())))
 			continue
 		}
 		engine.rules[id] = notes
@@ -113,6 +121,13 @@ func New(policies []contracts.Policy) (*Engine, error) {
 }
 
 func byID(a, b contracts.Policy) int { return cmp.Compare(a.ID, b.ID) }
+
+func shorten(reason string) string {
+	if letters := []rune(reason); len(letters) > maxReason {
+		return string(letters[:maxReason]) + " ..."
+	}
+	return reason
+}
 
 // BuiltIn returns the policies that come with Pharos.
 func BuiltIn() ([]contracts.Policy, error) {
@@ -148,6 +163,10 @@ var cedarSchema = sync.OnceValues(func() (*resolved.Schema, error) {
 func load(source contracts.Policy, checker *validate.Validator) (*cedar.Policy, rule, error) {
 	if utf8.RuneCountInString(source.Cedar) > maxPolicySize {
 		return nil, rule{}, fmt.Errorf("longer than %d characters", maxPolicySize)
+	}
+	brackets := strings.Count(source.Cedar, "(") + strings.Count(source.Cedar, "[") + strings.Count(source.Cedar, "{")
+	if brackets > maxBrackets {
+		return nil, rule{}, fmt.Errorf("has more than %d opening brackets", maxBrackets)
 	}
 	if source.Mode != "enforce" && source.Mode != "silent" {
 		return nil, rule{}, errors.New("its mode is not enforce or silent")

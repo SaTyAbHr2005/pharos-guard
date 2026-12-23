@@ -84,7 +84,7 @@ Before comparing a path with a rule, handle all of these: relative parts such as
 ### Logs, errors and failure
 
 1. Logs hold IDs, sizes and times. Never prompts, tool input, results or tokens.
-2. An error message never repeats the input that caused it.
+2. An error message never repeats the input that caused it. The one exception is a refused policy, because its author has to see what is wrong. That error is shown to the author, at most 300 characters for each policy, and never logged.
 3. Never ignore an error silently. When unsure, choose the stricter result.
 4. Every failure path has a test.
 

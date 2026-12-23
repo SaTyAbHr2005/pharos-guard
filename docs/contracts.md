@@ -557,10 +557,11 @@ Cedar ignores these notes when it decides. Pharos reads them afterwards.
 2. Its text holds no policy or more than one, its `@id` differs from the ID in the bundle or the file name, or two policies share an ID.
 3. A needed note is missing, or a note has a value that is not allowed.
 4. It has a note that is not in the table above, or one that does nothing on this kind of policy. This catches spelling mistakes.
+5. It has more than 65,536 characters, or more than 1,000 of the signs `(`, `[` and `{` together. The second limit stops deep nesting. Without it, one policy with 16,000 calls inside each other took 21 seconds to load (measured on 23 December 2026 with cedar-go 1.9.5).
 
 **One refused policy refuses the whole set.** Leaving out only the broken one could leave a hole that nobody notices.
 
-The schema cannot catch a misspelled label or site inside a rule, because both are plain text. That is why every policy needs a test that it stops something.
+The schema cannot catch a misspelled label or site inside a rule, because both are plain text. It also accepts most rules that can never match, such as `when { false }`. That is why every policy needs a test in which it matches.
 
 ### From Cedar's answer to a verdict
 
