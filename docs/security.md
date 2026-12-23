@@ -49,6 +49,8 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-18 | A token is passed on to the wrong server | Each server has its own token. The agent's token is never forwarded | M7 |
 | T-19 | A vendor request is forged or repeated | Signature or token check, 5 minute limit, used IDs remembered | M23, M24 |
 | T-20 | A harmful or hacked package | Few packages, pinned versions, automatic checks | M1 |
+| T-21 | A broken or misspelled policy quietly stops nothing | One bad policy refuses the whole set. Every policy needs a test in which it matches. A policy that fails while running leads to a deny | M3 |
+| T-22 | A policy looks different from what it does | Characters that change the reading direction are refused. A second person checks a policy before it is published | M3, M22 |
 
 When a module adds a new way in, add a row here.
 
