@@ -39,6 +39,8 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-024](#d-024-the-repository-is-public) | The repository is public | Decided |
 | [D-025](#d-025-use-langchain-where-it-fits) | Use LangChain where it fits | Decided |
 | [D-026](#d-026-check-policies-with-the-go-checker-and-compare-it-with-cedars-own-tool) | Check policies with the Go checker, and compare it with Cedar's own tool | Decided |
+| [D-027](#d-027-keep-local-data-in-sqlite-without-a-c-compiler) | Keep local data in SQLite, without a C compiler | Default |
+| [D-028](#d-028-protect-the-local-keys-with-the-operating-system) | Protect the local keys with the operating system | Default |
 
 ---
 
@@ -313,6 +315,35 @@ So a faster language could save at most about 20 ms for each action. Rust was no
 - So the Go checker does not notice most policies that can never match. Pharos finds them another way: every policy needs a test in which it matches ([contracts section 11](contracts.md#11-policies)).
 
 **Look again if:** the two disagree in a way that matters, or the Go checker is no longer maintained.
+
+## D-027: Keep local data in SQLite, without a C compiler
+
+**Date:** 23 December 2026
+
+**Why:** an accepted event must survive a crash. SQLite does that with one file and no extra service. [`modernc.org/sqlite`](https://gitlab.com/cznic/sqlite) is SQLite translated to Go, so Pharos still builds everywhere with only the Go tools.
+
+**Checked on 23 December 2026:** version 1.64.0 of 1 December 2026, BSD licence, last change the same day. It brings eight more packages, all with a BSD or MIT licence.
+
+**Other choice:** [`ncruces/go-sqlite3`](https://github.com/ncruces/go-sqlite3) 0.39.0, MIT licence, also maintained and also without a C compiler.
+
+**New packages next to it:** `golang.org/x/sys` 0.51.0 for Windows functions, and `golang.org/x/net` 0.65.0 for domains in other alphabets. Both come from the Go team, with a BSD licence.
+
+**Look again if:** storing an event takes too much of the 50 ms for a decision.
+
+## D-028: Protect the local keys with the operating system
+
+**Date:** 23 December 2026
+
+| System | Protection |
+|---|---|
+| Windows | The file is encrypted with the [Data Protection API](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) for the current user. Normally, only that user can open it again, and only on the same machine (read on 23 December 2026) |
+| Linux, macOS | A file that only the current user can read. **This is weaker:** a copy of the disk or a backup holds the key next to the events |
+
+**Not done yet:** key stores for Linux and macOS were not compared. `pharos-edge status` shows which protection is used.
+
+**What it does not stop:** a program that runs as the same user can ask Windows for the key, just like Pharos. Self-protection stops agents from reading the file, but not other programs.
+
+**Look again if:** Pharos is prepared for company use on Linux or macOS (M30).
 
 ---
 

@@ -95,10 +95,10 @@ Before comparing a path with a rule, handle all of these: relative parts such as
 | Key | Made | Kept in | Used for |
 |---|---|---|---|
 | Local token | First start of the edge | A file that only the current user can read | Calling the local API |
-| Buffer key | First start of the edge | The operating system's key store | Encrypting events that wait on the machine |
+| Buffer key | First start of the edge | A file protected by the operating system, see [D-028](decisions.md#d-028-protect-the-local-keys-with-the-operating-system) | Encrypting events that wait on the machine |
 | Device key | Enrolment | The operating system's key store | Signing event batches |
 | Bundle signing key | Server setup | Outside the database. In production, a key service | Signing policy bundles |
-| Fingerprint key | Company setup | The server, and sent to its devices | The keyed hash in events |
+| Fingerprint key | Company setup. In standalone mode, first start of the edge | The server, and sent to its devices. In standalone mode, next to the buffer key | The keyed hash in events |
 | Evidence key | Company setup | A key service | Encrypting evidence |
 
 Each key must be replaceable. While a signing key is being replaced, the edge accepts the old and the new one.
