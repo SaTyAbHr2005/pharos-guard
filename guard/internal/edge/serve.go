@@ -1,0 +1,221 @@
+package edge
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/json/v2"
+	"errors"
+	"io"
+	"log"
+	"mime"
+	"net"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/store"
+)
+
+const (
+	maxRequest   = 1 << 20
+	decisionTime = 4 * time.Second // the hook command waits 5
+	shutdownTime = 5 * time.Second
+)
+
+// Status is the answer of GET /v1/status.
+type Status struct {
+	Status        string       `json:"status"`
+	Mode          string       `json:"mode"`
+	StartedAt     string       `json:"started_at"`
+	BundleVersion int64        `json:"bundle_version"`
+	PolicyIDs     []string     `json:"policy_ids"`
+	Connectors    []string     `json:"connectors"`
+	KeysProtected string       `json:"keys_protected"`
+	Events        EventsStatus `json:"events"`
+}
+
+// EventsStatus counts the events on this machine.
+type EventsStatus struct {
+	Waiting      int64 `json:"waiting"`
+	Dropped      int64 `json:"dropped"`
+	LastSequence int64 `json:"last_sequence"`
+}
+
+// Serve answers the local API until the context ends. Then it finishes the
+// requests that already started.
+func (e *Edge) Serve(ctx context.Context, listener net.Listener) error {
+	server := &http.Server{
+		Handler:           e.Handler(listener.Addr().String()),
+		ReadHeaderTimeout: 2 * time.Second,
+		ReadTimeout:       5 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       time.Minute,
+		MaxHeaderBytes:    8 << 10,
+		// Its messages can hold parts of a request, so they are not kept.
+		ErrorLog: log.New(io.Discard, "", 0),
+	}
+	failed := make(chan error, 1)
+	go func() { failed <- server.Serve(listener) }()
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+	// The old context has ended, so the shutdown needs its own time limit.
+	limited, cancel := context.WithTimeout(context.Background(), shutdownTime)
+	defer cancel()
+	return server.Shutdown(limited)
+}
+
+// Handler answers the local API at this address, such as 127.0.0.1:47600.
+func (e *Edge) Handler(address string) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/decide", e.serveDecide)
+	mux.HandleFunc("GET /v1/status", e.serveStatus)
+	_, port, _ := net.SplitHostPort(address)
+	want := sha256.Sum256([]byte("Bearer " + e.files.Token))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if recover() != nil {
+				// The value can hold a part of the input, so it is not logged.
+				e.log.Error("a request failed in an unexpected way")
+				refuse(w, http.StatusInternalServerError, "Something went wrong.")
+			}
+		}()
+		// A web page can make a browser call a local address, but it cannot hide
+		// its Origin, and a fake domain shows up in Host.
+		if r.Host != "127.0.0.1:"+port && r.Host != "localhost:"+port {
+			refuse(w, http.StatusForbidden, "Unexpected Host header.")
+			return
+		}
+		if _, found := r.Header["Origin"]; found {
+			refuse(w, http.StatusForbidden, "Web pages cannot use this address.")
+			return
+		}
+		// Hashing first makes both values equally long, so the time says nothing.
+		got := sha256.Sum256([]byte(r.Header.Get("Authorization")))
+		if len(r.Header.Values("Authorization")) != 1 || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+			refuse(w, http.StatusUnauthorized, "The token is missing or wrong.")
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func (e *Edge) serveDecide(w http.ResponseWriter, r *http.Request) {
+	if kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || kind != "application/json" {
+		refuse(w, http.StatusUnsupportedMediaType, "Send application/json.")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequest))
+	if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
+		refuse(w, http.StatusRequestEntityTooLarge, "The action is larger than 1 MiB.")
+		return
+	}
+	if err != nil {
+		refuse(w, http.StatusBadRequest, "The action could not be read.")
+		return
+	}
+	action, err := contracts.Decode[contracts.Action](body)
+	if err != nil {
+		refuse(w, http.StatusBadRequest, "This is not a valid action: "+err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), decisionTime)
+	defer cancel()
+	verdict, err := e.Decide(ctx, action)
+	if errors.Is(err, ErrCheckpoint) {
+		refuse(w, http.StatusUnprocessableEntity, "This checkpoint is not supported yet.")
+		return
+	}
+	var data []byte
+	if err == nil {
+		data, err = contracts.Encode(verdict)
+	}
+	if err != nil {
+		e.log.Error("no verdict", "action_id", action.ActionID, "error", err)
+		refuse(w, http.StatusInternalServerError, "There is no verdict for this action.")
+		return
+	}
+	e.log.Info("decided", "action_id", action.ActionID, "checkpoint", action.Checkpoint, "decision", verdict.Decision,
+		"reason_code", verdict.ReasonCode, "decision_ms", verdict.DecisionMS, "bytes", len(body))
+	answer(w, http.StatusOK, "application/json", data)
+}
+
+func (e *Edge) serveStatus(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), decisionTime)
+	defer cancel()
+	status := Status{
+		Status: "ok", Mode: "standalone", StartedAt: e.started.UTC().Format(timeFormat),
+		PolicyIDs: []string{}, Connectors: []string{}, KeysProtected: e.files.KeysProtected,
+	}
+	for _, policy := range e.files.Policies {
+		status.PolicyIDs = append(status.PolicyIDs, policy.ID)
+	}
+	health, err := e.store.Health(ctx)
+	if err != nil {
+		e.log.Error("the events cannot be counted", "error", err)
+		status.Status = "degraded"
+	}
+	status.Events = eventsStatus(health)
+	data, err := json.Marshal(status)
+	if err != nil {
+		refuse(w, http.StatusInternalServerError, "The status cannot be shown.")
+		return
+	}
+	answer(w, http.StatusOK, "application/json", data)
+}
+
+func eventsStatus(health store.Health) EventsStatus {
+	return EventsStatus{Waiting: health.Waiting, Dropped: health.Dropped, LastSequence: health.LastSequence}
+}
+
+// refuse answers with a problem document (RFC 9457).
+func refuse(w http.ResponseWriter, status int, title string) {
+	data, err := json.Marshal(struct {
+		Title  string `json:"title"`
+		Status int    `json:"status"`
+	}{title, status})
+	if err != nil {
+		data = []byte(`{"title":"Something went wrong.","status":500}`)
+	}
+	answer(w, status, "application/problem+json", data)
+}
+
+func answer(w http.ResponseWriter, status int, kind string, data []byte) {
+	w.Header().Set("Content-Type", kind)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	if status == http.StatusUnauthorized {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+	}
+	w.WriteHeader(status)
+	_, _ = w.Write(data) // the caller is gone when this fails, and then nobody can be told
+}
+
+// Ask calls a running edge. It is used by the status command.
+func Ask(ctx context.Context, port int, token string) (Status, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		"http://127.0.0.1:"+strconv.Itoa(port)+"/v1/status", nil)
+	if err != nil {
+		return Status{}, err
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	// No proxy: the token must not leave this machine.
+	client := http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}}
+	response, err := client.Do(request)
+	if err != nil {
+		return Status{}, errors.New("the edge does not answer")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return Status{}, errors.New("another program or another edge answers on this port")
+	}
+	var status Status
+	if err := json.UnmarshalRead(io.LimitReader(response.Body, maxRequest), &status); err != nil {
+		return Status{}, errors.New("the answer cannot be read")
+	}
+	return status, nil
+}
