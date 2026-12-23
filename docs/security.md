@@ -1,0 +1,135 @@
+# Pharos Security
+
+Pharos sees prompts, commands and private data, so attackers will want it. This page says what can go wrong, what stops it, and which rules all code must follow.
+
+> **Status: design.** A protection exists only when its module is marked Done in [plan.md](plan.md).
+
+## 1. What we protect
+
+| Asset | Why it matters |
+|---|---|
+| Verdicts | If they can be changed or skipped, Pharos protects nobody |
+| Policies | An "allow everything" policy switches Pharos off quietly |
+| Prompts and results | They hold private and company data |
+| Events | They are the evidence after an incident |
+| Keys and tokens | They let someone pretend to be a device, a person or the server |
+| Employee trust | People will go around a tool that spies on them |
+
+## 2. Who might attack
+
+- An attacker who hides instructions in a file, web page, email or tool.
+- An agent that has been tricked by such instructions. **It runs with the same rights as the person.**
+- An employee who wants fewer limits.
+- An employee or admin who wants to read colleagues' prompts.
+- Another program on the same machine.
+- Someone who can reach the server over the network.
+- The maker of a harmful package or MCP server.
+
+## 3. Threats and protections
+
+| ID | Threat | Protection | Module |
+|---|---|---|---|
+| T-1 | The hook is removed | Admin install, missing heartbeat raises an alert, self-protection | M4, M5, M9 |
+| T-2 | An agent changes Pharos's settings or policies | Self-protection that no policy can switch off, signed bundles | M4, M9 |
+| T-3 | An agent approves its own action | No approve command and no approve endpoint on the machine (D-020) | M4, M19 |
+| T-4 | Another hook rewrites a command after Pharos checked it | Only hooks set by an admin may run | M5 |
+| T-5 | A command is written to confuse the analyser | Unreadable commands need approval. Tricks are part of the test set | M4, M13 |
+| T-6 | A path is disguised | Compare fully resolved paths (section 4) | M4 |
+| T-7 | A script is changed between approval and run | The approval covers the hash of every file involved | M2, M19 |
+| T-8 | Hidden instructions make an agent leak data | Labels and sequence rules, which do not depend on spotting the attack | M4, M15 |
+| T-9 | Huge or strange input slows or crashes Pharos | Limits on size, depth and time | All |
+| T-10 | A web page or another program calls the local API | Local address only, token, `Origin` and `Host` checks | M4 |
+| T-11 | Fake or changed events | A key for each device, signed batches, sequence numbers | M9 |
+| T-12 | A forged or old policy bundle | Signatures, version numbers that only go up, two people to publish | M9, M22 |
+| T-13 | One company sees another's data | Company ID on every record, enforced by the database, tested on every endpoint | M9 |
+| T-14 | An insider reads colleagues' prompts | Redacted by default, reason required, every view logged | M10, M21 |
+| T-15 | Harmful text in an event attacks the dashboard | Shown as plain text only, strict content security policy | M10 |
+| T-16 | Harmful text in an event attacks a model | The model has no tools and cannot change a verdict | M16, M31 |
+| T-17 | An MCP server changes a tool after it was trusted | The tool's hash changes, and it is hidden | M7 |
+| T-18 | A token is passed on to the wrong server | Each server has its own token. The agent's token is never forwarded | M7 |
+| T-19 | A vendor request is forged or repeated | Signature or token check, 5 minute limit, used IDs remembered | M23, M24 |
+| T-20 | A harmful or hacked package | Few packages, pinned versions, automatic checks | M1 |
+
+When a module adds a new way in, add a row here.
+
+## 4. Rules for code
+
+### Input
+
+1. Everything from an agent, vendor, file, web page or MCP server is untrusted, including names, file names and error messages.
+2. Set a limit on size, nesting depth and time before parsing.
+3. Turn input into a typed structure first. Refuse what does not fit.
+4. **Never run, import or evaluate anything that is being inspected.** Never pass it to a shell.
+5. Text patterns must not be able to run for a very long time. Go's standard `regexp` package is safe here. In Python, avoid nested repeats and test with long input.
+
+### Paths
+
+Before comparing a path with a rule, handle all of these: relative parts such as `..`, links, upper and lower case, both kinds of slash, `~`, environment variables, short Windows names such as `SALARI~1.CSV`, network paths, the `\\?\` prefix and Windows alternate streams such as `file.txt::$DATA`. If a path cannot be resolved, treat the action as unreadable.
+
+### Data and web
+
+1. Database queries use parameters. Never build a query from text.
+2. Every query filters on `tenant_id`, and the database enforces it as well.
+3. The dashboard never shows raw HTML from an event.
+4. No secret or personal data in a web address.
+5. Sign-in cookies are `HttpOnly`, `Secure` and `SameSite`. Requests that change something are protected against cross-site calls.
+
+### Secrets and cryptography
+
+1. Use standard, well-known libraries. Never write new cryptography.
+2. Random values come from the operating system.
+3. Compare secrets in constant time.
+4. Settings files show example values only. Real values come from the environment or a key store.
+
+### Logs, errors and failure
+
+1. Logs hold IDs, sizes and times. Never prompts, tool input, results or tokens.
+2. An error message never repeats the input that caused it.
+3. Never ignore an error silently. When unsure, choose the stricter result.
+4. Every failure path has a test.
+
+## 5. Keys
+
+| Key | Made | Kept in | Used for |
+|---|---|---|---|
+| Local token | First start of the edge | A file that only the current user can read | Calling the local API |
+| Buffer key | First start of the edge | The operating system's key store | Encrypting events that wait on the machine |
+| Device key | Enrolment | The operating system's key store | Signing event batches |
+| Bundle signing key | Server setup | Outside the database. In production, a key service | Signing policy bundles |
+| Fingerprint key | Company setup | The server, and sent to its devices | The keyed hash in events |
+| Evidence key | Company setup | A key service | Encrypting evidence |
+
+Each key must be replaceable. While a signing key is being replaced, the edge accepts the old and the new one.
+
+## 6. Data and privacy
+
+| Data | Allowed in | Kept for, by default |
+|---|---|---|
+| Full prompts, tool input and results | Memory, while the decision is made | Not kept |
+| Redacted preview | Events | 30 days |
+| Evidence for an incident | Object store, encrypted | 1 year |
+| Access log | PostgreSQL | As long as the company's rules require |
+
+1. Tell people what is recorded and why, and show each person their own record.
+2. Collect the least that does the job.
+3. Never score, rank or compare people. This applies to screens, endpoints, reports and models.
+4. Looking at someone's session needs a role and a reason, and is logged.
+5. No event data goes to an outside service unless the company switched that on.
+6. Never use real company or personal data in tests, examples or screenshots.
+
+The legal points in [blueprint.md](../blueprint.md) section 14 are general information. A company needs its own legal advice before monitoring employees.
+
+## 7. What Pharos does not stop
+
+See [architecture.md](architecture.md) section 15. The README must repeat those limits, and no text may claim complete protection.
+
+## 8. Checklist before a module is Done
+
+- [ ] New input has limits, and tests with bad, huge and empty input
+- [ ] Nothing private appears in logs, errors, events or test data
+- [ ] Every new endpoint has tests for no sign-in, wrong role and wrong company
+- [ ] Every new package was checked: is it needed, which licence, is it maintained, is the version pinned
+- [ ] Every new failure path chooses the stricter result and has a test
+- [ ] Every vendor field used in code is in [connectors.md](connectors.md) and marked Verified or Tested
+- [ ] The threat table in section 3 is still correct
+- [ ] The full diff was read before pushing, and it holds no key, token or private data
