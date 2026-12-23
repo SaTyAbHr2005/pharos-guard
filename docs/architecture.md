@@ -1,6 +1,6 @@
 # Pharos Architecture
 
-How Pharos is put together. Exact field names live in [contracts.md](contracts.md). Facts about other companies' agents live in [connectors.md](connectors.md). Reasons for choices live in [decisions.md](decisions.md). Build order and status live in [plan.md](plan.md).
+How Pharos is put together. Exact field names live in [contracts.md](contracts.md). Facts about other companies' agents live in [connectors.md](connectors.md). Reasons for choices live in [decisions.md](decisions.md). Build order and status live in [plan.md](plan.md). Measured speeds live in `docs/benchmarks/`.
 
 > **Status: design.** A component exists only if its module is marked Done in [plan.md](plan.md).
 
@@ -89,7 +89,7 @@ Example: the agent wants to run a shell command.
 | Whole decision with a remote detector | 300 ms |
 | Remote detector timeout | 250 ms |
 
-These are goals, counted inside the edge. The time an agent needs to start the hook command is measured separately in M5. Real numbers are recorded in `docs/benchmarks/` once measured.
+These are goals, counted inside the edge. The time an agent needs to start the hook command is measured separately in M5. Real numbers are in `docs/benchmarks/`. So far, only the [policy engine](benchmarks/policy-engine.md) was measured.
 
 ### How results combine
 
