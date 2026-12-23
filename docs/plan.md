@@ -45,7 +45,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M1 | [Repository foundation](#m1-repository-foundation) | | Done 23 December 2026 |
 | M2 | [Contracts](#m2-contracts) | M1 | Done 23 December 2026 |
 | M3 | [Policy engine](#m3-policy-engine) | M2 | Done 23 December 2026 |
-| M4 | [Decision engine and edge](#m4-decision-engine-and-edge) | M3 | In progress |
+| M4 | [Decision engine and edge](#m4-decision-engine-and-edge) | M3 | Done 23 December 2026 |
 | M5 | [Claude Code connector](#m5-claude-code-connector) | M4 | Not started |
 | M6 | [Codex connector](#m6-codex-connector) | M5 | Not started |
 | M7 | [MCP gateway](#m7-mcp-gateway) | M4 | Not started |
@@ -170,17 +170,17 @@ These five connectors come first because they can be tested without a company co
 
 **Tasks**
 
-- [ ] M4.1 Handle paths: absolute form, links resolved, Windows and Linux rules. Choose one fixed spelling for paths and domains, write it in contracts section 11, and test that `c:/HR/pay.csv` cannot slip past a policy about `C:/hr/*`
-- [ ] M4.2 Write the first analyser: files, web addresses, MCP tool settings, and the simple form of common commands in Bash and PowerShell, such as `cat`, `cp`, `rm`, `curl`, `wget`, `git push`, `pip install` and `npm install`. A plain command it does not know gets certainty `partial`. Anything it cannot read gets `unknown`
-- [ ] M4.3 Add the self-protection check
-- [ ] M4.4 Store sessions and labels in SQLite, following the label rules
-- [ ] M4.5 Read local settings: trusted domains, path labels and MCP tool settings
-- [ ] M4.6 Find common secrets with patterns, such as private keys and cloud access keys, for the `secret` label and for redaction
-- [ ] M4.7 Write events with redaction, a keyed hash and a sequence number
-- [ ] M4.8 Encrypt the event buffer, with its key protected by the operating system
-- [ ] M4.9 Add the risk rule for degraded mode
-- [ ] M4.10 Serve `POST /v1/decide` and `GET /v1/status`, with the token, `Origin` and `Host` checks
-- [ ] M4.11 Add the commands `run`, `status` and `events`
+- [x] M4.1 Handle paths: absolute form, links resolved, Windows and Linux rules. Choose one fixed spelling for paths and domains, write it in contracts section 11, and test that `c:/HR/pay.csv` cannot slip past a policy about `C:/hr/*`
+- [x] M4.2 Write the first analyser: files, web addresses, MCP tool settings, and the simple form of common commands in Bash and PowerShell, such as `cat`, `cp`, `rm`, `curl`, `wget`, `git push`, `pip install` and `npm install`. A plain command it does not know gets certainty `partial`. Anything it cannot read gets `unknown`
+- [x] M4.3 Add the self-protection check
+- [x] M4.4 Store sessions and labels in SQLite, following the label rules
+- [x] M4.5 Read local settings: trusted domains, path labels and MCP tool settings
+- [x] M4.6 Find common secrets with patterns, such as private keys and cloud access keys, for the `secret` label and for redaction
+- [x] M4.7 Write events with redaction, a keyed hash and a sequence number
+- [x] M4.8 Encrypt the event buffer, with its key protected by the operating system
+- [x] M4.9 Add the risk rule for degraded mode
+- [x] M4.10 Serve `POST /v1/decide` and `GET /v1/status`, with the token, `Origin` and `Host` checks
+- [x] M4.11 Add the commands `run`, `status` and `events`
 
 **Done when**
 
@@ -203,7 +203,7 @@ These five connectors come first because they can be tested without a company co
 - [ ] M5.1 Read the source pages again and update connectors section 3
 - [ ] M5.2 Capture one real message for each event, remove private details, and save them in `testdata/`
 - [ ] M5.3 Test F-1 to F-6 and record the answers
-- [ ] M5.4 Turn each event into an action
+- [ ] M5.4 Turn each event into an action. Send `result: null` when a result is too large, and split an MCP tool name into server and tool, because the settings name them separately
 - [ ] M5.5 Turn each verdict into Claude Code's answer, including the fallbacks
 - [ ] M5.6 Handle files mentioned with `@` and shell commands run by skills
 - [ ] M5.7 Add `pharos-edge hook claude_code` with its failure rules
@@ -404,13 +404,13 @@ These five connectors come first because they can be tested without a company co
 **Tasks**
 
 - [ ] M13.1 Parse Bash commands properly: pipes, redirects, variables and nested commands
-- [ ] M13.2 Choose and test a way to read PowerShell, because agents on Windows use it
+- [ ] M13.2 Choose and test a way to read PowerShell, because agents on Windows use it. M4 cannot read `if`, `foreach`, `try` or `(Get-Content a).Count`, so these everyday commands need approval
 - [ ] M13.3 Start the detector service with `POST /detect`
 - [ ] M13.4 Analyse Python through its syntax tree
 - [ ] M13.5 Analyse SQL: reads, writes, deletes, and changes without a filter
 - [ ] M13.6 Handle hidden code: encoded text, built-up strings and `eval`
 - [ ] M13.7 Check packages before they are installed: unknown, misspelled or without a fixed version
-- [ ] M13.8 Build a test set of tricks that try to avoid detection
+- [ ] M13.8 Build a test set of tricks that try to avoid detection. Start with what M4 leaves open: loops over files, variables set in the same line, copies of a private file under another name, and git settings outside the folder of the project
 - [ ] M13.9 Limit time, memory and nesting for every parser
 
 **Done when**
@@ -536,7 +536,7 @@ These five connectors come first because they can be tested without a company co
 **Tasks**
 
 - [ ] M19.1 Add the approvals endpoints and status rules
-- [ ] M19.2 Connect the edge: request, wait, retry and use once
+- [ ] M19.2 Connect the edge: request, wait, retry and use once. An approved action that Pharos cannot read must still mark the session with every label it could have touched
 - [ ] M19.3 Build the approval page with enough context to decide
 - [ ] M19.4 Add Slack
 - [ ] M19.5 Add Microsoft Teams
