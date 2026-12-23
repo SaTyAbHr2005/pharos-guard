@@ -1,0 +1,36 @@
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# Go
+*.exe
+*.test
+*.out
+/guard/bin/
+
+# Node
+node_modules/
+.next/
+
+# Local data
+*.db
+*.db-shm
+*.db-wal
+
+# Editors and systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
