@@ -2,7 +2,7 @@
 
 One place to see what people ask AI agents and what the agents do, to stop risky actions, and to explain why in plain words. It is designed for many agents, not for one vendor.
 
-> **Status: design.** Pharos does not watch or stop any agent yet. Only the project setup exists. The [plan](docs/plan.md) shows what is built.
+> **Status: design.** Pharos does not watch or stop any agent yet. Only the project setup and the shared message formats exist. The [plan](docs/plan.md) shows what is built.
 
 ## What it is for
 

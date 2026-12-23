@@ -167,6 +167,8 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 
 **Why:** Go, Python and TypeScript must agree exactly.
 
+**How:** Go checks messages against the schema files themselves. Python uses its own models, and a test compares them with the schemas on thousands of small changes.
+
 **Meaning:** from M2, files in `contracts/` win over any document. Each language must read and write every example file without losing data, and that test runs on every change.
 
 ## D-013: One repository for everything

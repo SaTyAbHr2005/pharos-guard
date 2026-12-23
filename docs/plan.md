@@ -43,7 +43,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 |---|---|---|---|
 | **Stage 1** | **Multi-agent core** | | |
 | M1 | [Repository foundation](#m1-repository-foundation) | | Done 23 December 2026 |
-| M2 | [Contracts](#m2-contracts) | M1 | Not started |
+| M2 | [Contracts](#m2-contracts) | M1 | In progress |
 | M3 | [Policy engine](#m3-policy-engine) | M2 | Not started |
 | M4 | [Decision engine and edge](#m4-decision-engine-and-edge) | M3 | Not started |
 | M5 | [Claude Code connector](#m5-claude-code-connector) | M4 | Not started |
@@ -123,14 +123,14 @@ These four connectors come first because they can be tested without a company co
 
 **Tasks**
 
-- [ ] M2.1 Write JSON Schemas in `contracts/schemas/` for the action, finding, verdict, event, approval, connector abilities and policy bundle
-- [ ] M2.2 Add valid and invalid examples of each in `contracts/examples/`
-- [ ] M2.3 Write the Go types, with checks for required fields, sizes and fixed lists
-- [ ] M2.4 Write the Python models with the same checks
-- [ ] M2.5 Test every example in both languages, including reading and writing it back
-- [ ] M2.6 Write the action hash in Go and Python, with shared test values
-- [ ] M2.7 Add a test that fails when a schema changes but its version does not
-- [ ] M2.8 Change the status note in `contracts.md`: the schema files now win
+- [x] M2.1 Write JSON Schemas in `contracts/schemas/` for the action, finding, verdict, event, approval, connector abilities and policy bundle
+- [x] M2.2 Add valid and invalid examples of each in `contracts/examples/`
+- [x] M2.3 Write the Go types, with checks for required fields, sizes and fixed lists
+- [x] M2.4 Write the Python models with the same checks
+- [x] M2.5 Test every example in both languages, including reading and writing it back
+- [x] M2.6 Write the action hash in Go and Python, with shared test values
+- [x] M2.7 Add a test that fails when a schema changes but its version does not
+- [x] M2.8 Change the status note in `contracts.md`: the schema files now win
 
 **Done when**
 
