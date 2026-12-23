@@ -1,0 +1,167 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
+)
+
+const maxBelow = 10_000
+
+// A label is stored as one bit, so that adding one can never remove another.
+// Never change this order: the bits are on people's disks. It is also the
+// sorted order, so labelNames returns sorted lists.
+var knownLabels = []string{"confidential", "personal_data", "secret", "untrusted_content"}
+
+func labelBits(labels []string) (int64, error) {
+	var bits int64
+	for _, label := range labels {
+		at := slices.Index(knownLabels, label)
+		if at < 0 {
+			return 0, errors.New("store: unknown label")
+		}
+		bits |= 1 << at
+	}
+	return bits, nil
+}
+
+func labelNames(bits int64) []string {
+	names := make([]string, 0, len(knownLabels))
+	for at, label := range knownLabels {
+		if bits&(1<<at) != 0 {
+			names = append(names, label)
+		}
+	}
+	return names
+}
+
+// Labels returns the labels of a session. A session that is seen for the first
+// time starts with the labels of its parent.
+func (s *Store) Labels(ctx context.Context, session contracts.Session) ([]string, error) {
+	parent, err := parentOf(session)
+	if err != nil {
+		return nil, err
+	}
+	// Most sessions are known, and reading does not wait for a writer.
+	bits, complete, err := s.lookUp(ctx, s.reader, session.ID, parent)
+	if err != nil {
+		return nil, err
+	}
+	if complete {
+		return labelNames(bits), nil
+	}
+	if s.writer == nil {
+		return nil, errReadOnly
+	}
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("store: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }() // does nothing after a commit
+	if bits, err = s.addLabels(ctx, tx, session, 0); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("store: the session cannot be stored: %w", err)
+	}
+	return labelNames(bits), nil
+}
+
+// ChildLabels returns the labels of every session that has this one as its
+// parent, at any depth. With too many sessions it returns the labels it found
+// and an error.
+func (s *Store) ChildLabels(ctx context.Context, sessionID string) ([]string, error) {
+	if !validID(sessionID, "ses_") {
+		return nil, errors.New("store: the session ID is not valid")
+	}
+	// UNION drops rows that were already found, so sessions in a circle end.
+	// CROSS JOIN and the named index keep this fast. Without them SQLite reads
+	// all sessions again for each one that it found.
+	const query = `
+WITH RECURSIVE below (session_id, labels) AS (
+	SELECT session_id, labels FROM sessions INDEXED BY sessions_by_parent
+	WHERE tenant_id = ?1 AND parent_session_id = ?2
+	UNION
+	SELECT child.session_id, child.labels FROM below
+	CROSS JOIN sessions AS child INDEXED BY sessions_by_parent
+	ON child.tenant_id = ?1 AND child.parent_session_id = below.session_id
+	LIMIT ?3
+)
+SELECT count(*), coalesce(max(labels & 1) | max(labels & 2) | max(labels & 4) | max(labels & 8), 0) FROM below`
+	var count, bits int64
+	if err := s.reader.QueryRowContext(ctx, query, s.tenant, sessionID, maxBelow+1).Scan(&count, &bits); err != nil {
+		return nil, fmt.Errorf("store: the sessions below cannot be read: %w", err)
+	}
+	if count > maxBelow {
+		return labelNames(bits), fmt.Errorf("store: more than %d sessions below this one", maxBelow)
+	}
+	return labelNames(bits), nil
+}
+
+// parentOf checks the IDs and returns the parent, or nothing. A session that
+// names itself has no parent.
+func parentOf(session contracts.Session) (string, error) {
+	if !validID(session.ID, "ses_") {
+		return "", errors.New("store: the session ID is not valid")
+	}
+	if session.ParentSessionID == nil || *session.ParentSessionID == session.ID {
+		return "", nil
+	}
+	if !validID(*session.ParentSessionID, "ses_") {
+		return "", errors.New("store: the ID of the parent session is not valid")
+	}
+	return *session.ParentSessionID, nil
+}
+
+// lookUp reads a session. It is complete when it is stored and no parent has
+// to be added to it.
+func (s *Store) lookUp(ctx context.Context, from querier, id, parent string) (bits int64, complete bool, err error) {
+	var stored sql.NullString
+	err = from.QueryRowContext(ctx, "SELECT labels, parent_session_id FROM sessions WHERE tenant_id = ? AND session_id = ?", s.tenant, id).
+		Scan(&bits, &stored)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("store: the session cannot be read: %w", err)
+	}
+	return bits, stored.Valid || parent == "", nil
+}
+
+// addLabels makes the session if needed, adds labels and returns all of them.
+// A session takes the labels of the first parent it names, once.
+func (s *Store) addLabels(ctx context.Context, tx *sql.Tx, session contracts.Session, added int64) (int64, error) {
+	parent, err := parentOf(session)
+	if err != nil {
+		return 0, err
+	}
+	bits, complete, err := s.lookUp(ctx, tx, session.ID, parent)
+	if err != nil {
+		return 0, err
+	}
+	if complete && bits|added == bits {
+		return bits, nil
+	}
+	bits |= added
+	if !complete && parent != "" {
+		inherited, _, err := s.lookUp(ctx, tx, parent, "")
+		if err != nil {
+			return 0, err
+		}
+		bits |= inherited
+	}
+	_, err = tx.ExecContext(ctx, `
+INSERT INTO sessions (tenant_id, session_id, parent_session_id, labels) VALUES (?, ?, ?, ?)
+ON CONFLICT (tenant_id, session_id) DO UPDATE SET
+	labels = labels | excluded.labels,
+	parent_session_id = coalesce(parent_session_id, excluded.parent_session_id)`,
+		s.tenant, session.ID, sql.NullString{String: parent, Valid: parent != ""}, bits)
+	if err != nil {
+		return 0, fmt.Errorf("store: the session cannot be stored: %w", err)
+	}
+	return bits, nil
+}

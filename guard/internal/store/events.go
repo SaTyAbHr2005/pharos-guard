@@ -1,0 +1,220 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json/jsontext"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
+)
+
+const (
+	maxRead    = 1000
+	timeFormat = "2006-01-02T15:04:05.000Z"
+)
+
+// buffer is what the state table counts for this device.
+type buffer struct{ last, waiting, bytes, dropped int64 }
+
+// Record adds labels to the event's session and stores the event, both or
+// neither. It gives the event its number. When it returns without an error, the
+// event survives a crash.
+func (s *Store) Record(ctx context.Context, event contracts.Event, labels []string) (contracts.Event, error) {
+	added, err := labelBits(labels)
+	if err != nil {
+		return contracts.Event{}, err
+	}
+	if event.TenantID != s.tenant || event.Actor.DeviceID != s.device {
+		return contracts.Event{}, errors.New("store: the event belongs to another tenant or device")
+	}
+	if event.Session == nil && added != 0 {
+		return contracts.Event{}, errors.New("store: labels need a session")
+	}
+	if s.writer == nil {
+		return contracts.Event{}, errReadOnly
+	}
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return contracts.Event{}, fmt.Errorf("store: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }() // does nothing after a commit
+
+	var b buffer
+	err = tx.QueryRowContext(ctx, "SELECT last_sequence, waiting, waiting_bytes, dropped FROM state WHERE tenant_id = ?", s.tenant).
+		Scan(&b.last, &b.waiting, &b.bytes, &b.dropped)
+	if err != nil {
+		return contracts.Event{}, fmt.Errorf("store: the event counters cannot be read: %w", err)
+	}
+	if event.Session != nil {
+		if _, err := s.addLabels(ctx, tx, *event.Session, added); err != nil {
+			return contracts.Event{}, err
+		}
+	}
+	event, err = s.insert(ctx, tx, event, &b)
+	if err != nil {
+		return contracts.Event{}, err
+	}
+	if b.waiting > s.maxEvents || b.bytes > s.maxBytes {
+		if err := s.makeRoom(ctx, tx, event, &b); err != nil {
+			return contracts.Event{}, err
+		}
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE state SET last_sequence = ?, waiting = ?, waiting_bytes = ?, dropped = ? WHERE tenant_id = ?",
+		b.last, b.waiting, b.bytes, b.dropped, s.tenant)
+	if err != nil {
+		return contracts.Event{}, fmt.Errorf("store: the event counters cannot be stored: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return contracts.Event{}, fmt.Errorf("store: the event cannot be stored: %w", err)
+	}
+	return event, nil
+}
+
+// insert gives the event the next number, checks it and stores it encrypted.
+func (s *Store) insert(ctx context.Context, tx *sql.Tx, event contracts.Event, b *buffer) (contracts.Event, error) {
+	event.DeviceSequence = b.last + 1
+	event.ReceivedAt = nil
+	data, err := contracts.Encode(event)
+	if err != nil {
+		return contracts.Event{}, fmt.Errorf("store: %w", err)
+	}
+	sealed := s.seal(data, event.DeviceSequence, event.EventID)
+	_, err = tx.ExecContext(ctx,
+		"INSERT INTO events (tenant_id, device_sequence, event_id, droppable, size, ciphertext) VALUES (?, ?, ?, ?, ?, ?)",
+		s.tenant, event.DeviceSequence, event.EventID, droppable(event), len(sealed), sealed)
+	if err != nil {
+		return contracts.Event{}, fmt.Errorf("store: the event cannot be stored: %w", err)
+	}
+	b.last++
+	b.waiting++
+	b.bytes += int64(len(sealed))
+	return event, nil
+}
+
+// droppable says whether a full buffer may lose this event.
+func droppable(event contracts.Event) bool {
+	if event.Verdict != nil {
+		return event.Verdict.Decision == "allow"
+	}
+	return event.EventType != "edge_health" && event.EventType != "connector_changed"
+}
+
+// makeRoom drops the oldest events that may be lost and records how many. It
+// waits until a block of them can go, because the record about it takes one
+// place itself and stays. Without a block the buffer grows to twice its limit.
+func (s *Store) makeRoom(ctx context.Context, tx *sql.Tx, newest contracts.Event, b *buffer) error {
+	var count, size, last int64
+	isBlock := func() bool { return count >= 2 && (count > s.maxEvents/100 || size >= s.maxBytes/100) }
+
+	rows, err := tx.QueryContext(ctx,
+		"SELECT device_sequence, size FROM events WHERE tenant_id = ? AND droppable = 1 AND device_sequence < ? ORDER BY device_sequence",
+		s.tenant, newest.DeviceSequence)
+	if err != nil {
+		return fmt.Errorf("store: the oldest events cannot be found: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for (!isBlock() || b.waiting-count >= s.maxEvents || b.bytes-size > s.maxBytes) && rows.Next() {
+		var next int64
+		if err := rows.Scan(&last, &next); err != nil {
+			return fmt.Errorf("store: the oldest events cannot be read: %w", err)
+		}
+		count++
+		size += next
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("store: the oldest events cannot be read: %w", err)
+	}
+
+	tooFull := func() bool { return b.waiting > 2*s.maxEvents || b.bytes > 2*s.maxBytes }
+	if isBlock() || tooFull() && count >= 2 {
+		result, err := tx.ExecContext(ctx,
+			"DELETE FROM events WHERE tenant_id = ? AND droppable = 1 AND device_sequence <= ?", s.tenant, last)
+		if err != nil {
+			return fmt.Errorf("store: the oldest events cannot be dropped: %w", err)
+		}
+		if gone, err := result.RowsAffected(); err != nil || gone != count {
+			return errors.New("store: the dropped events cannot be counted")
+		}
+		b.waiting -= count
+		b.bytes -= size
+		b.dropped += count
+		if err := s.insertBufferFull(ctx, tx, newest.SchemaVersion, count, b); err != nil {
+			return err
+		}
+	}
+	if tooFull() {
+		return errors.New("store: the event buffer is full")
+	}
+	return nil
+}
+
+// insertBufferFull stores the event that says how many events were lost.
+func (s *Store) insertBufferFull(ctx context.Context, tx *sql.Tx, version string, dropped int64, b *buffer) error {
+	id, err := ids.New("evt")
+	if err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	_, err = s.insert(ctx, tx, contracts.Event{
+		SchemaVersion: version,
+		EventID:       id,
+		EventType:     "edge_health",
+		OccurredAt:    time.Now().UTC().Format(timeFormat),
+		TenantID:      s.tenant,
+		Actor:         contracts.Actor{UserID: ids.LocalUser, DeviceID: s.device, IdentitySource: "os_user"},
+		Details:       jsontext.Value(fmt.Sprintf(`{"kind":"buffer_full","events_dropped":%d}`, dropped)),
+	}, b)
+	return err
+}
+
+// Events returns the newest events first.
+func (s *Store) Events(ctx context.Context, limit int) ([]contracts.Event, error) {
+	if limit < 1 || limit > maxRead {
+		return nil, fmt.Errorf("store: the limit must be from 1 to %d", maxRead)
+	}
+	rows, err := s.reader.QueryContext(ctx,
+		"SELECT device_sequence, event_id, ciphertext FROM events WHERE tenant_id = ? ORDER BY device_sequence DESC LIMIT ?", s.tenant, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: the events cannot be read: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	events := []contracts.Event{}
+	for rows.Next() {
+		var sequence int64
+		var id string
+		var sealed []byte
+		if err := rows.Scan(&sequence, &id, &sealed); err != nil {
+			return nil, fmt.Errorf("store: the events cannot be read: %w", err)
+		}
+		data, err := s.unseal(sealed, sequence, id)
+		if err != nil {
+			return nil, fmt.Errorf("store: event %d was changed or belongs to another place", sequence)
+		}
+		event, err := contracts.Decode[contracts.Event](data)
+		if err != nil {
+			return nil, fmt.Errorf("store: event %d cannot be read", sequence)
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: the events cannot be read: %w", err)
+	}
+	return events, nil
+}
+
+func (s *Store) seal(data []byte, sequence int64, id string) []byte {
+	return s.sealer.Seal(nil, nil, data, s.place(sequence, id))
+}
+
+func (s *Store) unseal(sealed []byte, sequence int64, id string) ([]byte, error) {
+	return s.sealer.Open(nil, nil, sealed, s.place(sequence, id))
+}
+
+// place names the one row where a ciphertext is valid. The tenant and device
+// IDs are checked and hold no line break, so two places never look the same.
+func (s *Store) place(sequence int64, id string) []byte {
+	return fmt.Appendf(nil, "%d\n%s\n%s\n%d\n%s", schemaVersion, s.tenant, s.device, sequence, id)
+}
