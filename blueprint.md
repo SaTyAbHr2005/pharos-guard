@@ -290,13 +290,13 @@ The full scope stays. The order exists because later parts need earlier ones. No
 
 | Stage | Built | Done when |
 |---|---|---|
-| **1. Multi-agent core** | Common event, decision API, edge guard, Cedar policies, storage, login, session story. Connectors: **Claude Code, Codex, MCP gateway, Python SDK** | One policy gives the same result in all four, and a blocked action provably never ran |
+| **1. Multi-agent core** | Common event, decision API, edge guard, Cedar policies, storage, login, session story. Connectors: **Claude Code, Codex, MCP gateway, Python SDK, LangChain** | One policy gives the same result in all five, and a blocked action provably never ran |
 | **2. Detection engine** | Python, shell and SQL analysis, secrets, personal data, data labels, sequence rules, pretend company | Published results for false blocks and attacks |
 | **3. People layer** | Coaching, Slack and Teams approvals, incidents, privacy controls, My activity | A non-technical tester fixes a blocked task without help |
 | **4. Enterprise reach** | Claude Enterprise, Copilot Studio, ChatGPT logs, Copilot, Cursor, browser extension, SIEM export, Helm, high availability | Survives a failure test at 260 events a second |
 | **5. Intelligence** | Intent model, behaviour baselines, policy suggestions, agent discovery, red-team suite | The intent model beats the baseline on unseen attacks |
 
-Stage 1 uses those four connectors because they can be tested without a company contract. Claude Enterprise, ChatGPT Enterprise and Copilot Studio need paid or company accounts. Without one, those connectors can only be built from the documents and tested against a simulator, and the README must say so.
+Stage 1 uses those five connectors because they can be tested without a company contract. Claude Enterprise, ChatGPT Enterprise and Copilot Studio need paid or company accounts. Without one, those connectors can only be built from the documents and tested against a simulator, and the README must say so.
 
 ### Main trade-offs
 

@@ -37,6 +37,7 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-022](#d-022-the-licence-is-apache-20) | The licence is Apache-2.0 | Decided |
 | [D-023](#d-023-the-repository-is-pharos-guard-and-starts-private) | The repository is `pharos-guard` and starts private | Superseded by D-024 |
 | [D-024](#d-024-the-repository-is-public) | The repository is public | Decided |
+| [D-025](#d-025-use-langchain-where-it-fits) | Use LangChain where it fits | Decided |
 
 ---
 
@@ -266,6 +267,23 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 **Why:** it is a portfolio project, so others should be able to see it grow.
 
 **Meaning:** everything pushed is public at once and stays in the history. The README must always say what does not work yet.
+
+## D-025: Use LangChain where it fits
+
+**Date:** 23 December 2026
+
+**Why:** Pharos has to protect agents that companies build themselves. A protected LangChain agent is also a demo that anyone can run without a company account.
+
+**Where it is used.** These places are a default and can still change:
+
+| Place | Use | Module |
+|---|---|---|
+| Python SDK | A middleware that protects LangChain and LangGraph agents | M8, moved up from M27 |
+| Pretend company | Its office assistant is a LangGraph agent. Normal tasks and attacks run through it | M12 |
+
+**Where it is never used:** the decision engine. A language model never decides whether an action is allowed (D-003, D-007).
+
+**Cost:** Stage 1 has five connectors instead of four, and LangChain releases often. Version 1.5.2 is already installed on the development machine. The newest was [1.7.1](https://pypi.org/project/langchain/) on 23 December 2026. It is not upgraded there before checking what else uses it (D-011).
 
 ---
 

@@ -23,8 +23,8 @@ One place to see what people ask AI agents and what the agents do, to stop risky
 
 ## Planned agents
 
-- **First:** Claude Code, OpenAI Codex, any agent that uses MCP, and agents built in Python.
-- **Later:** Claude apps for Enterprise, Microsoft Copilot Studio, GitHub Copilot, Cursor, ChatGPT Enterprise (history only), LangChain, OpenAI Agents SDK and AI chat websites.
+- **First:** Claude Code, OpenAI Codex, any agent that uses MCP, and agents built in Python, including with LangChain.
+- **Later:** Claude apps for Enterprise, Microsoft Copilot Studio, GitHub Copilot, Cursor, ChatGPT Enterprise (history only), OpenAI Agents SDK and AI chat websites.
 
 What each one lets Pharos see and stop is listed in [connector facts](docs/connectors.md).
 

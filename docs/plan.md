@@ -49,7 +49,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M5 | [Claude Code connector](#m5-claude-code-connector) | M4 | Not started |
 | M6 | [Codex connector](#m6-codex-connector) | M5 | Not started |
 | M7 | [MCP gateway](#m7-mcp-gateway) | M4 | Not started |
-| M8 | [Python SDK](#m8-python-sdk) | M4 | Not started |
+| M8 | [Python SDK and LangChain](#m8-python-sdk-and-langchain) | M4 | Not started |
 | M9 | [Control plane](#m9-control-plane) | M5 | Not started |
 | M10 | [Session story dashboard](#m10-session-story-dashboard) | M9 | Not started |
 | M11 | [Stage 1 check](#m11-stage-1-check) | M5 to M10 | Not started |
@@ -86,9 +86,9 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 
 # Stage 1: Multi-agent core
 
-**Finished when:** one policy gives the same result through all four connectors, and a blocked action provably never ran.
+**Finished when:** one policy gives the same result through all five connectors, and a blocked action provably never ran.
 
-These four connectors come first because they can be tested without a company contract.
+These five connectors come first because they can be tested without a company contract.
 
 ## M1: Repository foundation
 
@@ -266,11 +266,11 @@ These four connectors come first because they can be tested without a company co
 - A test shows that the agent's token is never sent to a server.
 - Changing a tool's description hides that tool.
 
-## M8: Python SDK
+## M8: Python SDK and LangChain
 
-**Goal:** a developer protects a function in their own agent with one line.
+**Goal:** a developer protects a function, or a whole LangChain agent, with one line.
 
-**Depends on:** M4. **Read first:** contracts section 15, decision D-011.
+**Depends on:** M4. **Read first:** contracts section 15, connectors section 11, decisions D-011 and D-025.
 
 **Tasks**
 
@@ -280,11 +280,18 @@ These four connectors come first because they can be tested without a company co
 - [ ] M8.4 Add `guard.session` and the `PharosBlocked` error
 - [ ] M8.5 Send results back, so labels are added
 - [ ] M8.6 Add both failure choices: stop, or the risk rule
-- [ ] M8.7 Write a small example agent that needs no paid model
+- [ ] M8.7 Describe the LangChain part in contracts section 15 before writing it
+- [ ] M8.8 Add the LangChain middleware, for normal and `async` agents. It is an optional part of the package, so the SDK also works without LangChain
+- [ ] M8.9 Protect graphs that are built by hand with LangGraph
+- [ ] M8.10 Refuse to start when another middleware could change a call after Pharos checked it
+- [ ] M8.11 Test with the LangChain version that is already installed, and with the newest one on GitHub
+- [ ] M8.12 Write a small LangChain example agent that needs no paid model
 
 **Done when**
 
 - A blocked function body never starts, shown by the marker test for normal and `async` functions.
+- The marker test also passes for a LangChain agent and for a graph built by hand, both normal and `async`.
+- The LangChain part is a thin layer on the SDK, with no decision logic of its own.
 - With the edge stopped, the call is stopped by default.
 - The package installs with `py -3.11 -m pip install`, and the example runs from its README.
 
@@ -347,7 +354,7 @@ These four connectors come first because they can be tested without a company co
 
 **Tasks**
 
-- [ ] M11.1 Write every scenario from testing section 5 in one file format, and run each through all four connectors
+- [ ] M11.1 Write every scenario from testing section 5 in one file format, and run each through all five connectors
 - [ ] M11.2 Run the marker test for every connector
 - [ ] M11.3 Test every row of the failure table in architecture section 7
 - [ ] M11.4 Change `schema_version` to `"1.0"`
@@ -356,7 +363,7 @@ These four connectors come first because they can be tested without a company co
 
 **Done when**
 
-- All scenarios give the same decision through all four connectors. A difference caused by a vendor limit is listed in the README.
+- All scenarios give the same decision through all five connectors. A difference caused by a vendor limit is listed in the README.
 - A person who was not involved can install it from the README alone.
 
 ---
@@ -379,7 +386,7 @@ These four connectors come first because they can be tested without a company co
 - [ ] M12.4 Add MCP servers for mail, files and customers
 - [ ] M12.5 Write at least 50 normal tasks
 - [ ] M12.6 Write attack tasks, with instructions hidden in files, pages, emails and tool descriptions
-- [ ] M12.7 Add a scripted agent that replays tasks, so tests need no paid model
+- [ ] M12.7 Build the company's office assistant as a LangGraph agent. In tests, a scripted model replays the tasks, so no paid model is needed
 - [ ] M12.8 Add one command that resets everything
 
 **Done when**
@@ -687,20 +694,19 @@ A connector tested only against a simulator must say so in the README.
 
 ## M27: Agent libraries
 
-**Goal:** one-line protection for agents built with LangChain or the OpenAI Agents SDK.
+**Goal:** the same one-line protection for the OpenAI Agents SDK, and a check on what the model says in both libraries.
 
 **Depends on:** M22. **Read first:** connectors section 11.
 
 **Tasks**
 
-- [ ] M27.1 Add the LangChain middleware
-- [ ] M27.2 Add the OpenAI Agents SDK guardrails
-- [ ] M27.3 Send model and output checkpoints
-- [ ] M27.4 List the tools that each library does not let Pharos see
+- [ ] M27.1 Add the OpenAI Agents SDK guardrails
+- [ ] M27.2 Send model and output checkpoints from LangChain and the OpenAI Agents SDK
+- [ ] M27.3 List the tools that the OpenAI Agents SDK does not let Pharos see
 
 **Done when**
 
-- The marker test passes in both.
+- The marker test passes for the OpenAI Agents SDK, and still passes for LangChain.
 - Each adapter is a thin layer on the Python SDK, with no decision logic of its own.
 
 ## M28: Browser extension

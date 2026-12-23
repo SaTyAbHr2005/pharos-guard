@@ -23,13 +23,13 @@ Vendors change these formats often. Before starting a connector module, open its
 | `codex` | OpenAI Codex | M6 | Command hook | `partly_protected` |
 | `mcp_gateway` | Any agent that uses MCP | M7 | Gateway | `partly_protected` |
 | `python_sdk` | Agents a company builds | M8 | Library | `partly_protected` |
+| `langchain` | LangChain and LangGraph | M8 | Library | `partly_protected` |
 | `claude_enterprise` | Claude apps for Enterprise | M23 | Web request from the vendor | `partly_protected` |
 | `copilot_studio` | Microsoft Copilot Studio | M24 | Web request from the vendor | `partly_protected` |
 | `github_copilot` | GitHub Copilot | M25 | Command hook | `partly_protected` |
 | `cursor` | Cursor | M25 | Command hook | `partly_protected` |
 | `chatgpt_logs` | ChatGPT Enterprise | M26 | Reads logs afterwards | `monitor_only` |
 | `openai_agents` | OpenAI Agents SDK | M27 | Library | `partly_protected` |
-| `langchain` | LangChain and LangGraph | M27 | Library | `partly_protected` |
 | `browser` | AI chat websites | M28 | Browser extension | `partly_protected` |
 
 Left out: Gemini CLI. Its own documentation says Antigravity CLI replaced it on 18 June 2026.

@@ -53,7 +53,7 @@ Out of scope: running agents, training general language models, replacing a sand
 | `pharos-edge` | `guard/cmd/pharos-edge` | Go | Runs on each machine: connectors, decisions, session labels, event buffer | Accept connections from other machines | M4 |
 | Connectors | `guard/internal/connectors/<agent>` | Go | Translate one vendor's format to and from Pharos contracts | Make decisions | M5 onwards |
 | MCP gateway | `guard/internal/mcpgateway` | Go | Sits between an agent and its MCP servers | See built-in tools or prompts | M7 |
-| Python SDK | `sdk/python/` | Python | Protects functions in agents a company builds | Decide locally | M8 |
+| Python SDK | `sdk/python/` | Python | Protects functions in agents a company builds, and whole LangChain agents | Decide locally | M8 |
 | Control API | `server/src/pharos_server/api` | Python | Policies, approvals, sessions, users, event intake | Decide verdicts | M9 |
 | Detector service | `server/src/pharos_server/detect` | Python | Returns findings about content | Decide verdicts | M13 onwards |
 | Workers | `server/src/pharos_server/workers` | Python | Session story, sequence checks, intent, baselines | Block anything directly | M9, M15, M31 |
@@ -122,6 +122,7 @@ The dashboard shows a copy built from events and is never used for decisions.
 | MCP gateway over stdio | One gateway process is one session |
 | MCP gateway over HTTP | Calls with the same agent token, until 30 minutes pass without a call |
 | Python SDK | The `guard.session()` block in the developer's code |
+| LangChain | The `thread_id` of the conversation. Without one, the `guard.session()` block |
 | Vendor clouds | The session or conversation ID in the vendor's message |
 
 An agent is protected by hooks or by the gateway, not both. Otherwise one tool call would be judged and recorded twice (D-018).
@@ -267,7 +268,7 @@ pharos/
   server/                 Python: API, detectors, workers
     src/pharos_server/
     tests/
-  sdk/python/             Python SDK
+  sdk/python/             Python SDK and LangChain middleware
     src/pharos_guard/
     tests/
   dashboard/              Next.js
