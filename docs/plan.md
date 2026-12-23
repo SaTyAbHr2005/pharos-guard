@@ -44,7 +44,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | **Stage 1** | **Multi-agent core** | | |
 | M1 | [Repository foundation](#m1-repository-foundation) | | Done 23 December 2026 |
 | M2 | [Contracts](#m2-contracts) | M1 | Done 23 December 2026 |
-| M3 | [Policy engine](#m3-policy-engine) | M2 | Not started |
+| M3 | [Policy engine](#m3-policy-engine) | M2 | In progress |
 | M4 | [Decision engine and edge](#m4-decision-engine-and-edge) | M3 | Not started |
 | M5 | [Claude Code connector](#m5-claude-code-connector) | M4 | Not started |
 | M6 | [Codex connector](#m6-codex-connector) | M5 | Not started |

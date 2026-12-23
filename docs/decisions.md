@@ -38,6 +38,7 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-023](#d-023-the-repository-is-pharos-guard-and-starts-private) | The repository is `pharos-guard` and starts private | Superseded by D-024 |
 | [D-024](#d-024-the-repository-is-public) | The repository is public | Decided |
 | [D-025](#d-025-use-langchain-where-it-fits) | Use LangChain where it fits | Decided |
+| [D-026](#d-026-check-policies-with-the-go-checker-and-compare-it-with-cedars-own-tool) | Check policies with the Go checker, and compare it with Cedar's own tool | Decided |
 
 ---
 
@@ -77,7 +78,7 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 - 0.06 ms on average inside a program that is already running (20,000 runs).
 - 20 ms when a new program starts for each action (median of 120 runs). An empty Go program took 8 ms of that.
 
-So a faster language could save at most about 20 ms for each action. Rust was not measured. The targets are in [architecture section 4](architecture.md#time-budget). See Q-9.
+So a faster language could save at most about 20 ms for each action. Rust was not measured. The targets are in [architecture section 4](architecture.md#time-budget). Go was confirmed after this comparison (Q-9).
 
 **Fact:** the Cedar and MCP libraries for Go both need Go 1.26 or newer (their `go.mod` files, 23 December 2026).
 
@@ -93,7 +94,7 @@ So a faster language could save at most about 20 ms for each action. Rust was no
 
 - Cedar answers only allow or deny. Pharos reads the policy's `@on_deny` note to choose between block, approval and redaction.
 - Cedar skips a policy that fails while running. The engine must look at the reported errors and deny.
-- In the Go version, checking a policy against the schema is still marked experimental. See Q-8.
+- In the Go version, checking a policy against the schema is still marked experimental. See D-026.
 
 **Look again if:** a needed rule cannot be written in Cedar.
 
@@ -293,6 +294,20 @@ So a faster language could save at most about 20 ms for each action. Rust was no
 
 **Cost:** Stage 1 has five connectors instead of four, and LangChain releases often. Version 1.5.2 is already installed on the development machine. The newest was [1.7.1](https://pypi.org/project/langchain/) on 23 December 2026. It is not upgraded there before checking what else uses it (D-011).
 
+## D-026: Check policies with the Go checker, and compare it with Cedar's own tool
+
+**Date:** 23 December 2026
+
+**Why:** Pharos must be able to refuse a broken policy by itself, on any machine. The Go checker can do that, but its makers still call it experimental. Cedar's own command-line tool is the reference.
+
+**Meaning**
+
+- Pharos uses the Go checker when it loads policies.
+- The tests ask both, about good and broken policies and about whole decisions. They fail when the answers differ.
+- Only the tests need Cedar's tool. It is never shipped with Pharos.
+
+**Look again if:** the two disagree in a way that matters, or the Go checker is no longer maintained.
+
 ---
 
 ## Open questions
@@ -302,8 +317,6 @@ So a faster language could save at most about 20 ms for each action. Rust was no
 | Q-4 | Is there access to Claude Enterprise, ChatGPT Enterprise or Copilot Studio? | M23 | Assume no, and build against simulators |
 | Q-5 | May the hackathon dataset be used or published? | M13 | Leave it out until the organisers agree |
 | Q-7 | Which S3-compatible store for development? | M20 | Compare licence and maintenance first, then choose |
-| Q-8 | What checks policies against the schema: the experimental Go checker or the official Cedar command-line tool? | M3 | Try the Go checker first, and compare its answers with the official tool in tests |
-| Q-9 | Go or Rust for the decision engine? | M3 | Stay with Go. The facts are in D-003. Changing is cheap before M3 and expensive after it |
 
 ## Answered questions
 
@@ -313,3 +326,5 @@ So a faster language could save at most about 20 ms for each action. Rust was no
 | Q-2 | Which licence? | Apache-2.0, D-022 |
 | Q-3 | What is the GitHub repository called, and is it public? | `pharos-guard`, D-023, and public, D-024 |
 | Q-6 | Is Go fine to install and learn? | Yes, D-003 |
+| Q-8 | What checks policies against the schema? | The Go checker, compared with Cedar's own tool in tests, D-026 |
+| Q-9 | Go or Rust for the decision engine? | Go, D-003 |
