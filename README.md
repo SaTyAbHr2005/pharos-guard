@@ -1,0 +1,53 @@
+# Pharos
+
+One place to see what people ask AI agents and what the agents do, to stop risky actions, and to explain why in plain words. It is designed for many agents, not for one vendor.
+
+> **Status: design.** Nothing here runs yet. The [plan](docs/plan.md) shows what is built.
+
+## What it is for
+
+| Job | Meaning |
+|---|---|
+| Track | Link a person's request to every action the agent took and what came of it |
+| Detect | Find risky actions, private data, hidden instructions and dangerous sequences of steps |
+| Control | Allow, clean, ask for approval or block before the action runs, where the agent allows it |
+| Guide | Tell the person what happened, why, and what to do next |
+
+## How it will work
+
+1. A connector receives what the agent is about to do.
+2. Pharos works out what that action would really do. It never runs it to find out.
+3. Policies decide, using what the action does and which data the session has already touched.
+4. The agent continues, or the person gets a clear message and a next step.
+5. The whole session can be read later as one story.
+
+## Planned agents
+
+- **First:** Claude Code, OpenAI Codex, any agent that uses MCP, and agents built in Python.
+- **Later:** Claude apps for Enterprise, Microsoft Copilot Studio, GitHub Copilot, Cursor, ChatGPT Enterprise (history only), LangChain, OpenAI Agents SDK and AI chat websites.
+
+What each one lets Pharos see and stop is listed in [connector facts](docs/connectors.md).
+
+## Documents
+
+| Document | Answers |
+|---|---|
+| [Plan](docs/plan.md) | What is built, and what comes next? |
+| [Architecture](docs/architecture.md) | How do the parts fit together? |
+| [Contracts](docs/contracts.md) | What are the exact names, messages and policies? |
+| [Connector facts](docs/connectors.md) | What can each agent do, and where is the source? |
+| [Decisions](docs/decisions.md) | Why was it done this way? What is still open? |
+| [Security](docs/security.md) | What can go wrong, and what stops it? |
+| [Testing](docs/testing.md) | How is it proven? |
+| [Glossary](docs/glossary.md) | What does this word mean? |
+| [Blueprint](blueprint.md) | What is the vision, and which research is behind it? |
+
+## What it cannot do
+
+- See personal devices, personal accounts or agents that are not connected.
+- See everything that happens inside a vendor's own cloud.
+- Replace a sandbox or limited permissions. Pharos is a guardrail and can be bypassed.
+
+## Licence
+
+Not chosen yet. See question Q-2 in the [decisions](docs/decisions.md#open-questions).
