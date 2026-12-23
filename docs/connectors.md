@@ -11,7 +11,7 @@ What each agent really lets an outside program see and stop. **Vendor field name
 | **Summary** | Seen only in a shortened copy of the page | No. Open the page first, then change the mark |
 | **Unknown** | The page does not say | No. Test it, then record the result |
 
-Everything below was read on **23 December 2026** and is **Verified** unless a line says otherwise. Nothing is Tested yet.
+Everything below was read on **23 December 2026** and is **Verified** unless a line says otherwise. Only the LangChain facts in section 11 are Tested so far.
 
 Vendors change these formats often. Before starting a connector module, open its source page again and update this file first.
 
@@ -36,18 +36,18 @@ Left out: Gemini CLI. Its own documentation says Antigravity CLI replaced it on 
 
 ### Abilities in Stage 1
 
-| Ability | `claude_code` | `codex` | `mcp_gateway` | `python_sdk` |
-|---|---|---|---|---|
-| `sees_prompt` | yes | yes | no | no |
-| `can_block_prompt` | yes | yes | no | no |
-| `can_block_tool_call` | yes | yes | yes | yes |
-| `can_rewrite_tool_call` | yes | unknown (F-8) | yes | yes |
-| `can_ask_user` | yes | no | no | no |
-| `sees_tool_result` | yes | yes | yes | yes |
-| `can_rewrite_tool_result` | yes | no | yes | yes |
-| `covers_all_tools` | unknown until M5 closes its gaps | no | no, only MCP tools | no, only wrapped functions |
-| `strict_on_failure` | yes, with `onFailure` | unknown (F-7) | yes | yes |
-| `user_cannot_disable` | only when installed by an admin | only when installed by an admin | no | no |
+| Ability | `claude_code` | `codex` | `mcp_gateway` | `python_sdk` | `langchain` |
+|---|---|---|---|---|---|
+| `sees_prompt` | yes | yes | no | no | yes |
+| `can_block_prompt` | yes | yes | no | no | yes |
+| `can_block_tool_call` | yes | yes | yes | yes | yes |
+| `can_rewrite_tool_call` | yes | unknown (F-8) | yes | yes | yes |
+| `can_ask_user` | yes | no | no | no | only when the developer's app shows the question |
+| `sees_tool_result` | yes | yes | yes | yes | yes |
+| `can_rewrite_tool_result` | yes | no | yes | yes | yes |
+| `covers_all_tools` | unknown until M5 closes its gaps | no | no, only MCP tools | no, only wrapped functions | no, see section 11 |
+| `strict_on_failure` | yes, with `onFailure` | unknown (F-7) | yes | yes | yes |
+| `user_cannot_disable` | only when installed by an admin | only when installed by an admin | no | no | no |
 
 ## 2. Rules for every connector
 
@@ -386,9 +386,27 @@ Reads activity afterwards through `GET /v1/compliance/activities`, up to 600 req
 
 ## 11. Agent libraries
 
+### LangChain and LangGraph
+
+**Source:** [custom middleware](https://docs.langchain.com/oss/python/langchain/middleware/custom). **Tested** on 23 December 2026 with `langchain` 1.5.2, `langgraph` 1.2.25 and Python 3.11, using a scripted model and a tool that creates a file. Newer versions are not tested yet.
+
+| Topic | Fact |
+|---|---|
+| Stopping a tool | `wrap_tool_call` returns a `ToolMessage` and does not call the handler. The tool never started, also with two calls at once |
+| `async` agents | They need `awrap_tool_call` as well. With only `wrap_tool_call`, the tool did not run and the agent stopped with `NotImplementedError` |
+| The check crashes | The tool did not run, and the agent stopped with the error |
+| Changing a call or its result | `request.override(tool_call=...)` changes the input. The returned message can be changed too |
+| The person's message | `before_agent` can clean it, or end the run before the model is called |
+| Asking a person | `interrupt()` pauses the agent, and the tool ran only after a yes. The developer's app must show the question. The check then runs a second time, so one action must not be recorded twice. When conversations were not saved with a checkpointer, the tool did not run |
+| Order | **Pharos must be the last middleware in the list.** When it was first, another middleware changed the call after the check, and the changed call ran. The vendor's page advises putting critical middleware first |
+| Session | `request.runtime.config["configurable"]["thread_id"]`. It is missing when the developer sets none |
+| Graphs built by hand | `ToolNode` accepts `wrap_tool_call` and `awrap_tool_call`. Without them, nothing is checked |
+| Not covered | Agents where the developer did not add it, and tools called directly from Python. Tools that the model's provider runs on its own servers are not covered either. That last point was read in the source of `create_agent`, not tested |
+
+### OpenAI Agents SDK
+
 | Library | Where Pharos connects | Not covered |
 |---|---|---|
-| [LangChain](https://docs.langchain.com/oss/python/langchain/middleware/custom) | Middleware `wrap_tool_call`. Not calling the handler stops the tool | Agents where the developer did not add it |
 | [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/guardrails/) | Tool input guardrails: allow, reject the content, or stop the run | Hosted tools, handoffs, and the built-in computer, shell and patch tools |
 
 ---
