@@ -102,9 +102,10 @@ Left out: Gemini CLI. Its own documentation says Antigravity CLI replaced it on 
 |---|---|---|
 | `Bash`, `PowerShell` | `shell` | `command`, `description`, `timeout`, `run_in_background` |
 | `Read` | `file_read` | `file_path`, `offset`, `limit` |
-| `Glob`, `Grep` | `file_search` | `pattern`, `path`, and more for `Grep` |
+| `Glob`, `Grep` | `file_search` | `pattern`, `path`, and for `Grep` also `glob` and more |
 | `Write` | `file_write` | `file_path`, `content` |
 | `Edit` | `file_write` | `file_path`, `old_string`, `new_string`, `replace_all` |
+| `NotebookEdit` | `file_write` | `notebook_path` and more ([Agent SDK reference](https://code.claude.com/docs/en/agent-sdk/typescript.md), because the hooks page does not list this tool) |
 | `WebFetch` | `web_fetch` | `url`, `prompt` |
 | `WebSearch` | `web_search` | `query`, `allowed_domains`, `blocked_domains` |
 | `Agent` | `sub_agent` | `prompt`, `description`, `subagent_type`, `model` |
