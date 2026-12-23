@@ -51,6 +51,9 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-20 | A harmful or hacked package | Few packages, pinned versions, automatic checks | M1 |
 | T-21 | A broken or misspelled policy quietly stops nothing | One bad policy refuses the whole set. Every policy needs a test in which it matches. A policy that fails while running leads to a deny | M3 |
 | T-22 | A policy looks different from what it does | Characters that change the reading direction are refused. A second person checks a policy before it is published | M3, M22 |
+| T-23 | A secret ends up in the records of Pharos | Secrets are removed before a preview is cut and stored. Without that step there is no preview. Events are encrypted | M4, M14 |
+| T-24 | Pharos itself tells an attacker's server something, or waits for it, by looking at a network path | Paths on other machines are never opened | M4 |
+| T-25 | A caller claims to be another person or in another group | In standalone mode the edge uses its own user, no groups and its own device | M4, M9 |
 
 When a module adds a new way in, add a row here.
 
