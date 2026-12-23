@@ -65,6 +65,7 @@ func TestProblemsAreReported(t *testing.T) {
 		allow  = `@id("a") @title("T") permit (principal, action, resource);`
 		allows = `{"name": "lets", "given": {"effects": [{"type": "read", "target": {"kind": "path", "value": "x", "labels": []}, "certainty": "exact"}]}, "expect": {"decision": "allow", "policy_ids": ["a"]}}`
 		denies = `{"name": "stops", "given": {}, "expect": {"decision": "deny", "approvers": ["security"], "policy_ids": []}}`
+		never  = `@id("b") @title("T") @what("W") @why("Y") @next("N") forbid (principal, action, resource) when { false };`
 	)
 	cases := []struct {
 		name     string
@@ -81,6 +82,7 @@ func TestProblemsAreReported(t *testing.T) {
 		{"only stops", map[string]string{"a.cedar": allow}, map[string]string{"a.json": "[" + denies + "]"}, 1, "no test lets something through"},
 		{"empty list", map[string]string{"a.cedar": allow}, map[string]string{"a.json": "[]"}, 1, "it has no tests"},
 		{"no test file", map[string]string{"a.cedar": allow, "b.cedar": strings.Replace(allow, `"a"`, `"b"`, 1)}, map[string]string{"a.json": "[" + allows + "," + denies + "]"}, 1, "b: has the tests it needs: it has no tests"},
+		{"policy that can never match", map[string]string{"a.cedar": allow, "b.cedar": never}, map[string]string{"a.json": "[" + allows + "," + denies + "]", "b.json": "[" + allows + "," + strings.Replace(allows, `"allow", "policy_ids": ["a"]`, `"deny", "policy_ids": ["b"]`, 1) + "]"}, 1, `but got allow (policy), approvers [], policies ["a"]`},
 		{"test for no policy", map[string]string{"a.cedar": allow}, map[string]string{"a.json": "[" + allows + "," + denies + "]", "z.json": "[]"}, 2, "no policy with this ID"},
 		{"misspelled field", map[string]string{"a.cedar": allow}, map[string]string{"a.json": strings.Replace("["+allows+"]", "given", "givne", 1)}, 2, "givne"},
 		{"field written twice", map[string]string{"a.cedar": allow}, map[string]string{"a.json": `[{"name": "a", "name": "b"}]`}, 2, "a.json"},
