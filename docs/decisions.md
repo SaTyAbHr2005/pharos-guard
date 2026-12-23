@@ -1,0 +1,249 @@
+# Pharos Decisions
+
+Every important choice, why it was made and when to look at it again.
+
+| Status | Meaning |
+|---|---|
+| **Decided** | Fixed. Follow it |
+| **Default** | A sensible starting choice. Follow it, but it is easy to change before the module that needs it |
+| **Open** | Not settled. Do not assume an answer |
+| **Superseded** | Replaced by a newer entry |
+
+To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. Never delete an entry and never quietly do something else.
+
+| ID | Decision | Status |
+|---|---|---|
+| [D-001](#d-001-the-project-is-called-pharos) | The project is called Pharos | Decided |
+| [D-002](#d-002-build-the-full-scope-in-module-order) | Build the full scope, in module order | Decided |
+| [D-003](#d-003-one-decision-engine-written-in-go) | One decision engine, written in Go | Default |
+| [D-004](#d-004-cedar-is-the-policy-language) | Cedar is the policy language | Default |
+| [D-005](#d-005-follow-the-agent-hooks-checkpoints-and-verdicts) | Follow the Agent Hooks checkpoints and verdicts | Default |
+| [D-006](#d-006-each-session-has-exactly-one-owner) | Each session has exactly one owner | Default |
+| [D-007](#d-007-block-on-labels-and-rules-not-on-classifiers) | Block on labels and rules, not on classifiers | Default |
+| [D-008](#d-008-when-pharos-is-degraded-risk-decides) | When Pharos is degraded, risk decides | Default |
+| [D-009](#d-009-postgresql-clickhouse-nats-jetstream-and-an-object-store) | PostgreSQL, ClickHouse, NATS JetStream and an object store | Default |
+| [D-010](#d-010-store-redacted-previews-not-full-content) | Store redacted previews, not full content | Default |
+| [D-011](#d-011-python-311-with-no-virtual-environment) | Python 3.11 with no virtual environment | Decided |
+| [D-012](#d-012-json-schema-files-are-the-source-of-truth-for-messages) | JSON Schema files are the source of truth for messages | Default |
+| [D-013](#d-013-one-repository-for-everything) | One repository for everything | Default |
+| [D-014](#d-014-self-hosted-first) | Self-hosted first | Default |
+| [D-015](#d-015-vendor-facts-need-a-source-before-code-uses-them) | Vendor facts need a source before code uses them | Decided |
+| [D-016](#d-016-published-packages-use-the-name-pharos-guard) | Published packages use the name `pharos-guard` | Open |
+| [D-017](#d-017-agents-reach-the-edge-through-one-small-command) | Agents reach the edge through one small command | Default |
+| [D-018](#d-018-an-agent-is-protected-by-hooks-or-by-the-gateway-not-both) | An agent is protected by hooks or by the gateway, not both | Default |
+| [D-019](#d-019-pharos-only-restricts-it-never-grants) | Pharos only restricts, it never grants | Default |
+| [D-020](#d-020-an-agent-can-never-approve-itself) | An agent can never approve itself | Default |
+
+---
+
+## D-001: The project is called Pharos
+
+**Date:** 23 December 2026
+
+**Why:** the lighthouse of Alexandria shows what is hidden, warns of danger and guides people.
+
+**Known problem:** Pharos Systems (print management) and Carnegie Mellon's Pharos (binary analysis) already use the name. That is fine for a portfolio or open-source project and risky for a product that is sold.
+
+**Look again if:** the project will be sold.
+
+## D-002: Build the full scope, in module order
+
+**Date:** 23 December 2026
+
+**Meaning:** all 35 modules in [plan.md](plan.md) stay in scope. The order comes from what depends on what. No module is a throwaway prototype.
+
+## D-003: One decision engine, written in Go
+
+**Date:** 23 December 2026. **Replaces** the first version of blueprint section 11, which put the decision service in Python.
+
+| Option | For | Against |
+|---|---|---|
+| Go engine everywhere | One meaning for every policy. One small program that starts quickly on any machine. Cedar has an official Go version | Go must be learned and installed |
+| Python everywhere | One language, close to the models | Slow to start for command hooks. Harder to install on employee machines |
+| Go on the edge, Python on the server | Each language where it is comfortable | Two engines can disagree, which is unacceptable for security |
+
+**Decision:** the Go engine makes every verdict. Python returns findings only. When the Python server has to check or test a policy, it asks `pharos-decision`, which is the same engine.
+
+**Cost:** two toolchains, and a network call when a Python detector is needed.
+
+**Fact:** the Cedar and MCP libraries for Go both need Go 1.26 or newer (their `go.mod` files, 23 December 2026).
+
+## D-004: Cedar is the policy language
+
+**Date:** 23 December 2026
+
+**Why:** it denies by default, it is easy to read, and it has an official Go version under Apache-2.0.
+
+**Alternative:** Open Policy Agent with Rego. More flexible and widely used, but harder for a non-specialist to read.
+
+**Watch out for**
+
+- Cedar answers only allow or deny. Pharos reads the policy's `@on_deny` note to choose between block, approval and redaction.
+- Cedar skips a policy that fails while running. The engine must look at the reported errors and deny.
+- In the Go version, checking a policy against the schema is still marked experimental. See Q-8.
+
+**Look again if:** a needed rule cannot be written in Cedar.
+
+## D-005: Follow the Agent Hooks checkpoints and verdicts
+
+**Date:** 23 December 2026
+
+**Why:** an open, vendor-neutral contract already exists. Inventing another would cut Pharos off from other tools.
+
+**How:** Pharos keeps its own JSON format in [contracts.md](contracts.md) and uses the same checkpoint and verdict names. One package holds the mapping.
+
+**Risk:** the contract is in beta. Between versions 0.1 and 0.8 the names stayed the same but the message layout changed. Only the mapping package should need an update.
+
+## D-006: Each session has exactly one owner
+
+**Date:** 23 December 2026
+
+**Why:** if two places could both change a session's labels, one could miss a label and allow a leak.
+
+**Meaning:** the edge owns sessions on its machine. `pharos-decision` owns vendor cloud sessions.
+
+**Cost:** two agents on different machines do not share labels in real time. The sequence worker catches those cases afterwards.
+
+## D-007: Block on labels and rules, not on classifiers
+
+**Date:** 23 December 2026
+
+**Why:** published research broke most of 12 tested prompt-attack defences more than 90% of the time once attackers adapted. See source 18 in [blueprint.md](../blueprint.md).
+
+**Meaning:** a model's score may add a warning, ask for approval or open an incident. It may not be the only reason for a block that has no approval option.
+
+**Cost:** long sessions collect labels and may be stopped more often. M17 measures this.
+
+## D-008: When Pharos is degraded, risk decides
+
+**Date:** 23 December 2026
+
+**Why:** always allowing is unsafe, and always blocking makes people remove the tool.
+
+**Meaning:** reading and fetching continue with a notice. Every other effect needs approval. Details are in [architecture.md](architecture.md) section 7.
+
+## D-009: PostgreSQL, ClickHouse, NATS JetStream and an object store
+
+**Date:** 23 December 2026
+
+**Why:** settings need transactions, event history needs fast queries over many rows, and a queue protects against bursts.
+
+**Load used:** one company with 5,000 people makes about 1.5 million events a day, about 260 a second at peak. One hundred such companies make about 26,000 a second. These are estimates, not measurements.
+
+**Honest note:** a single company would run on PostgreSQL alone. The extra parts are for the goal of serving many companies.
+
+## D-010: Store redacted previews, not full content
+
+**Date:** 23 December 2026
+
+**Why:** Pharos sees private prompts. The less it keeps, the less can leak.
+
+**Meaning:** events hold a keyed hash and a redacted preview. Full content is kept only for an incident, encrypted, and every view is logged. Employees are never scored.
+
+## D-011: Python 3.11 with no virtual environment
+
+**Date:** 23 December 2026
+
+**Meaning**
+
+- Never create a virtual environment of any kind: `venv`, `.venv`, `virtualenv`, conda or Poetry.
+- Do not use `uv venv`, `uv sync`, `uv run` or `uv add`, because they create `.venv` on their own. `uv pip compile` is fine, because it only writes a list of pinned versions.
+- Install with `py -3.11 -m pip install`. Run with `py -3.11`.
+- Docker containers are still used for services. They are not virtual environments, and no virtual environment is made inside them.
+
+**Why 3.11:** it is already on the machine. Python 3.10 reached end of life on 1 October 2026, so it gets no more security fixes ([status page](https://devguide.python.org/versions/)).
+
+**Cost:** packages are shared with every other Python 3.11 project on the machine. Run `py -3.11 -m pip check` before and after each install. Do not upgrade a package that is already installed before checking what else uses it.
+
+**Look again by:** October 2027, when security fixes for 3.11 are planned to end.
+
+## D-012: JSON Schema files are the source of truth for messages
+
+**Date:** 23 December 2026
+
+**Why:** Go, Python and TypeScript must agree exactly.
+
+**Meaning:** from M2, files in `contracts/` win over any document. Each language must read and write every example file without losing data, and that test runs on every change.
+
+## D-013: One repository for everything
+
+**Date:** 23 December 2026
+
+**Why:** a contract change touches Go, Python and TypeScript together and should land together.
+
+**Look again if:** a part needs its own release cycle or its own contributors.
+
+## D-014: Self-hosted first
+
+**Date:** 23 December 2026
+
+**Why:** companies will not send employee prompts to an unknown outside service.
+
+**Look again if:** users ask for a hosted version.
+
+## D-015: Vendor facts need a source before code uses them
+
+**Date:** 23 December 2026
+
+**Why:** hook names, fields and failure behaviour differ between agents and change often. A wrong guess can leave an agent unprotected without anyone noticing.
+
+**Meaning:** a vendor field may be used in code only if it is in [connectors.md](connectors.md) with a source and a date.
+
+## D-016: Published packages use the name `pharos-guard`
+
+**Status:** Open. **Needed by:** M1.
+
+**Why:** plain `pharos` is taken on PyPI, npm and GitHub. `pharos-guard` had no PyPI package or GitHub account on 23 December 2026. The npm name was not checked.
+
+## D-017: Agents reach the edge through one small command
+
+**Date:** 23 December 2026
+
+**Decision:** agents run `pharos-edge hook <connector>`. That command talks to the running edge. Pharos does not register HTTP hooks.
+
+**Why**
+
+- Codex runs only command and MCP tool hooks. Claude Code does not accept HTTP hooks for `SessionStart`. One command works for both, and for Copilot and Cursor later.
+- The secret token stays in a protected file and never has to be an environment variable.
+- When the edge is down, the command can still stop a risky action by itself. An HTTP hook would depend on each agent's own failure setting.
+
+**Cost:** one small process starts for every tool call. M5 measures this on Windows. If it is too slow, compare it with an HTTP hook for `PreToolUse` in Claude Code.
+
+## D-018: An agent is protected by hooks or by the gateway, not both
+
+**Date:** 23 December 2026
+
+**Why:** hooks already see MCP tool calls. With both, one call would be judged twice, recorded twice and could ask for two approvals.
+
+**Meaning:** use hooks when the agent has them. Use the gateway for agents that support only MCP.
+
+## D-019: Pharos only restricts, it never grants
+
+**Date:** 23 December 2026
+
+**Why:** in Claude Code, a hook that answers `allow` skips the person's own permission prompt. If Pharos answered `allow` for everything it does not stop, it would make the agent less safe than before.
+
+**Meaning:** on `allow`, the connector stays silent and the agent's normal checks still run.
+
+## D-020: An agent can never approve itself
+
+**Date:** 23 December 2026
+
+**Why:** an agent runs commands as the same user. Anything the user can do from a terminal, the agent can try as well.
+
+**Meaning:** `pharos-edge` has no approve command, and the local API has no approve endpoint. Approvals happen in the agent's own prompt to the person, or on the server after a person signs in.
+
+---
+
+## Open questions
+
+| ID | Question | Needed by | Suggested answer |
+|---|---|---|---|
+| Q-1 | Is this a portfolio project or a product to sell? | M1 | None. It affects the name and the licence |
+| Q-2 | Which licence? | M1 | Apache-2.0 if it is open source |
+| Q-3 | What is the GitHub repository called, and is it public? | M1 | `pharos-guard`, private until Stage 1 works |
+| Q-4 | Is there access to Claude Enterprise, ChatGPT Enterprise or Copilot Studio? | M23 | Assume no, and build against simulators |
+| Q-5 | May the hackathon dataset be used or published? | M13 | Leave it out until the organisers agree |
+| Q-6 | Is Go fine to install and learn? | M1 | Yes, see D-003 |
+| Q-7 | Which S3-compatible store for development? | M20 | Compare licence and maintenance first, then choose |
+| Q-8 | What checks policies against the schema: the experimental Go checker or the official Cedar command-line tool? | M3 | Try the Go checker first, and compare its answers with the official tool in tests |
