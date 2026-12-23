@@ -35,7 +35,8 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-020](#d-020-an-agent-can-never-approve-itself) | An agent can never approve itself | Default |
 | [D-021](#d-021-pharos-is-a-portfolio-project) | Pharos is a portfolio project | Decided |
 | [D-022](#d-022-the-licence-is-apache-20) | The licence is Apache-2.0 | Decided |
-| [D-023](#d-023-the-repository-is-pharos-guard-and-starts-private) | The repository is `pharos-guard` and starts private | Decided |
+| [D-023](#d-023-the-repository-is-pharos-guard-and-starts-private) | The repository is `pharos-guard` and starts private | Superseded by D-024 |
+| [D-024](#d-024-the-repository-is-public) | The repository is public | Decided |
 
 ---
 
@@ -254,7 +255,15 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 
 **Date:** 23 December 2026. **Answers** Q-3.
 
-**Look again at:** the end of Stage 1 (M11), when it could become public.
+**Superseded by** D-024 on the same day. The name stays.
+
+## D-024: The repository is public
+
+**Date:** 23 December 2026. **Replaces** the private part of D-023.
+
+**Why:** it is a portfolio project, so others should be able to see it grow.
+
+**Meaning:** everything pushed is public at once and stays in the history. The README must always say what does not work yet.
 
 ---
 
@@ -273,5 +282,5 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 |---|---|---|
 | Q-1 | Is this a portfolio project or a product to sell? | Portfolio, D-021 |
 | Q-2 | Which licence? | Apache-2.0, D-022 |
-| Q-3 | What is the GitHub repository called, and is it public? | `pharos-guard`, private for now, D-023 |
+| Q-3 | What is the GitHub repository called, and is it public? | `pharos-guard`, D-023, and public, D-024 |
 | Q-6 | Is Go fine to install and learn? | Yes, D-003 |
