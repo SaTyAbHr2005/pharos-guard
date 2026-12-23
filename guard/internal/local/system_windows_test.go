@@ -63,6 +63,9 @@ func checkReal(t *testing.T, folder string) {
 		accounts := map[string]bool{"SY": false, "BA": false, account(t): false}
 		for _, part := range strings.Split(list, "(")[1:] {
 			fields := strings.Split(strings.TrimSuffix(part, ")"), ";")
+			if fields[5] == "LA" && strings.HasSuffix(account(t), "-500") {
+				fields[5] = account(t) // the short name of the built-in administrator
+			}
 			if _, known := accounts[fields[5]]; !known || fields[0] != "A" || fields[2] != "FA" {
 				t.Errorf("%s has the entry (%s", entry.Name(), part)
 			}

@@ -62,9 +62,12 @@ func TestSharedFiles(t *testing.T) {
 	for _, name := range []string{"settings.json", "token", "device", "keys", "policies", "policies/base.allow.cedar"} {
 		for _, mode := range []fs.FileMode{0o604, 0o620, 0o644, 0o701} {
 			folder := open(t).Folder
-			if err := os.Chmod(filepath.Join(folder, name), mode); err != nil {
+			path := filepath.Join(folder, name)
+			if err := os.Chmod(path, mode); err != nil {
 				t.Fatal(err)
 			}
+			// Without this, the temporary folder cannot be removed after the test.
+			t.Cleanup(func() { os.Chmod(path, 0o700) })
 			refused(t, folder, filepath.Base(name)+": other accounts have rights")
 		}
 	}
