@@ -2,7 +2,7 @@
 
 The exact names, fields and rules that every part of Pharos shares. For the big picture read [architecture.md](architecture.md), and for the reasons read [decisions.md](decisions.md).
 
-> **Status: draft until module M2.** M2 turns this document into JSON Schema files in `contracts/`. From then on those files win and this document explains them (D-012).
+> **For messages, the schema files in `contracts/schemas/` win and this document explains them (D-012).** Valid and invalid examples are in `contracts/examples/`. The policies, commands and server API below are designs until their module is Done in [plan.md](plan.md).
 
 **Do not add, rename or drop a field in code before changing it here.**
 
@@ -22,12 +22,16 @@ The exact names, fields and rules that every part of Pharos shares. For the big 
 |---|---|
 | Format | JSON, UTF-8, `snake_case` names |
 | Time | RFC 3339, UTC, with milliseconds: `2026-12-23T09:15:30.120Z` |
-| Version | Every top-level message has `schema_version`. It stays `"0.1"` until M11 passes, then becomes `"1.0"` |
-| Changing a message | New optional field: raise the second number. Removed, renamed or changed meaning: raise the first number |
+| Version | Every top-level message has `schema_version`. All messages share one version. It starts at `"0.1"` and becomes `"1.0"` when M11 passes |
+| Checking the version | `contracts/versions.json` holds a hash of all schemas for each version. A test fails when a schema changes and the version does not. Add a line there, and never edit an old one |
+| Changing a message | Before 1.0, every change raises the second number, and readers accept only their own version. From 1.0 on, a new optional field raises the second number and anything else raises the first |
+| Fields | Every field is required unless this document says optional. A field without a value is `null`, never left out |
 | Unknown field | Readers ignore it. Writers never invent one |
-| Unknown value in a fixed list | Use the strictest meaning. An unknown decision is `deny`. An unknown effect is `execute` with certainty `unknown` |
-| Vendor extras | Go under `extensions.<connector>`, never at the top level |
-| Size | An action is at most 1 MiB. A larger one gets the effect `execute` with certainty `unknown` |
+| Unknown value in a fixed list | The whole message is refused |
+| Refused message | Use the strictest meaning. A refused verdict counts as `deny`. A refused action counts as `execute` with certainty `unknown` |
+| Strict JSON | Refused: a name used twice in one object, more than 64 levels, broken Unicode, and numbers that do not fit in a 64-bit floating point number |
+| Vendor extras | Go under `extensions.<connector>`, never at the top level. `extensions` is optional, and only an action has it |
+| Size | A policy bundle is at most 16 MiB. Every other message is at most 1 MiB |
 | Text positions | Counted in Unicode code points, so Go, Python and TypeScript agree |
 | Examples | The IDs, hashes, people and web addresses in this document are invented |
 | Secrets and private data | Allowed only in `tool.input`, `content.text` and `result.value` of an action. Never in a verdict, event, approval, log or error message |
@@ -209,7 +213,7 @@ What a detector reports. A finding is information, never a verdict.
   "category": "personal_data",
   "severity": "high",
   "confidence": 0.97,
-  "location": { "field": "/result/value", "start": 120, "end": 134 },
+  "location": { "field": "/result/value", "start": 120, "length": 14 },
   "note": "Bank account number"
 }
 ```
@@ -218,6 +222,7 @@ What a detector reports. A finding is information, never a verdict.
 |---|---|
 | `severity` | `low`, `medium`, `high` or `critical` |
 | `confidence` | 0 to 1, after calibration. A rule that is always right when it matches uses 1 |
+| `location` | Null when the finding is about the whole action |
 | `location.field` | JSON Pointer into the action |
 | `note` | Says what was found, never the value itself |
 
@@ -288,8 +293,8 @@ The engine's answer to one action.
 | `approval` | Only with `deny`. Null means no approval is possible |
 | `approval.approvers` | `["self"]`, or the names of the groups that must **all** approve |
 | `transform` | `{ "target", "value", "changes" }`. Target is `tool_input`, `tool_result` or `content`. `value` is the complete new object, not only the changed part. With the decision `transform`, the connector uses it. With `deny`, it is a cleaned version that the person can send instead. Otherwise null |
-| `message` | For the person. Required unless the result is a plain `allow`. The full rendered text is at most 500 characters |
-| `agent_note` | For the agent. At most 300 characters. Never explains how to avoid the rule |
+| `message` | For the person. Required unless the result is a plain `allow`. `what` has at most 160 characters, `why` 170 and `next` 168, so the three joined by spaces never pass 500 |
+| `agent_note` | For the agent. Required with `deny`, otherwise null or text. At most 300 characters. Never explains how to avoid the rule |
 | `silent_policy_ids` | Policies in silent mode that would have changed the result |
 | `decided_by` | `edge` or `decision_service` |
 | `bundle_version` | 0 in standalone mode |
@@ -374,7 +379,8 @@ The permanent record. This is what the server stores and the dashboard shows.
     "decision_ms": 11.4
   },
   "enforcement": "enforced",
-  "outcome": { "status": "not_run", "duration_ms": null }
+  "outcome": { "status": "not_run", "duration_ms": null },
+  "details": null
 }
 ```
 
@@ -395,6 +401,14 @@ The permanent record. This is what the server stores and the dashboard shows.
 | `enforced` | The agent did what the verdict said |
 | `downgraded` | The vendor could not do it, so a safe replacement was used |
 | `not_enforceable` | The vendor cannot stop it. An alert was raised |
+
+`details` is null except for these three types, which have no action and no checkpoint:
+
+| `event_type` | `details` |
+|---|---|
+| `approval_updated` | `{ "approval_id", "status" }` |
+| `connector_changed` | `{ "connector", "change", "protection_level" }`. Change is `installed`, `removed` or `level_changed` |
+| `edge_health` | `{ "kind", "events_dropped" }`. Kind is `heartbeat`, `buffer_full`, `bundle_rejected` or `local_error` |
 
 `outcome` is null while the result is not known. Its `status` is `not_run`, `succeeded`, `failed` or `unknown`.
 
@@ -429,7 +443,7 @@ The permanent record. This is what the server stores and the dashboard shows.
 }
 ```
 
-Each entry in `decisions` is `{ "approver", "user_id", "decision", "reason", "decided_at" }`.
+Each entry in `decisions` is `{ "approver", "user_id", "decision", "reason", "decided_at" }`. Decision is `approved` or `rejected`, and the reason may be null. `used_at` is set only when the status is `used`.
 
 | From | To | Cause |
 |---|---|---|
@@ -443,9 +457,24 @@ Each entry in `decisions` is `{ "approver", "user_id", "decision", "reason", "de
 
 SHA-256 over this object, written as canonical JSON (RFC 8785):
 
-`tenant_id`, `user_id`, `agent.product`, `tool.kind`, `tool.name`, `tool.input`, `tool.cwd`, and `files`, which is the SHA-256 of every local file the action reads or runs.
+```json
+{
+  "hash_version": 1,
+  "tenant_id": "ten_01MAH2YAY8G7WRS80YJJNESXWN",
+  "user_id": "usr_01MAH2YAZDHSNH30P2FYN1FW2C",
+  "agent_product": "claude_code",
+  "tool_kind": "shell",
+  "tool_name": "Bash",
+  "mcp_server": null,
+  "tool_input": { "command": "python report.py" },
+  "cwd": "C:/work/payroll",
+  "files": { "C:/work/payroll/report.py": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" }
+}
+```
 
-Files are included so that a script cannot be changed between approval and use. If a file cannot be hashed, approval is not possible.
+`files` holds every local file the action reads or runs, by its resolved path.
+
+Files are included so that a script cannot be changed between approval and use. If a file cannot be hashed, approval is not possible. The same holds for a whole number beyond 2^53 - 1 in the input: canonical JSON would round it, and two different actions could share one hash.
 
 ### Approval rules
 
@@ -460,7 +489,7 @@ Files are included so that a script cannot be changed between approval and use. 
 
 ## 10. Connector abilities
 
-Each value is `yes`, `no` or `unknown`. **`unknown` counts as `no`.**
+Each value is `yes`, `no` or `unknown`. **`unknown` counts as `no`.** The message is `{ "schema_version", "connector", "abilities" }`, where `abilities` holds all ten. The protection level is always worked out from them and never stored in it.
 
 | Ability | Question it answers |
 |---|---|
