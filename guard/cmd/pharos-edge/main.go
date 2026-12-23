@@ -1,50 +1,78 @@
-// Command pharos-edge is the part of Pharos that runs on each machine. So far
-// it can only test policies.
+// Command pharos-edge is the part of Pharos that runs on each machine.
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"syscall"
 )
 
-const usage = `Usage: pharos-edge policy test [--policies <folder>] <folder>
+const usage = `Usage: pharos-edge <command>
 
-Runs the policy test files in a folder. Without --policies, they test the
-built-in policies. The files are explained in docs/contracts.md, section 11.
+  run                                        Watch over the agents on this machine
+  status                                     Show if Pharos is running, and its policies
+  events [--limit <number>] [--json]         Show the newest events
+  policy test [--policies <folder>] <folder> Run the policy test files in a folder.
+                                             Without --policies, they test the
+                                             built-in policies
+
+The commands are explained in docs/contracts.md, section 13.
 `
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// run returns 0 when all is well, 1 when a test failed, and 2 when it could not
-// do what was asked.
-func run(args []string, out, problems io.Writer) int {
-	if len(args) < 2 || args[0] != "policy" || args[1] != "test" {
+var errUsage = errors.New("wrong use")
+
+// run returns 0 when all is well, 1 when a test failed or Pharos is not
+// running, and 2 when it could not do what was asked.
+func run(ctx context.Context, args []string, out, problems io.Writer) int {
+	err := errUsage
+	switch {
+	case len(args) == 1 && args[0] == "run":
+		err = runEdge(ctx, out, problems)
+	case len(args) == 1 && args[0] == "status":
+		err = showStatus(ctx, out)
+	case len(args) >= 1 && args[0] == "events":
+		flags := newFlags("events")
+		limit := flags.Int("limit", 20, "")
+		asJSON := flags.Bool("json", false, "")
+		if flags.Parse(args[1:]) == nil && flags.NArg() == 0 {
+			err = showEvents(ctx, *limit, *asJSON, out)
+		}
+	case len(args) >= 2 && args[0] == "policy" && args[1] == "test":
+		flags := newFlags("policy test")
+		policies := flags.String("policies", "", "")
+		if flags.Parse(args[2:]) == nil && flags.NArg() == 1 {
+			err = testPolicies(*policies, flags.Arg(0), out)
+		}
+	}
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, errUsage):
 		fmt.Fprint(problems, usage)
 		return 2
-	}
-	flags := flag.NewFlagSet("policy test", flag.ContinueOnError)
-	flags.SetOutput(problems)
-	flags.Usage = func() { fmt.Fprint(problems, usage) }
-	policies := flags.String("policies", "", "")
-	if err := flags.Parse(args[2:]); err != nil {
-		return 2
-	}
-	if flags.NArg() != 1 {
-		fmt.Fprint(problems, usage)
-		return 2
-	}
-	err := testPolicies(*policies, flags.Arg(0), out)
-	if errors.Is(err, errTestsFailed) {
+	case errors.Is(err, errTestsFailed):
+		return 1
+	case errors.Is(err, errNotRunning):
+		fmt.Fprintln(problems, err)
 		return 1
 	}
-	if err != nil {
-		fmt.Fprintln(problems, err)
-		return 2
-	}
-	return 0
+	fmt.Fprintln(problems, err)
+	return 2
+}
+
+func newFlags(name string) *flag.FlagSet {
+	flags := flag.NewFlagSet(name, flag.ContinueOnError)
+	flags.SetOutput(io.Discard) // the usage text above says it better
+	return flags
 }

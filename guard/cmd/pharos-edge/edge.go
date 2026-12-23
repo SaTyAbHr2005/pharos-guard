@@ -1,0 +1,184 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"text/tabwriter"
+	"time"
+	"unicode"
+
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/edge"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/store"
+)
+
+const askTime = 3 * time.Second
+
+var errNotRunning = errors.New("Pharos is not running. Start it with: pharos-edge run")
+
+// runEdge serves the local API until the context ends.
+func runEdge(ctx context.Context, out, problems io.Writer) (err error) {
+	folder, err := local.Folder()
+	if err != nil {
+		return err
+	}
+	files, err := local.Open(folder)
+	if err != nil {
+		return err
+	}
+	program, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("find this program: %w", err)
+	}
+	// Take the port first. A second edge then stops before it opens the database.
+	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(files.Port)))
+	if err != nil {
+		return fmt.Errorf("port %d is in use. Is Pharos already running?", files.Port)
+	}
+	defer listener.Close()
+	events, err := openStore(ctx, files, false)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, events.Close()) }()
+	service, err := edge.New(files, events, program, slog.New(slog.NewTextHandler(problems, nil)))
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Pharos is running on %s with %d policies. Press Ctrl+C to stop.\n",
+		listener.Addr(), len(files.Policies))
+	return service.Serve(ctx, listener)
+}
+
+func openStore(ctx context.Context, files *local.Files, readOnly bool) (*store.Store, error) {
+	return store.Open(ctx, store.Options{
+		Path: filepath.Join(files.Folder, "edge.db"), TenantID: ids.LocalTenant,
+		DeviceID: files.DeviceID, Key: files.BufferKey, ReadOnly: readOnly,
+	})
+}
+
+// readFiles reads the folder without making anything. No folder means that
+// Pharos never ran here.
+func readFiles() (*local.Files, error) {
+	folder, err := local.Folder()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Lstat(folder); errors.Is(err, os.ErrNotExist) {
+		return nil, errNotRunning
+	}
+	return local.Read(folder)
+}
+
+func showStatus(ctx context.Context, out io.Writer) error {
+	files, err := readFiles()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, askTime)
+	defer cancel()
+	status, err := edge.Ask(ctx, files.Port, files.Token)
+	if err != nil {
+		return fmt.Errorf("%w (port %d: %w)", errNotRunning, files.Port, err)
+	}
+	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintf(table, "Pharos\t%s, since %s\n", oneLine(status.Status), oneLine(status.StartedAt))
+	fmt.Fprintf(table, "Mode\t%s\n", oneLine(status.Mode))
+	fmt.Fprintf(table, "Address\t127.0.0.1:%d\n", files.Port)
+	fmt.Fprintf(table, "Policies\t%s\n", oneLine(strings.Join(status.PolicyIDs, ", ")))
+	connectors := "none installed"
+	if len(status.Connectors) > 0 {
+		connectors = strings.Join(status.Connectors, ", ")
+	}
+	fmt.Fprintf(table, "Connectors\t%s\n", oneLine(connectors))
+	fmt.Fprintf(table, "Events\t%d stored, %d dropped\n", status.Events.Waiting, status.Events.Dropped)
+	protection := map[string]string{
+		"dpapi": "protected by Windows for this user",
+		"file":  "in a file that only this user can read",
+	}[status.KeysProtected]
+	fmt.Fprintf(table, "Keys\t%s\n", protection)
+	return table.Flush()
+}
+
+func showEvents(ctx context.Context, limit int, asJSON bool, out io.Writer) error {
+	if limit < 1 || limit > 1000 {
+		return errors.New("--limit is a number from 1 to 1000")
+	}
+	files, err := readFiles()
+	if err != nil {
+		return err
+	}
+	events, err := openStore(ctx, files, true)
+	if err != nil {
+		return err
+	}
+	defer events.Close()
+	newest, err := events.Events(ctx, limit)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		for _, event := range newest {
+			data, err := contracts.Encode(event)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "%s\n", data)
+		}
+		return nil
+	}
+	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "TIME\tRESULT\tTOOL\tWHAT\tWHY")
+	for _, event := range newest {
+		fmt.Fprintln(table, strings.Join(describe(event), "\t"))
+	}
+	return table.Flush()
+}
+
+// describe turns an event into the columns of the table.
+func describe(event contracts.Event) []string {
+	result, tool, what, why := event.EventType, "", "", ""
+	if event.Tool != nil {
+		tool = event.Tool.Name
+	}
+	if event.Content != nil && event.Content.Preview != nil {
+		what = *event.Content.Preview
+	}
+	if event.Verdict != nil {
+		result = event.Verdict.Decision
+		why = strings.Join(append([]string{event.Verdict.ReasonCode}, event.Verdict.PolicyIDs...), " ")
+	} else if event.Outcome != nil {
+		result = "ran: " + event.Outcome.Status
+	}
+	columns := []string{event.OccurredAt, result, tool, what, why}
+	for i, column := range columns {
+		columns[i] = oneLine(column)
+	}
+	return columns
+}
+
+// oneLine makes text from an agent safe to print. Control characters could
+// change what the terminal shows.
+func oneLine(text string) string {
+	const longest = 80
+	runes := []rune(strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return ' '
+	}, text))
+	if len(runes) > longest {
+		runes = append(runes[:longest-3], []rune("...")...)
+	}
+	return string(runes)
+}

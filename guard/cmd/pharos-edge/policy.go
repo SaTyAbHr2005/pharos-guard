@@ -13,6 +13,7 @@ import (
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/decision"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
 )
 
 const maxFileSize = 1 << 20
@@ -47,7 +48,7 @@ type policyTest struct {
 func testPolicies(policyFolder, testFolder string, out io.Writer) error {
 	policies, err := decision.BuiltIn()
 	if policyFolder != "" {
-		policies, err = readPolicies(policyFolder)
+		policies, err = local.ReadPolicies(policyFolder)
 	}
 	if err != nil {
 		return err
@@ -88,19 +89,6 @@ func testPolicies(policyFolder, testFolder string, out io.Writer) error {
 		return errTestsFailed
 	}
 	return nil
-}
-
-func readPolicies(folder string) ([]contracts.Policy, error) {
-	files, err := readFolder(folder, ".cedar")
-	if err != nil {
-		return nil, err
-	}
-	var policies []contracts.Policy
-	for id, text := range files {
-		policies = append(policies, contracts.Policy{ID: id, Mode: "enforce", Cedar: string(text)})
-	}
-	slices.SortFunc(policies, func(a, b contracts.Policy) int { return cmp.Compare(a.ID, b.ID) })
-	return policies, nil
 }
 
 // readFolder returns the content of each file by its name without the ending. A

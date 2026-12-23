@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,7 +19,7 @@ const (
 
 func call(args ...string) (int, string) {
 	var out, problems strings.Builder
-	code := run(args, &out, &problems)
+	code := run(context.Background(), args, &out, &problems)
 	return code, out.String() + problems.String()
 }
 
@@ -124,7 +125,7 @@ func TestProblemsAreReported(t *testing.T) {
 			}
 		})
 	}
-	for _, args := range [][]string{nil, {"policy"}, {"run"}, {"policy", "test"}, {"policy", "test", "a", "b"}, {"policy", "test", "--unknown", "a"}, {"policy", "test", "no-such-folder"}} {
+	for _, args := range [][]string{nil, {"policy"}, {"run", "x"}, {"status", "x"}, {"events", "x"}, {"events", "--limit", "0"}, {"policy", "test"}, {"policy", "test", "a", "b"}, {"policy", "test", "--unknown", "a"}, {"policy", "test", "no-such-folder"}} {
 		if code, text := call(args...); code != 2 || text == "" {
 			t.Errorf("%v: exit code %d, %q", args, code, text)
 		}
