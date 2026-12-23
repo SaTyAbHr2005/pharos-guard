@@ -2,7 +2,7 @@
 
 One place to see what people ask AI agents and what the agents do, to stop risky actions, and to explain why in plain words. It is designed for many agents, not for one vendor.
 
-> **Status: design.** Pharos does not watch or stop any agent yet. Only the project setup and the shared message formats exist. The [plan](docs/plan.md) shows what is built.
+> **Status: early.** Pharos does not watch or stop any agent yet. The shared message formats and the policy engine exist. The [plan](docs/plan.md) shows what is built.
 
 ## What it is for
 
@@ -12,6 +12,18 @@ One place to see what people ask AI agents and what the agents do, to stop risky
 | Detect | Find risky actions, private data, hidden instructions and dangerous sequences of steps |
 | Control | Allow, clean, ask for approval or block before the action runs, where the agent allows it |
 | Guide | Tell the person what happened, why, and what to do next |
+
+## What works today
+
+The policy engine. Give it what an action would do, and it answers: allow, clean, ask for approval or block, with a message in plain words. Nothing sends it real actions yet.
+
+Read the [built-in policies](policies/builtin), then run their tests in the `guard` folder:
+
+```powershell
+go run ./cmd/pharos-edge policy test ../policies/tests
+```
+
+Its answers were [compared with Cedar's own tool](docs/decisions.md#d-026-check-policies-with-the-go-checker-and-compare-it-with-cedars-own-tool), and its [speed was measured](docs/benchmarks/policy-engine.md).
 
 ## How it will work
 
