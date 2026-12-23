@@ -39,6 +39,9 @@ The last column says which module adds each command. A command exists only when 
 | Policies | `go run ./cmd/pharos-edge policy test ../policies/tests` in `guard/` | M3 |
 | Comparison with Cedar | `py -3.11 scripts/get_cedar.py` once, then `go test -tags=official -run=Official ./internal/decision` in `guard/` | M3 |
 | Strange policies | `go test -run=NONE -fuzz=FuzzPolicies -fuzztime=1m -fuzzminimizetime=10x ./internal/decision` in `guard/` | M3 |
+| The edge as a real program, stopped 100 times | `go test ./cmd/pharos-edge` in `guard/` | M4 |
+| Strange commands, paths and texts | `go test -run=NONE -fuzz=FuzzEffects -fuzztime=1m -fuzzminimizetime=10x ./internal/analyse` in `guard/`. The packages `shell`, `paths`, `leaks` and `local` have their own | M4 |
+| Speed of a whole decision | `go test -run=NONE -bench=Decide -benchtime=1000x ./internal/edge` in `guard/` | M4 |
 | Speed of the policy engine | `go test -run=NONE -bench=Benchmark -benchtime=1000x ./internal/decision` in `guard/` | M3 |
 | Python SDK | `py -3.11 -m pytest sdk/python/tests` | M8 |
 | Dashboard | `npm test` in `dashboard/` | M10 |

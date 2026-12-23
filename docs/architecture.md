@@ -90,7 +90,7 @@ Example: the agent wants to run a shell command.
 | Whole decision with a remote detector | 300 ms |
 | Remote detector timeout | 250 ms |
 
-These are goals, counted inside the edge. The time an agent needs to start the hook command is measured separately in M5. Real numbers are in `docs/benchmarks/`. So far, only the [policy engine](benchmarks/policy-engine.md) was measured.
+These are goals, counted inside the edge. The time an agent needs to start the hook command is measured separately in M5. Real numbers are in `docs/benchmarks/`. So far, the [policy engine](benchmarks/policy-engine.md) and a [whole decision with local checks](benchmarks/edge.md) were measured.
 
 ### How results combine
 
@@ -297,4 +297,5 @@ Do not add a new top-level folder without a decision in [decisions.md](decisions
 - Personal devices and personal accounts are invisible unless enrolled.
 - Personal data and prompt-injection detectors make mistakes in both directions.
 - The command analyser reads text and never runs it. It knows common commands and their usual options. A program that it does not know is marked `partial`, and the built-in policies let it run.
+- A search through many files gets the label of a private file only after it ran, from the names in its output. One command that searches a folder and sends the result away is not stopped when only a rule such as `**/hr/**` protects a file in it. A rule with a fixed start, such as `C:/company/hr/**`, does stop it.
 - Pharos follows files by their place, not by their content. A copy of a private file under another name has no label. The session keeps its label, so sending something later is still stopped.
