@@ -67,6 +67,19 @@ func TestProblemsAreReported(t *testing.T) {
 		denies = `{"name": "stops", "given": {}, "expect": {"decision": "deny", "approvers": ["security"], "policy_ids": []}}`
 		never  = `@id("b") @title("T") @what("W") @why("Y") @next("N") forbid (principal, action, resource) when { false };`
 	)
+	// This policy matches only when every field of the test reaches it.
+	const (
+		all = `@id("b") @title("T") @what("W") @why("Y") @next("N")
+			forbid (principal in Pharos::Group::"hr", action in Pharos::Action::"any_effect", resource) when {
+				context.labels == ["secret"] && context.finding_categories == ["hidden_code"] && context.degraded
+				&& context.connector == "sdk" && context.agent_product == "helper" && context.tool_kind == "mcp_tool"
+				&& context.tool_name == "send" && context has mcp_server && context.mcp_server == "mail"
+			};`
+		givesAll = `{"name": "all", "given": {"labels": ["secret"], "finding_categories": ["hidden_code"], "groups": ["hr"], "degraded": true,
+			"connector": "sdk", "agent_product": "helper", "tool": {"kind": "mcp_tool", "name": "send", "mcp_server": "mail"},
+			"effects": [{"type": "write", "target": {"kind": "path", "value": "x", "labels": []}, "certainty": "exact"}]},
+			"expect": {"decision": "deny", "policy_ids": ["b"]}}`
+	)
 	cases := []struct {
 		name     string
 		policies map[string]string
@@ -75,6 +88,7 @@ func TestProblemsAreReported(t *testing.T) {
 		want     string
 	}{
 		{"good", map[string]string{"a.cedar": allow}, map[string]string{"a.json": "[" + allows + "," + denies + "]"}, 0, "1 policies, 3 checks, 0 failed"},
+		{"every field counts", map[string]string{"a.cedar": allow, "b.cedar": all}, map[string]string{"a.json": "[" + allows + "," + denies + "]", "b.json": "[" + allows + "," + givesAll + "]"}, 0, "0 failed"},
 		{"wrong decision", map[string]string{"a.cedar": allow}, map[string]string{"a.json": "[" + strings.Replace(allows, `"allow"`, `"deny"`, 1) + "," + allows + "]"}, 1, "want deny"},
 		{"wrong approvers", map[string]string{"a.cedar": allow}, map[string]string{"a.json": "[" + allows + "," + strings.Replace(denies, "security", "hr", 1) + "]"}, 1, `approvers ["hr"]`},
 		{"wrong policy", map[string]string{"a.cedar": allow}, map[string]string{"a.json": "[" + strings.Replace(allows, `["a"]`, `["b"]`, 1) + "," + denies + "]"}, 1, `policies ["b"]`},
