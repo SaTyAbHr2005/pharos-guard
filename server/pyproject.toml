@@ -7,7 +7,10 @@ name = "pharos-server"
 version = "0.0.0"
 description = "Pharos server: API, detectors and workers"
 requires-python = ">=3.11"
-dependencies = []
+dynamic = ["dependencies"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
 
 [tool.setuptools.packages.find]
 where = ["src"]
