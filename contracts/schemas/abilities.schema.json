@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pharos.example/schemas/abilities.schema.json",
+  "title": "What one connector can do",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "connector",
+    "abilities"
+  ],
+  "properties": {
+    "schema_version": {
+      "$ref": "common.schema.json#/$defs/schema_version"
+    },
+    "connector": {
+      "$ref": "common.schema.json#/$defs/connector"
+    },
+    "abilities": {
+      "type": "object",
+      "required": [
+        "sees_prompt",
+        "can_block_prompt",
+        "can_block_tool_call",
+        "can_rewrite_tool_call",
+        "can_ask_user",
+        "sees_tool_result",
+        "can_rewrite_tool_result",
+        "covers_all_tools",
+        "strict_on_failure",
+        "user_cannot_disable"
+      ],
+      "properties": {
+        "sees_prompt": {
+          "enum": [
+            "yes",
+            "no",
+            "unknown"
+          ]
+        },
+        "can_block_prompt": {
+          "enum": [
+            "yes",
+            "no",
+            "unknown"
+          ]
+        },
+        "can_block_tool_call": {
+          "enum": [
+            "yes",
+            "no",
+            "unknown"
+          ]
+        },
+        "can_rewrite_tool_call": {
+          "enum": [
+            "yes",
+            "no",
+            "unknown"
+          ]
+        },
+        "can_ask_user": {
+          "enum": [
+            "yes",
+            "no",
+            "unknown"
+          ]
+        },
+        "sees_tool_result": {
+          "enum": [
+            "yes",
+            "no",
+            "unknown"
+          ]
+        },
+        "can_rewrite_tool_result": {
+          "enum": [
+            "yes",
+            "no",
+            "unknown"
+          ]
+        },
+        "covers_all_tools": {
+          "enum": [
+            "yes",
+            "no",
+            "unknown"
+          ]
+        },
+        "strict_on_failure": {
+          "enum": [
+            "yes",
+            "no",
+            "unknown"
+          ]
+        },
+        "user_cannot_disable": {
+          "enum": [
+            "yes",
+            "no",
+            "unknown"
+          ]
+        }
+      }
+    }
+  }
+}

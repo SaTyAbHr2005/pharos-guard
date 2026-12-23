@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pharos.example/schemas/approval.schema.json",
+  "title": "A request to allow one exact action once",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "approval_id",
+    "status",
+    "tenant_id",
+    "requested_by",
+    "session_id",
+    "action_id",
+    "action_hash",
+    "summary",
+    "policy_ids",
+    "approvers",
+    "decisions",
+    "requested_at",
+    "expires_at",
+    "used_at"
+  ],
+  "properties": {
+    "schema_version": {
+      "$ref": "common.schema.json#/$defs/schema_version"
+    },
+    "approval_id": {
+      "$ref": "common.schema.json#/$defs/approval_id"
+    },
+    "status": {
+      "$ref": "common.schema.json#/$defs/approval_status"
+    },
+    "tenant_id": {
+      "$ref": "common.schema.json#/$defs/tenant_id"
+    },
+    "requested_by": {
+      "$ref": "common.schema.json#/$defs/user_id"
+    },
+    "session_id": {
+      "$ref": "common.schema.json#/$defs/session_id"
+    },
+    "action_id": {
+      "$ref": "common.schema.json#/$defs/action_id"
+    },
+    "action_hash": {
+      "$ref": "common.schema.json#/$defs/sha256"
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "policy_ids": {
+      "$ref": "common.schema.json#/$defs/policy_ids"
+    },
+    "approvers": {
+      "$ref": "common.schema.json#/$defs/approvers"
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "approver",
+          "user_id",
+          "decision",
+          "reason",
+          "decided_at"
+        ],
+        "properties": {
+          "approver": {
+            "$ref": "common.schema.json#/$defs/name"
+          },
+          "user_id": {
+            "$ref": "common.schema.json#/$defs/user_id"
+          },
+          "decision": {
+            "enum": [
+              "approved",
+              "rejected"
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decided_at": {
+            "$ref": "common.schema.json#/$defs/time"
+          }
+        }
+      },
+      "maxItems": 50
+    },
+    "requested_at": {
+      "$ref": "common.schema.json#/$defs/time"
+    },
+    "expires_at": {
+      "$ref": "common.schema.json#/$defs/time"
+    },
+    "used_at": {
+      "anyOf": [
+        {
+          "$ref": "common.schema.json#/$defs/time"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "used"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "used_at": {
+            "type": "string"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "used_at": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ]
+}
