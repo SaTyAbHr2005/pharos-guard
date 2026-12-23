@@ -558,6 +558,7 @@ Cedar ignores these notes when it decides. Pharos reads them afterwards.
 3. A needed note is missing, or a note has a value that is not allowed.
 4. It has a note that is not in the table above, or one that does nothing on this kind of policy. This catches spelling mistakes.
 5. It has more than 65,536 characters, or more than 1,000 of the signs `(`, `[` and `{` together. The second limit stops deep nesting. Without it, one policy with 16,000 calls inside each other took 21 seconds to load (measured on 23 December 2026 with cedar-go 1.9.5).
+6. It has characters that change the reading direction of text (U+202A to U+202E and U+2066 to U+2069). They can make a policy look different from what it does.
 
 **One refused policy refuses the whole set.** Leaving out only the broken one could leave a hole that nobody notices.
 

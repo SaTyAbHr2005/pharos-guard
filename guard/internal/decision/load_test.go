@@ -105,6 +105,11 @@ func TestRefusedPolicies(t *testing.T) {
 		{"calls inside calls", when(strings.Repeat("ip(", 1001) + `"1"` + strings.Repeat(")", 1001)), "opening brackets"},
 		{"records inside records", when(strings.Repeat("{a:", 1001) + "1" + strings.Repeat("}", 1001) + " == 1"), "opening brackets"},
 		{"brackets in a comment", policy("a", "// "+strings.Repeat("[", 1001)+"\n", permitAll), "opening brackets"},
+		{"reversed text in a rule", when("resource.value == \"site\u202eelpmaxe\""), "reading direction"},
+		{"reversed text in a comment", policy("a", "// \u2066 note \u2069\n", permitAll), "reading direction"},
+		{"null byte", when("resource.value == \"a\x00b\""), "not valid Cedar"},
+		{"byte order mark", text("\ufeff" + policy("a", "", permitAll).Cedar), "not valid Cedar"},
+		{"broken letters", when("resource.value == \"a\xff\""), "not valid Cedar"},
 		{"error with a long text", when(`ip("` + strings.Repeat("a", 60_000) + `") == 1`), "does not fit the schema"},
 	}
 	for _, test := range cases {

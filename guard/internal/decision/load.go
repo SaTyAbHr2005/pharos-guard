@@ -38,6 +38,10 @@ const maxBrackets = 1000
 
 const maxReason = 300 // characters. One Cedar error had over a million
 
+// directionSigns change the reading direction of text. With them, a policy can
+// look different from what it does.
+const directionSigns = "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+
 // Go can embed only files inside this module, so this folder is a copy of
 // policies/. A test fails when the two differ.
 //
@@ -167,6 +171,9 @@ func load(source contracts.Policy, checker *validate.Validator) (*cedar.Policy, 
 	brackets := strings.Count(source.Cedar, "(") + strings.Count(source.Cedar, "[") + strings.Count(source.Cedar, "{")
 	if brackets > maxBrackets {
 		return nil, rule{}, fmt.Errorf("has more than %d opening brackets", maxBrackets)
+	}
+	if strings.ContainsAny(source.Cedar, directionSigns) {
+		return nil, rule{}, errors.New("has characters that change the reading direction")
 	}
 	if source.Mode != "enforce" && source.Mode != "silent" {
 		return nil, rule{}, errors.New("its mode is not enforce or silent")
