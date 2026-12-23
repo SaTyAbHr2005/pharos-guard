@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
@@ -272,6 +273,27 @@ func TestSameAnswerInAnyOrder(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestManyQuestionsAtOnce(t *testing.T) {
+	made := builtIn(t, silent(policy("quiet", message, forbidReads)))
+	questions := everyQuestion()
+	var want []Answer
+	for _, question := range questions {
+		want = append(want, made.Decide(question))
+	}
+	var group sync.WaitGroup
+	for range 8 {
+		group.Go(func() {
+			for i, question := range questions {
+				if got := made.Decide(question); !reflect.DeepEqual(got, want[i]) {
+					t.Errorf("got %+v, want %+v", got, want[i])
+					return
+				}
+			}
+		})
+	}
+	group.Wait()
 }
 
 // How strict an answer is: allow, notice, transform, approval, block.
