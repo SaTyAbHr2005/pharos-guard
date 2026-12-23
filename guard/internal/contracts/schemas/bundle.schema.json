@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pharos.example/schemas/bundle.schema.json",
+  "title": "Policies and settings that a device downloads",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "tenant_id",
+    "bundle_version",
+    "created_at",
+    "policies",
+    "settings"
+  ],
+  "properties": {
+    "schema_version": {
+      "$ref": "common.schema.json#/$defs/schema_version"
+    },
+    "tenant_id": {
+      "$ref": "common.schema.json#/$defs/tenant_id"
+    },
+    "bundle_version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "created_at": {
+      "$ref": "common.schema.json#/$defs/time"
+    },
+    "policies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "mode",
+          "cedar"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "common.schema.json#/$defs/policy_id"
+          },
+          "mode": {
+            "enum": [
+              "enforce",
+              "silent"
+            ]
+          },
+          "cedar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536
+          }
+        }
+      },
+      "maxItems": 10000
+    },
+    "settings": {
+      "type": "object",
+      "required": [
+        "trusted_domains",
+        "path_labels",
+        "mcp_tools",
+        "detector_timeout_ms",
+        "approval_request_hours",
+        "approval_use_hours"
+      ],
+      "properties": {
+        "trusted_domains": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 255,
+            "pattern": "^(\\*\\.)?[a-z0-9-]+(\\.[a-z0-9-]+)*$"
+          },
+          "maxItems": 10000,
+          "uniqueItems": true
+        },
+        "path_labels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "pattern",
+              "label"
+            ],
+            "properties": {
+              "pattern": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "label": {
+                "$ref": "common.schema.json#/$defs/label"
+              }
+            }
+          },
+          "maxItems": 10000
+        },
+        "mcp_tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "server",
+              "tool",
+              "effects",
+              "labels"
+            ],
+            "properties": {
+              "server": {
+                "$ref": "common.schema.json#/$defs/name"
+              },
+              "tool": {
+                "$ref": "common.schema.json#/$defs/name"
+              },
+              "effects": {
+                "type": "array",
+                "items": {
+                  "$ref": "common.schema.json#/$defs/effect_type"
+                },
+                "maxItems": 10,
+                "minItems": 1,
+                "uniqueItems": true
+              },
+              "labels": {
+                "$ref": "common.schema.json#/$defs/labels"
+              }
+            }
+          },
+          "maxItems": 10000
+        },
+        "detector_timeout_ms": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 2000
+        },
+        "approval_request_hours": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 168
+        },
+        "approval_use_hours": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 168
+        }
+      }
+    }
+  }
+}

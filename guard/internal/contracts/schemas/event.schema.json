@@ -1,0 +1,736 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pharos.example/schemas/event.schema.json",
+  "title": "The permanent record of something that happened",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "event_id",
+    "event_type",
+    "occurred_at",
+    "received_at",
+    "device_sequence",
+    "tenant_id",
+    "session",
+    "actor",
+    "agent",
+    "checkpoint",
+    "action_id",
+    "tool",
+    "content",
+    "effects",
+    "findings",
+    "labels",
+    "labels_added",
+    "verdict",
+    "enforcement",
+    "outcome",
+    "details"
+  ],
+  "properties": {
+    "schema_version": {
+      "$ref": "common.schema.json#/$defs/schema_version"
+    },
+    "event_id": {
+      "$ref": "common.schema.json#/$defs/event_id"
+    },
+    "event_type": {
+      "enum": [
+        "session_started",
+        "prompt_submitted",
+        "action_decided",
+        "action_finished",
+        "output_sent",
+        "session_ended",
+        "approval_updated",
+        "connector_changed",
+        "edge_health"
+      ]
+    },
+    "occurred_at": {
+      "$ref": "common.schema.json#/$defs/time"
+    },
+    "received_at": {
+      "anyOf": [
+        {
+          "$ref": "common.schema.json#/$defs/time"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "device_sequence": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "tenant_id": {
+      "$ref": "common.schema.json#/$defs/tenant_id"
+    },
+    "session": {
+      "anyOf": [
+        {
+          "$ref": "common.schema.json#/$defs/session"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "actor": {
+      "$ref": "common.schema.json#/$defs/actor"
+    },
+    "agent": {
+      "anyOf": [
+        {
+          "$ref": "common.schema.json#/$defs/agent"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "checkpoint": {
+      "anyOf": [
+        {
+          "$ref": "common.schema.json#/$defs/checkpoint"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "action_id": {
+      "anyOf": [
+        {
+          "$ref": "common.schema.json#/$defs/action_id"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "tool": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "name",
+            "mcp_server"
+          ],
+          "properties": {
+            "kind": {
+              "$ref": "common.schema.json#/$defs/tool_kind"
+            },
+            "name": {
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            "mcp_server": {
+              "anyOf": [
+                {
+                  "$ref": "common.schema.json#/$defs/name"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "content": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "fingerprint",
+            "length",
+            "preview",
+            "evidence_id"
+          ],
+          "properties": {
+            "fingerprint": {
+              "type": "string",
+              "pattern": "^hmac-sha256:[0-9a-f]{64}$"
+            },
+            "length": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "preview": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 500
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "evidence_id": {
+              "anyOf": [
+                {
+                  "$ref": "common.schema.json#/$defs/evidence_id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "effects": {
+      "$ref": "common.schema.json#/$defs/effects"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "finding.schema.json"
+      },
+      "maxItems": 1000
+    },
+    "labels": {
+      "$ref": "common.schema.json#/$defs/labels"
+    },
+    "labels_added": {
+      "$ref": "common.schema.json#/$defs/labels"
+    },
+    "verdict": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "verdict_id",
+            "decision",
+            "reason_code",
+            "policy_ids",
+            "silent_policy_ids",
+            "approval_id",
+            "degraded",
+            "bundle_version",
+            "decision_ms"
+          ],
+          "properties": {
+            "verdict_id": {
+              "$ref": "common.schema.json#/$defs/verdict_id"
+            },
+            "decision": {
+              "$ref": "common.schema.json#/$defs/decision"
+            },
+            "reason_code": {
+              "$ref": "common.schema.json#/$defs/reason_code"
+            },
+            "policy_ids": {
+              "$ref": "common.schema.json#/$defs/policy_ids"
+            },
+            "silent_policy_ids": {
+              "$ref": "common.schema.json#/$defs/policy_ids"
+            },
+            "approval_id": {
+              "anyOf": [
+                {
+                  "$ref": "common.schema.json#/$defs/approval_id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "degraded": {
+              "type": "boolean"
+            },
+            "bundle_version": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "decision_ms": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "enforcement": {
+      "anyOf": [
+        {
+          "enum": [
+            "enforced",
+            "downgraded",
+            "not_enforceable"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "outcome": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "status",
+            "duration_ms"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "not_run",
+                "succeeded",
+                "failed",
+                "unknown"
+              ]
+            },
+            "duration_ms": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "details": {
+      "anyOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "enum": [
+              "session_started"
+            ]
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "checkpoint": {
+            "const": "agent_startup"
+          },
+          "session": {
+            "type": "object"
+          },
+          "agent": {
+            "type": "object"
+          },
+          "details": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "enum": [
+              "prompt_submitted"
+            ]
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "checkpoint": {
+            "const": "input"
+          },
+          "session": {
+            "type": "object"
+          },
+          "agent": {
+            "type": "object"
+          },
+          "details": {
+            "type": "null"
+          },
+          "action_id": {
+            "type": "string"
+          },
+          "content": {
+            "type": "object"
+          },
+          "verdict": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "enum": [
+              "action_decided"
+            ]
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "checkpoint": {
+            "const": "pre_tool_call"
+          },
+          "session": {
+            "type": "object"
+          },
+          "agent": {
+            "type": "object"
+          },
+          "details": {
+            "type": "null"
+          },
+          "action_id": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "object"
+          },
+          "content": {
+            "type": "object"
+          },
+          "verdict": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "enum": [
+              "action_finished"
+            ]
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "checkpoint": {
+            "const": "post_tool_call"
+          },
+          "session": {
+            "type": "object"
+          },
+          "agent": {
+            "type": "object"
+          },
+          "details": {
+            "type": "null"
+          },
+          "action_id": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "object"
+          },
+          "outcome": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "enum": [
+              "output_sent"
+            ]
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "checkpoint": {
+            "const": "output"
+          },
+          "session": {
+            "type": "object"
+          },
+          "agent": {
+            "type": "object"
+          },
+          "details": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "enum": [
+              "session_ended"
+            ]
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "checkpoint": {
+            "const": "agent_shutdown"
+          },
+          "session": {
+            "type": "object"
+          },
+          "agent": {
+            "type": "object"
+          },
+          "details": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "enum": [
+              "approval_updated"
+            ]
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "checkpoint": {
+            "type": "null"
+          },
+          "action_id": {
+            "type": "null"
+          },
+          "tool": {
+            "type": "null"
+          },
+          "content": {
+            "type": "null"
+          },
+          "verdict": {
+            "type": "null"
+          },
+          "outcome": {
+            "type": "null"
+          },
+          "details": {
+            "type": "object",
+            "required": [
+              "approval_id",
+              "status"
+            ],
+            "properties": {
+              "approval_id": {
+                "$ref": "common.schema.json#/$defs/approval_id"
+              },
+              "status": {
+                "$ref": "common.schema.json#/$defs/approval_status"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "enum": [
+              "connector_changed"
+            ]
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "checkpoint": {
+            "type": "null"
+          },
+          "action_id": {
+            "type": "null"
+          },
+          "tool": {
+            "type": "null"
+          },
+          "content": {
+            "type": "null"
+          },
+          "verdict": {
+            "type": "null"
+          },
+          "outcome": {
+            "type": "null"
+          },
+          "details": {
+            "type": "object",
+            "required": [
+              "connector",
+              "change",
+              "protection_level"
+            ],
+            "properties": {
+              "connector": {
+                "$ref": "common.schema.json#/$defs/connector"
+              },
+              "change": {
+                "enum": [
+                  "installed",
+                  "removed",
+                  "level_changed"
+                ]
+              },
+              "protection_level": {
+                "$ref": "common.schema.json#/$defs/protection_level"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "enum": [
+              "edge_health"
+            ]
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "checkpoint": {
+            "type": "null"
+          },
+          "action_id": {
+            "type": "null"
+          },
+          "tool": {
+            "type": "null"
+          },
+          "content": {
+            "type": "null"
+          },
+          "verdict": {
+            "type": "null"
+          },
+          "outcome": {
+            "type": "null"
+          },
+          "details": {
+            "type": "object",
+            "required": [
+              "kind",
+              "events_dropped"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "heartbeat",
+                  "buffer_full",
+                  "bundle_rejected",
+                  "local_error"
+                ]
+              },
+              "events_dropped": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "type": "null"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "enforcement": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "enforcement": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
+}

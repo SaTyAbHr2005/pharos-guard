@@ -1,0 +1,363 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pharos.example/schemas/common.schema.json",
+  "title": "Shared parts of every message",
+  "$defs": {
+    "schema_version": {
+      "const": "0.1"
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    },
+    "tenant_id": {
+      "type": "string",
+      "pattern": "^ten_(local|[0-7][0-9A-HJKMNP-TV-Z]{25})$"
+    },
+    "user_id": {
+      "type": "string",
+      "pattern": "^usr_(local|[0-7][0-9A-HJKMNP-TV-Z]{25})$"
+    },
+    "device_id": {
+      "type": "string",
+      "pattern": "^dev_[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+    },
+    "session_id": {
+      "type": "string",
+      "pattern": "^ses_[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+    },
+    "action_id": {
+      "type": "string",
+      "pattern": "^act_[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+    },
+    "verdict_id": {
+      "type": "string",
+      "pattern": "^ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+    },
+    "event_id": {
+      "type": "string",
+      "pattern": "^evt_[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+    },
+    "finding_id": {
+      "type": "string",
+      "pattern": "^fnd_[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+    },
+    "approval_id": {
+      "type": "string",
+      "pattern": "^apr_[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+    },
+    "evidence_id": {
+      "type": "string",
+      "pattern": "^evd_[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+    },
+    "policy_id": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)*$"
+    },
+    "policy_ids": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/policy_id"
+      },
+      "maxItems": 1000,
+      "uniqueItems": true
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "connector": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "checkpoint": {
+      "enum": [
+        "agent_startup",
+        "input",
+        "pre_tool_call",
+        "post_tool_call",
+        "agent_shutdown",
+        "pre_model_call",
+        "post_model_call",
+        "output"
+      ]
+    },
+    "effect_type": {
+      "enum": [
+        "read",
+        "fetch_external",
+        "write",
+        "delete",
+        "execute",
+        "send_external",
+        "install_package",
+        "change_permissions",
+        "change_persistence",
+        "spend"
+      ]
+    },
+    "label": {
+      "enum": [
+        "confidential",
+        "personal_data",
+        "secret",
+        "untrusted_content"
+      ]
+    },
+    "labels": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/label"
+      },
+      "maxItems": 4,
+      "uniqueItems": true
+    },
+    "protection_level": {
+      "enum": [
+        "protected",
+        "partly_protected",
+        "monitor_only"
+      ]
+    },
+    "tool_kind": {
+      "enum": [
+        "shell",
+        "file_read",
+        "file_search",
+        "file_write",
+        "web_fetch",
+        "web_search",
+        "mcp_tool",
+        "function",
+        "sub_agent",
+        "other"
+      ]
+    },
+    "approvers": {
+      "oneOf": [
+        {
+          "const": [
+            "self"
+          ]
+        },
+        {
+          "type": "array",
+          "items": {
+            "allOf": [
+              {
+                "$ref": "common.schema.json#/$defs/name"
+              },
+              {
+                "not": {
+                  "const": "self"
+                }
+              }
+            ]
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      ]
+    },
+    "approval_status": {
+      "enum": [
+        "pending",
+        "approved",
+        "rejected",
+        "expired",
+        "used"
+      ]
+    },
+    "session": {
+      "type": "object",
+      "required": [
+        "id",
+        "vendor_session_id",
+        "parent_session_id",
+        "sub_agent_id"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/session_id"
+        },
+        "vendor_session_id": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parent_session_id": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/session_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sub_agent_id": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "actor": {
+      "type": "object",
+      "required": [
+        "user_id",
+        "device_id",
+        "groups",
+        "identity_source"
+      ],
+      "properties": {
+        "user_id": {
+          "$ref": "common.schema.json#/$defs/user_id"
+        },
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/device_id"
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/name"
+          },
+          "maxItems": 1000,
+          "uniqueItems": true
+        },
+        "identity_source": {
+          "enum": [
+            "os_user",
+            "enrolled"
+          ]
+        }
+      }
+    },
+    "agent": {
+      "type": "object",
+      "required": [
+        "vendor",
+        "product",
+        "version",
+        "connector"
+      ],
+      "properties": {
+        "vendor": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "product": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "connector": {
+          "$ref": "common.schema.json#/$defs/connector"
+        }
+      }
+    },
+    "effect": {
+      "type": "object",
+      "required": [
+        "type",
+        "target",
+        "certainty"
+      ],
+      "properties": {
+        "type": {
+          "$ref": "common.schema.json#/$defs/effect_type"
+        },
+        "target": {
+          "type": "object",
+          "required": [
+            "kind",
+            "value",
+            "labels"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "path",
+                "domain",
+                "email",
+                "command",
+                "package",
+                "tool",
+                "record",
+                "prompt",
+                "unknown"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 8192
+            },
+            "labels": {
+              "$ref": "common.schema.json#/$defs/labels"
+            }
+          }
+        },
+        "certainty": {
+          "enum": [
+            "exact",
+            "partial",
+            "unknown"
+          ]
+        }
+      }
+    },
+    "effects": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/effect"
+      },
+      "maxItems": 1000
+    },
+    "reason_code": {
+      "enum": [
+        "policy",
+        "no_matching_policy",
+        "policy_error",
+        "self_protection",
+        "unreadable_action",
+        "degraded",
+        "approved",
+        "approval_unavailable"
+      ]
+    },
+    "decision": {
+      "enum": [
+        "allow",
+        "transform",
+        "deny"
+      ]
+    }
+  }
+}
