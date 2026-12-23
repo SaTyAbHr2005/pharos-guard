@@ -142,7 +142,7 @@ These five connectors come first because they can be tested without a company co
 
 **Goal:** one effect goes in, one repeatable policy answer comes out.
 
-**Depends on:** M2. **Answer first:** Q-8. **Read first:** contracts sections 4, 5, 7 and 11, decisions D-003, D-004 and D-007.
+**Depends on:** M2. **Answer first:** Q-8, Q-9. **Read first:** contracts sections 4, 5, 7 and 11, decisions D-003, D-004 and D-007.
 
 **Tasks**
 

@@ -66,10 +66,18 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | Go engine everywhere | One meaning for every policy. One small program that starts quickly on any machine. Cedar has an official Go version | Go must be learned and installed |
 | Python everywhere | One language, close to the models | Slow to start for command hooks. Harder to install on employee machines |
 | Go on the edge, Python on the server | Each language where it is comfortable | Two engines can disagree, which is unacceptable for security |
+| Rust engine everywhere | Fast. [Cedar itself](https://github.com/cedar-policy/cedar) is written in Rust, and checking policies against a schema is a normal feature there, not an experimental one | Harder to learn than Go. On Windows it needs [Microsoft's C++ build tools](https://rust-lang.github.io/rustup/installation/windows-msvc.html), and building for another system [needs a linker for it](https://rust-lang.github.io/rustup/cross-compilation.html). Go built the Linux and macOS programs from Windows with nothing extra |
 
 **Decision:** the Go engine makes every verdict. Python returns findings only. When the Python server has to check or test a policy, it asks `pharos-decision`, which is the same engine.
 
 **Cost:** two toolchains, and a network call when a Python detector is needed.
+
+**Is Go fast enough?** An early measurement on 23 December 2026, on the Windows development machine, before any policies exist. One example action was read, checked and hashed:
+
+- 0.06 ms on average inside a program that is already running (20,000 runs).
+- 20 ms when a new program starts for each action (median of 120 runs). An empty Go program took 8 ms of that.
+
+So a faster language could save at most about 20 ms for each action. Rust was not measured. The targets are in [architecture section 4](architecture.md#time-budget). See Q-9.
 
 **Fact:** the Cedar and MCP libraries for Go both need Go 1.26 or newer (their `go.mod` files, 23 December 2026).
 
@@ -295,6 +303,7 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | Q-5 | May the hackathon dataset be used or published? | M13 | Leave it out until the organisers agree |
 | Q-7 | Which S3-compatible store for development? | M20 | Compare licence and maintenance first, then choose |
 | Q-8 | What checks policies against the schema: the experimental Go checker or the official Cedar command-line tool? | M3 | Try the Go checker first, and compare its answers with the official tool in tests |
+| Q-9 | Go or Rust for the decision engine? | M3 | Stay with Go. The facts are in D-003. Changing is cheap before M3 and expensive after it |
 
 ## Answered questions
 
