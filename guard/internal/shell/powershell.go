@@ -147,7 +147,7 @@ func (p *pwsh) statement() ([]Command, error) {
 		if set == nil {
 			break
 		}
-		if set[1] != "" && changesRun(set[2]) || set[1] == "" && pwshOwn.MatchString(set[3]) {
+		if set[1] != "" && ChangesRun(set[2]) || set[1] == "" && pwshOwn.MatchString(set[3]) {
 			return nil, errVariable
 		}
 		p.i += len(set[0])

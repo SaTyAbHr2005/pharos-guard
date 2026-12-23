@@ -159,12 +159,12 @@ func TestChangesRun(t *testing.T) {
 		"RUBYOPT", "HOME", "USERPROFILE", "PS4", "PSModulePath", "HTTPS_PROXY", "npm_config_registry", "PIP_INDEX_URL",
 		"LESSOPEN", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "GOFLAGS", "RUSTC_WRAPPER", "TMPDIR", "SHELL", "EDITOR",
 	} {
-		if !changesRun(name) {
+		if !ChangesRun(name) {
 			t.Errorf("%s passes as harmless", name)
 		}
 	}
 	for _, name := range []string{"FOO", "x", "NODE_ENV", "CI", "DEBUG", "PORT", "VERSION", "LANG", "LC_ALL", "TERM", "name"} {
-		if changesRun(name) {
+		if ChangesRun(name) {
 			t.Errorf("%s is refused", name)
 		}
 	}

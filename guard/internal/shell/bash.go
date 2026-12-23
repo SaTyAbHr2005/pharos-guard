@@ -346,7 +346,7 @@ func (b *bash) loop() ([]Command, error) {
 	if head == nil {
 		return nil, errSyntax
 	}
-	if changesRun(head[1]) {
+	if ChangesRun(head[1]) {
 		return nil, errVariable
 	}
 	b.i += len(head[0])
@@ -423,7 +423,7 @@ func (b *bash) simple() ([]Command, error) {
 		}
 		if len(out.Words) == 0 {
 			if set := assignment.FindStringSubmatch(w.raw); set != nil {
-				if changesRun(set[1]) {
+				if ChangesRun(set[1]) {
 					return nil, errVariable
 				}
 				assigned = true

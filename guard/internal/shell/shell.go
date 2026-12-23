@@ -234,8 +234,14 @@ var runVariable = regexp.MustCompile(`^(?:` +
 	`|HOME|HOMEDRIVE|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|SYSTEMROOT|WINDIR|PWD|OLDPWD|TMPDIR|TEMP|TMP` +
 	`)$`)
 
-// changesRun ignores case because environment names do so on Windows.
-func changesRun(name string) bool {
+// harmless variables have a name like a risky one, but only choose a mode or a
+// target. Developers set them every day.
+var harmless = regexp.MustCompile(`^(?:NODE_ENV|GOOS|GOARCH|GOARM|GOAMD64|GOMAXPROCS|GOGC|GOMEMLIMIT|CGO_ENABLED|RUST_BACKTRACE|RUST_LOG|CARGO_TERM_COLOR|PYTHONUNBUFFERED|PYTHONDONTWRITEBYTECODE|PYTHONIOENCODING|PYTHONUTF8|PYTHONHASHSEED|PIP_DISABLE_PIP_VERSION_CHECK|GIT_TERMINAL_PROMPT|DOCKER_BUILDKIT)$`)
+
+// ChangesRun says whether an environment variable can change which program
+// runs, what it loads or where it connects. It ignores upper and lower case,
+// because environment names do so on Windows.
+func ChangesRun(name string) bool {
 	name = strings.ToUpper(name)
-	return name != "NODE_ENV" && runVariable.MatchString(name)
+	return !harmless.MatchString(name) && runVariable.MatchString(name)
 }
