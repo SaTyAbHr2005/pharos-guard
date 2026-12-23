@@ -1,0 +1,238 @@
+[
+  {
+    "name": "plain command",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "claude_code",
+    "tool_kind": "shell",
+    "tool_name": "Bash",
+    "mcp_server": null,
+    "cwd": "C:/work",
+    "files": {
+      "C:/work/report.py": "sha256:43576403707899edf406ef2ad2989394cc6b0081fe33dae6940004673dfe7aa6"
+    },
+    "tool_input_json": "{\"command\": \"python report.py\"}",
+    "hash": "sha256:635ee0c7020225cb919a64bd39543e218fa200fbafe9644362c9e1f4a41f82cf"
+  },
+  {
+    "name": "one more space in the command",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "claude_code",
+    "tool_kind": "shell",
+    "tool_name": "Bash",
+    "mcp_server": null,
+    "cwd": "C:/work",
+    "files": {
+      "C:/work/report.py": "sha256:43576403707899edf406ef2ad2989394cc6b0081fe33dae6940004673dfe7aa6"
+    },
+    "tool_input_json": "{\"command\": \"python  report.py\"}",
+    "hash": "sha256:9454c6d3ac30b3d9521444bed52236d8fdbbf31864aec6fb8485ad60fa657f4c"
+  },
+  {
+    "name": "one more byte in the script",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "claude_code",
+    "tool_kind": "shell",
+    "tool_name": "Bash",
+    "mcp_server": null,
+    "cwd": "C:/work",
+    "files": {
+      "C:/work/report.py": "sha256:80d4304b3ad57daddd9fbc05ff762e9b40e67342695b50c30bb93b16d96fe1c0"
+    },
+    "tool_input_json": "{\"command\": \"python report.py\"}",
+    "hash": "sha256:66e995e31b1dd9223d31c53da36c5579eef1cd40e13e915215714bc42f3dd338"
+  },
+  {
+    "name": "another person",
+    "tenant_id": "ten_local",
+    "user_id": "usr_01MAH2YAZDHSNH30P2FYN1FW2C",
+    "agent_product": "claude_code",
+    "tool_kind": "shell",
+    "tool_name": "Bash",
+    "mcp_server": null,
+    "cwd": "C:/work",
+    "files": {
+      "C:/work/report.py": "sha256:43576403707899edf406ef2ad2989394cc6b0081fe33dae6940004673dfe7aa6"
+    },
+    "tool_input_json": "{\"command\": \"python report.py\"}",
+    "hash": "sha256:6447459688752d0be9015a3606122a88b5cea58ad626839404100412f4e33fc6"
+  },
+  {
+    "name": "another folder",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "claude_code",
+    "tool_kind": "shell",
+    "tool_name": "Bash",
+    "mcp_server": null,
+    "cwd": "C:/other",
+    "files": {
+      "C:/work/report.py": "sha256:43576403707899edf406ef2ad2989394cc6b0081fe33dae6940004673dfe7aa6"
+    },
+    "tool_input_json": "{\"command\": \"python report.py\"}",
+    "hash": "sha256:8cd7ba7df661041978af3d8ef0082a164971c827c4d734f96f7b24135602b970"
+  },
+  {
+    "name": "no folder, two files",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "claude_code",
+    "tool_kind": "shell",
+    "tool_name": "Bash",
+    "mcp_server": null,
+    "cwd": null,
+    "files": {
+      "C:/b": "sha256:43576403707899edf406ef2ad2989394cc6b0081fe33dae6940004673dfe7aa6",
+      "C:/a": "sha256:80d4304b3ad57daddd9fbc05ff762e9b40e67342695b50c30bb93b16d96fe1c0"
+    },
+    "tool_input_json": "{\"command\": \"python report.py\"}",
+    "hash": "sha256:b4aa785befe25316eab4c4a392f7d8d7affad90ed02c57a5637a8f722ef399bb"
+  },
+  {
+    "name": "order and spaces do not matter",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "claude_code",
+    "tool_kind": "shell",
+    "tool_name": "Bash",
+    "mcp_server": null,
+    "cwd": "C:/work",
+    "files": {},
+    "tool_input_json": "{ \"b\" : [1, 2],\n \"a\" : {\"d\": null, \"c\": true} }",
+    "hash": "sha256:6e5c385eb21c8f6ba9f31d4af7aa18fbfeac29e6354ae59295efe993ba948c85"
+  },
+  {
+    "name": "numbers",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "claude_code",
+    "tool_kind": "shell",
+    "tool_name": "Bash",
+    "mcp_server": null,
+    "cwd": "C:/work",
+    "files": {},
+    "tool_input_json": "{\"n\":[1.0,1e2,-0.0,0.1,1e21,1e-7,9007199254740991,-9007199254740991]}",
+    "hash": "sha256:0e9665b030473000025d3b80bb65e2011087ff8192bf9c29ef2caa1766aa2d6e"
+  },
+  {
+    "name": "text escapes",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "claude_code",
+    "tool_kind": "shell",
+    "tool_name": "Bash",
+    "mcp_server": null,
+    "cwd": "C:/work",
+    "files": {},
+    "tool_input_json": "{\"t\":\"\\u0041\\/<&>\\u20ac\\u000f\\n\\\"\\\\\"}",
+    "hash": "sha256:170daae75c6a82444d34be06c5a5abe85f884ee38ad50480e99ab91c1f2740ee"
+  },
+  {
+    "name": "names sort by UTF-16",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "claude_code",
+    "tool_kind": "shell",
+    "tool_name": "Bash",
+    "mcp_server": null,
+    "cwd": "C:/work",
+    "files": {},
+    "tool_input_json": "{\"\\ufb33\":1,\"\\ud83d\\ude00\":2,\"\\u00f6\":3}",
+    "hash": "sha256:49691a88eeb638a3e7a3a54dbac0fc4cb0b766c6259451376ef74f1fd1ba19be"
+  },
+  {
+    "name": "composed letter",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "claude_code",
+    "tool_kind": "shell",
+    "tool_name": "Bash",
+    "mcp_server": null,
+    "cwd": "C:/work",
+    "files": {},
+    "tool_input_json": "{\"t\":\"\\u00e9\"}",
+    "hash": "sha256:ada3d5fca548df805258639d866bdb503dba724c5aecce7dcdd6011e24463235"
+  },
+  {
+    "name": "letter with separate accent",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "claude_code",
+    "tool_kind": "shell",
+    "tool_name": "Bash",
+    "mcp_server": null,
+    "cwd": "C:/work",
+    "files": {},
+    "tool_input_json": "{\"t\":\"e\\u0301\"}",
+    "hash": "sha256:3418612b6865f86fd87ba55b77a91b8ed51bbc1f1d9483f774af0c331b37b3b7"
+  },
+  {
+    "name": "MCP tool",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "claude_code",
+    "tool_kind": "mcp_tool",
+    "tool_name": "send",
+    "mcp_server": "mail",
+    "cwd": "C:/work",
+    "files": {},
+    "tool_input_json": "{}",
+    "hash": "sha256:ecc64d5601896fce41fd7a35741618c1689502d4f0f5434cdd8e1ba993d1a567"
+  },
+  {
+    "name": "same tool on another server",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "claude_code",
+    "tool_kind": "mcp_tool",
+    "tool_name": "send",
+    "mcp_server": "mail2",
+    "cwd": "C:/work",
+    "files": {},
+    "tool_input_json": "{}",
+    "hash": "sha256:8dfb0e1a5efafeb93bc9b17e390fe667695b264b3130ca976e3c02b8d6687558"
+  },
+  {
+    "name": "refused: whole number too large",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "claude_code",
+    "tool_kind": "shell",
+    "tool_name": "Bash",
+    "mcp_server": null,
+    "cwd": "C:/work",
+    "files": {},
+    "tool_input_json": "{\"id\":9007199254740992}",
+    "hash": null
+  },
+  {
+    "name": "refused: whole number too small",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "claude_code",
+    "tool_kind": "shell",
+    "tool_name": "Bash",
+    "mcp_server": null,
+    "cwd": "C:/work",
+    "files": {},
+    "tool_input_json": "{\"a\":[{\"id\":-9007199254740992}]}",
+    "hash": null
+  },
+  {
+    "name": "refused: file without a hash",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "claude_code",
+    "tool_kind": "shell",
+    "tool_name": "Bash",
+    "mcp_server": null,
+    "cwd": "C:/work",
+    "files": {
+      "C:/a": "unknown"
+    },
+    "tool_input_json": "{}",
+    "hash": null
+  }
+]
