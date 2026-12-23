@@ -1,0 +1,34 @@
+{
+  "schema_version": "0.1",
+  "event_id": "evt_01MAH2YB410W6R6RDY1D31X88R",
+  "event_type": "edge_health",
+  "occurred_at": "2026-12-23T09:15:30.268Z",
+  "received_at": null,
+  "device_sequence": 1842,
+  "tenant_id": "ten_01MAH2YAY8G7WRS80YJJNESXWN",
+  "session": null,
+  "actor": {
+    "user_id": "usr_01MAH2YAZDHSNH30P2FYN1FW2C",
+    "device_id": "dev_01MAH2YB0J39QWKKYNK6XMD5GS",
+    "groups": [
+      "finance"
+    ],
+    "identity_source": "enrolled"
+  },
+  "agent": null,
+  "checkpoint": null,
+  "action_id": null,
+  "tool": null,
+  "content": null,
+  "effects": [],
+  "findings": [],
+  "labels": [],
+  "labels_added": [],
+  "verdict": null,
+  "enforcement": null,
+  "outcome": null,
+  "details": {
+    "kind": "heartbeat",
+    "events_dropped": 0
+  }
+}

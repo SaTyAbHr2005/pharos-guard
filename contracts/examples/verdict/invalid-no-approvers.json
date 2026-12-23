@@ -1,0 +1,54 @@
+{
+  "schema_version": "0.1",
+  "verdict_id": "ver_01MAH2YB9TVMA89T09V7PS3FF7",
+  "action_id": "act_01MAH2YB2WMTB8V4HKF3WM3TB9",
+  "decision": "deny",
+  "approval": {
+    "approvers": [],
+    "approval_id": "apr_01MAH2YB6B9JZAATB9Z45T92ZG",
+    "url": "https://pharos.example.com/approvals/apr_01MAH2YB6B9JZAATB9Z45T92ZG",
+    "expires_at": "2026-12-24T09:15:30.300Z"
+  },
+  "transform": null,
+  "reason_code": "policy",
+  "message": {
+    "what": "Pharos stopped data from being sent outside the company.",
+    "why": "This task has used private or confidential data.",
+    "next": "Remove the private parts, or ask for approval."
+  },
+  "agent_note": "Company policy stopped this action. Do not try another way. Tell the user what happened.",
+  "policy_ids": [
+    "flow.private_data_out"
+  ],
+  "silent_policy_ids": [],
+  "effects": [
+    {
+      "type": "read",
+      "target": {
+        "kind": "path",
+        "value": "C:/work/payroll/hr/salaries.csv",
+        "labels": [
+          "confidential"
+        ]
+      },
+      "certainty": "exact"
+    },
+    {
+      "type": "send_external",
+      "target": {
+        "kind": "domain",
+        "value": "files.example.net",
+        "labels": []
+      },
+      "certainty": "exact"
+    }
+  ],
+  "findings": [],
+  "labels": [
+    "confidential"
+  ],
+  "degraded": false,
+  "decided_by": "edge",
+  "bundle_version": 42,
+  "decision_ms": 11.4
+}

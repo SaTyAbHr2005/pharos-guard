@@ -1,0 +1,15 @@
+{
+  "schema_version": "0.1",
+  "tenant_id": "ten_01MAH2YAY8G7WRS80YJJNESXWN",
+  "bundle_version": 42,
+  "created_at": "2026-12-23T09:15:30.120Z",
+  "policies": [],
+  "settings": {
+    "trusted_domains": [],
+    "path_labels": [],
+    "mcp_tools": [],
+    "detector_timeout_ms": 250,
+    "approval_request_hours": 24,
+    "approval_use_hours": 8
+  }
+}

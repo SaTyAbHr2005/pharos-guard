@@ -1,0 +1,14 @@
+{
+  "finding_id": "fnd_01MAH2YB56AWYFHD07AETKF7TB",
+  "detector": "personal_data",
+  "detector_version": "0.1.0",
+  "category": "personal_data",
+  "severity": "high",
+  "confidence": 0.97,
+  "location": {
+    "field": "/result/value",
+    "start": 120,
+    "length": 0
+  },
+  "note": "Bank account number"
+}

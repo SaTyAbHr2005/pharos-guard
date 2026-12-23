@@ -1,0 +1,34 @@
+{
+  "schema_version": "0.1",
+  "action_id": "act_01MAH2YB2WMTB8V4HKF3WM3TB9",
+  "checkpoint": "input",
+  "occurred_at": "2026-12-23T09:15:30.120Z",
+  "tenant_id": "ten_local",
+  "session": {
+    "id": "ses_01MAH2YB1Q5B81W74ME4CZFSH0",
+    "vendor_session_id": "3f6c1c0e",
+    "parent_session_id": null,
+    "sub_agent_id": null
+  },
+  "actor": {
+    "user_id": "usr_local",
+    "device_id": "dev_01MAH2YB0J39QWKKYNK6XMD5GS",
+    "groups": [],
+    "identity_source": "os_user"
+  },
+  "agent": {
+    "vendor": "anthropic",
+    "product": "claude_code",
+    "version": null,
+    "connector": "claude_code"
+  },
+  "tool": null,
+  "content": {
+    "role": "user",
+    "text": "Summarise the café notes 📄",
+    "mentions": [
+      "C:/work/notes.md"
+    ]
+  },
+  "result": null
+}

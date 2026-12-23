@@ -1,0 +1,40 @@
+{
+  "schema_version": "0.1",
+  "tenant_id": "ten_01MAH2YAY8G7WRS80YJJNESXWN",
+  "bundle_version": 0,
+  "created_at": "2026-12-23T09:15:30.120Z",
+  "policies": [
+    {
+      "id": "base.allow",
+      "mode": "enforce",
+      "cedar": "@id(\"base.allow\") @title(\"Allow what no other policy stops\") permit (principal, action, resource);"
+    }
+  ],
+  "settings": {
+    "trusted_domains": [
+      "example.com",
+      "*.example.com"
+    ],
+    "path_labels": [
+      {
+        "pattern": "**/hr/**",
+        "label": "confidential"
+      }
+    ],
+    "mcp_tools": [
+      {
+        "server": "crm",
+        "tool": "export_contacts",
+        "effects": [
+          "read"
+        ],
+        "labels": [
+          "personal_data"
+        ]
+      }
+    ],
+    "detector_timeout_ms": 250,
+    "approval_request_hours": 24,
+    "approval_use_hours": 8
+  }
+}

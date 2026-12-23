@@ -1,0 +1,47 @@
+{
+  "schema_version": "0.1",
+  "verdict_id": "ver_01MAH2YB9TVMA89T09V7PS3FF7",
+  "action_id": "act_01MAH2YB2WMTB8V4HKF3WM3TB9",
+  "decision": "allow",
+  "approval": null,
+  "transform": null,
+  "reason_code": "degraded",
+  "message": {
+    "what": "Pharos stopped data from being sent outside the company.",
+    "why": "This task has used private or confidential data.",
+    "next": "Remove the private parts, or ask for approval."
+  },
+  "agent_note": null,
+  "policy_ids": [],
+  "silent_policy_ids": [],
+  "effects": [
+    {
+      "type": "read",
+      "target": {
+        "kind": "path",
+        "value": "C:/work/payroll/hr/salaries.csv",
+        "labels": [
+          "confidential"
+        ]
+      },
+      "certainty": "exact"
+    },
+    {
+      "type": "send_external",
+      "target": {
+        "kind": "domain",
+        "value": "files.example.net",
+        "labels": []
+      },
+      "certainty": "exact"
+    }
+  ],
+  "findings": [],
+  "labels": [
+    "confidential"
+  ],
+  "degraded": true,
+  "decided_by": "edge",
+  "bundle_version": 42,
+  "decision_ms": 11.4
+}

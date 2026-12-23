@@ -1,0 +1,74 @@
+{
+  "schema_version": "0.1",
+  "verdict_id": "ver_01MAH2YB9TVMA89T09V7PS3FF7",
+  "action_id": "act_01MAH2YB2WMTB8V4HKF3WM3TB9",
+  "decision": "transform",
+  "approval": null,
+  "transform": {
+    "target": "content",
+    "value": {
+      "role": "user",
+      "text": "The key is [SECRET]",
+      "mentions": []
+    },
+    "changes": [
+      "Removed a key"
+    ]
+  },
+  "reason_code": "policy",
+  "message": {
+    "what": "Pharos stopped data from being sent outside the company.",
+    "why": "This task has used private or confidential data.",
+    "next": "Remove the private parts, or ask for approval."
+  },
+  "agent_note": null,
+  "policy_ids": [
+    "prompt.no_secrets"
+  ],
+  "silent_policy_ids": [],
+  "effects": [
+    {
+      "type": "read",
+      "target": {
+        "kind": "path",
+        "value": "C:/work/payroll/hr/salaries.csv",
+        "labels": [
+          "confidential"
+        ]
+      },
+      "certainty": "exact"
+    },
+    {
+      "type": "send_external",
+      "target": {
+        "kind": "domain",
+        "value": "files.example.net",
+        "labels": []
+      },
+      "certainty": "exact"
+    }
+  ],
+  "findings": [
+    {
+      "finding_id": "fnd_01MAH2YB56AWYFHD07AETKF7TB",
+      "detector": "personal_data",
+      "detector_version": "0.1.0",
+      "category": "personal_data",
+      "severity": "high",
+      "confidence": 0.97,
+      "location": {
+        "field": "/result/value",
+        "start": 120,
+        "length": 14
+      },
+      "note": "Bank account number"
+    }
+  ],
+  "labels": [
+    "confidential"
+  ],
+  "degraded": false,
+  "decided_by": "edge",
+  "bundle_version": 42,
+  "decision_ms": 11.4
+}

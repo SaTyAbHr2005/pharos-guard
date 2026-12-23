@@ -1,0 +1,21 @@
+{
+  "schema_version": "0.1",
+  "approval_id": "apr_01MAH2YB6B9JZAATB9Z45T92ZG",
+  "status": "pending",
+  "tenant_id": "ten_01MAH2YAY8G7WRS80YJJNESXWN",
+  "requested_by": "usr_01MAH2YAZDHSNH30P2FYN1FW2C",
+  "session_id": "ses_01MAH2YB1Q5B81W74ME4CZFSH0",
+  "action_id": "act_01MAH2YB2WMTB8V4HKF3WM3TB9",
+  "action_hash": "sha256:5d2c9a7be4f1083b6c5d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b",
+  "summary": "Upload hr/salaries.csv to files.example.net",
+  "policy_ids": [
+    "flow.private_data_out"
+  ],
+  "approvers": [
+    "security"
+  ],
+  "decisions": [],
+  "requested_at": "2026-12-23T09:15:30.300Z",
+  "expires_at": "2026-12-24T09:15:30.300Z",
+  "used_at": null
+}
