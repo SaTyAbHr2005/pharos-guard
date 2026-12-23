@@ -2,7 +2,7 @@
 
 Please do not open a public issue for a security problem.
 
-Open the **Security** tab of this repository and choose **Report a vulnerability**. Only the maintainer can read the report. This button works once the repository is public. While it is private, collaborators can contact the maintainer directly.
+Open the **Security** tab of this repository and choose **Report a vulnerability**. Only the maintainer can read the report.
 
 Please include:
 
