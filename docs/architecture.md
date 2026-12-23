@@ -141,7 +141,7 @@ An agent is protected by hooks or by the gateway, not both. Otherwise one tool c
 
 1. Labels are only added during a session, never removed. A new session starts with none.
 2. A sub-agent starts with its parent's labels.
-3. When a sub-agent returns a result, its labels are added to the parent.
+3. The labels of a sub-agent count for its parent at once. The message that a sub-agent is done can come early or get lost.
 4. An approval allows one exact action. It does not remove a label.
 5. If the engine cannot tell where content came from, it adds `untrusted_content`. That includes the output of every program whose behaviour Pharos cannot see.
 6. The person's own message counts as something the agent reads. A password in it adds `secret`. It never adds `untrusted_content`.
@@ -296,3 +296,5 @@ Do not add a new top-level folder without a decision in [decisions.md](decisions
 - An administrator of the machine can remove Pharos. It is noticed, not prevented.
 - Personal devices and personal accounts are invisible unless enrolled.
 - Personal data and prompt-injection detectors make mistakes in both directions.
+- The command analyser reads text and never runs it. It knows common commands and their usual options. A program that it does not know is marked `partial`, and the built-in policies let it run.
+- Pharos follows files by their place, not by their content. A copy of a private file under another name has no label. The session keeps its label, so sending something later is still stopped.

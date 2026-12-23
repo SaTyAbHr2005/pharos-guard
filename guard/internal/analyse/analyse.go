@@ -33,6 +33,31 @@ const (
 // words never hold this character, because text with it is refused.
 const hidden = "\x00"
 
+// inside follows a folder and stands for files somewhere below it, such as the
+// ones that find hands to another command. It is refused in real text too.
+const inside = "\x01"
+
+// Labels for the places of Pharos itself. They stay inside the edge program.
+const (
+	OwnFolder  = "pharos_folder"
+	OwnProgram = "pharos_program"
+)
+
+// Own holds the places of Pharos in the fixed spelling, each in its written and
+// its resolved form.
+type Own struct{ Folder, Program []string }
+
+// depth says how much below a path a command takes along.
+type depth int
+
+const (
+	alone depth = iota // the path itself
+	// Everything below it, for rules that start at a fixed place. A rule that
+	// starts with ** could fit below every folder, so it would mark every command.
+	searched
+	whole // everything below it, for every rule
+)
+
 // Analyser finds the effects of tool calls under one set of settings.
 type Analyser struct {
 	settings contracts.Settings
@@ -44,16 +69,43 @@ type Analyser struct {
 type rule struct {
 	contracts.PathLabel
 	parts [][]rune
+	fixed bool // it starts at a fixed place and not with **
 }
 
-// New returns an analyser for these settings.
-func New(settings contracts.Settings) *Analyser {
+// New returns an analyser for these settings and the places of Pharos itself.
+func New(settings contracts.Settings, own Own) *Analyser {
 	a := &Analyser{settings: settings}
-	for _, label := range settings.PathLabels {
-		a.rules = append(a.rules, rule{label, simple(parts(label.Pattern))})
+	add := func(label contracts.PathLabel, fixed bool) {
+		a.rules = append(a.rules, rule{label, literal(parts(label.Pattern)), fixed})
 		a.length += len(label.Pattern) + 1
 	}
+	for _, label := range settings.PathLabels {
+		first := parts(strings.TrimPrefix(label.Pattern, "/"))[0]
+		add(label, !strings.ContainsAny(first, "*?"))
+	}
+	for _, folder := range own.Folder {
+		if folder != "" {
+			add(contracts.PathLabel{Pattern: strings.TrimSuffix(folder, "/") + "/**", Label: OwnFolder}, true)
+		}
+	}
+	for _, program := range own.Program {
+		if program != "" {
+			add(contracts.PathLabel{Pattern: program, Label: OwnProgram}, true)
+		}
+	}
 	return a
+}
+
+// fits compares a path that is fully known. The places of Pharos are compared as
+// plain text, because a sign such as * in them is part of a name.
+func (r rule) fits(form string) bool {
+	switch r.Label {
+	case OwnFolder:
+		return paths.Inside(strings.TrimSuffix(r.Pattern, "/**"), form)
+	case OwnProgram:
+		return form == r.Pattern
+	}
+	return paths.Match(r.Pattern, form)
 }
 
 // Effects returns at least one effect. It never fails: what cannot be read is
@@ -65,9 +117,10 @@ func (a *Analyser) Effects(tool contracts.Tool) []contracts.Effect {
 	}
 	r.tool(tool)
 	if r.unreadable || len(r.effects) == 0 {
+		slices.Sort(r.own)
 		return []contracts.Effect{{
 			Type:      "execute",
-			Target:    contracts.Target{Kind: "unknown", Labels: []string{}},
+			Target:    contracts.Target{Kind: "unknown", Labels: append([]string{}, slices.Compact(r.own)...)},
 			Certainty: unknown,
 		}}
 	}
@@ -82,19 +135,29 @@ type reader struct {
 	cwds       []string
 	effects    []contracts.Effect
 	seen       map[string]bool
-	unreadable bool // one part cannot be read, so nothing about the action is sure
-	partial    bool // the command at hand gets arguments that cannot be seen
-	powershell bool // the text at hand is PowerShell
+	unreadable bool         // one part cannot be read, so nothing about the action is sure
+	partial    bool         // the command at hand gets arguments that cannot be seen
+	powershell bool         // the text at hand is PowerShell
+	own        []string     // labels of Pharos's own places that were touched
+	feed       []shell.Word // file names that the command before gave to the next one in a pipe
+	inOrder    bool         // a command runs only when the one before it worked
+	sourced    bool         // the shell ran a file that can change what later commands mean
+	gitChanged bool         // the settings of git changed, so a remote name can lead anywhere
 	added      int
 	work       int
 }
 
 func (r *reader) add(typ, kind, value, certainty string, labels ...string) {
 	r.added++
-	if r.partial && certainty == exact {
+	for _, label := range labels {
+		if label == OwnFolder || label == OwnProgram {
+			r.own = append(r.own, label)
+		}
+	}
+	if (r.partial || r.sourced) && certainty == exact {
 		certainty = partial
 	}
-	if !utf8.ValidString(value) || utf8.RuneCountInString(value) > maxValue || strings.Contains(value, hidden) {
+	if !utf8.ValidString(value) || utf8.RuneCountInString(value) > maxValue || strings.ContainsAny(value, hidden+inside) {
 		r.unreadable = true
 		return
 	}
@@ -175,7 +238,7 @@ func (in fields) get(name string) string {
 		return ""
 	}
 	var text string
-	if json.Unmarshal(raw, &text) != nil || text == "" || strings.Contains(text, hidden) {
+	if json.Unmarshal(raw, &text) != nil || text == "" || strings.ContainsAny(text, hidden+inside) {
 		in.r.unreadable = true
 	}
 	return text
@@ -215,7 +278,7 @@ func (r *reader) mcp(tool contracts.Tool) {
 func (r *reader) fileTool(in fields, typ string) {
 	for _, field := range []string{"file_path", "path", "notebook_path"} {
 		if text := in.get(field); text != "" {
-			r.path(typ, plain(text), exact, false)
+			r.path(typ, plain(text), exact, alone)
 		}
 	}
 	if r.added == 0 {
@@ -223,10 +286,10 @@ func (r *reader) fileTool(in fields, typ string) {
 	}
 }
 
-// search handles tools that list or search a folder. Nearly every folder could
-// hold a labelled place somewhere below it, so a search gets those labels only
-// when its pattern names such a place. A search for *.csv in a folder that
-// holds hr/ is therefore not labelled. The label comes when a found file is read.
+// search handles tools that list or search a folder. A content search prints
+// what it reads, so it takes everything below. For rules that start with **,
+// nearly every folder could hold a labelled place, so a search gets those labels
+// only when its pattern names such a place. LabelsIn finds the rest in the output.
 func (r *reader) search(tool string, in fields) {
 	pattern, glob, folder := in.get("pattern"), in.get("glob"), in.get("path")
 	if pattern == "" && glob == "" && folder == "" {
@@ -236,20 +299,22 @@ func (r *reader) search(tool string, in fields) {
 	if folder == "" {
 		folder = "."
 	}
-	// In a content search the pattern is text to look for, never a place.
-	if !strings.Contains(strings.ToLower(tool), "grep") && pattern != "" {
+	below := alone
+	if strings.Contains(strings.ToLower(tool), "grep") {
+		below = searched
+	} else if pattern != "" { // in a content search it is text to look for, never a place
 		if strings.HasPrefix(pattern, "~") || strings.HasPrefix(pattern, "/") || strings.HasPrefix(pattern, `\`) ||
 			drive.MatchString(pattern) || slices.Contains(parts(pattern), "..") {
 			glob := plain(pattern)
 			glob.Glob = strings.ContainsAny(pattern, "*?[")
-			r.path("read", glob, exact, false)
+			r.path("read", glob, exact, alone)
 		}
 	}
-	r.searchIn(plain(folder), pattern, glob)
+	r.searchIn(plain(folder), below, pattern, glob)
 }
 
-func (r *reader) searchIn(folder shell.Word, patterns ...string) {
-	forms, labels, ok := r.locate(folder, false)
+func (r *reader) searchIn(folder shell.Word, below depth, patterns ...string) {
+	forms, labels, ok := r.locate(folder, below)
 	if !ok {
 		return
 	}
@@ -306,12 +371,13 @@ func names(folder, pattern string, rule rule) bool {
 		return false
 	}
 	wanted := parts(pattern)
-	if !overlap(simple(slices.Concat(parts(folder), []string{"**"}, wanted, []string{"**"})), rule.parts) {
+	place := slices.Concat(literal(parts(strings.TrimSuffix(folder, "/"))), anything, signs(wanted), anything)
+	if !overlap(place, rule.parts) {
 		return false
 	}
-	says := func(part []rune) bool { return strings.Trim(string(part), "*?") != "" }
-	for _, part := range simple(wanted) {
-		if says(part) && slices.ContainsFunc(rule.parts, func(place []rune) bool { return says(place) && overlapPart(place, part) }) {
+	says := func(part string) bool { return strings.Trim(part, "*?") != "" }
+	for i, part := range signs(wanted) {
+		if says(wanted[i]) && slices.ContainsFunc(rule.parts, func(place []rune) bool { return says(string(place)) && overlapPart(place, part) }) {
 			return true
 		}
 	}
@@ -341,14 +407,14 @@ func (r *reader) readable(w shell.Word) bool {
 	return bashHome.MatchString(w.Text)
 }
 
-// path adds the effects of touching a path. below says that the command also
-// takes everything inside a folder.
-func (r *reader) path(typ string, w shell.Word, certainty string, below bool) {
+// path adds the effects of touching a path.
+func (r *reader) path(typ string, w shell.Word, certainty string, below depth) {
 	if strings.Contains(w.Text, hidden) {
 		r.add(typ, "unknown", "", partial)
 		return
 	}
-	if noFile.MatchString(w.Text) || drive.MatchString(r.cwds[0]) && windowsNoFile.MatchString(w.Text) || r.powershell && strings.EqualFold(w.Text, "$null") {
+	// The shell gives the output of <(...) as a file, and the commands in it are read on their own.
+	if typ == "read" && isOutput(w) || noFile.MatchString(w.Text) || drive.MatchString(r.cwds[0]) && windowsNoFile.MatchString(w.Text) || r.powershell && strings.EqualFold(w.Text, "$null") {
 		return
 	}
 	if place := network.FindStringSubmatch(w.Text); place != nil && r.readable(w) {
@@ -357,8 +423,16 @@ func (r *reader) path(typ string, w shell.Word, certainty string, below bool) {
 	}
 	forms, labels, ok := r.locate(w, below)
 	if ok {
+		r.gitChanged = r.gitChanged || typ == "write" && (below != alone || w.Glob || slices.ContainsFunc(forms, gitSettings.MatchString))
 		r.addPath(typ, forms, labels, certainty)
 	}
+}
+
+// gitSettings matches the files that say where a git remote leads.
+var gitSettings = regexp.MustCompile(`(?i)/(\.git|\.git/config(\.worktree)?|\.gitconfig|\.config/git/config)$`)
+
+func isOutput(w shell.Word) bool {
+	return w.Dynamic && !w.Quoted && strings.HasPrefix(w.Text, "<(") && strings.HasSuffix(w.Text, ")")
 }
 
 func (r *reader) addPath(typ string, forms, labels []string, certainty string) {
@@ -388,8 +462,18 @@ func (r *reader) addPath(typ string, forms, labels []string, certainty string) {
 
 // locate puts a path in the fixed spelling, once as written and once with
 // links followed, and finds its labels.
-func (r *reader) locate(w shell.Word, below bool) (forms, labels []string, ok bool) {
+func (r *reader) locate(w shell.Word, below depth) (forms, labels []string, ok bool) {
 	text, rest := w.Text, []string(nil)
+	if folder, _, marked := strings.Cut(text, inside); marked {
+		text, below = folder, max(below, searched)
+	}
+	if r.powershell {
+		text = strings.ReplaceAll(text, `\`, "/")
+	}
+	if text == "" || !r.readable(w) {
+		r.unreadable = true
+		return nil, nil, false
+	}
 	if w.Glob {
 		first := strings.IndexAny(text, "*?[")
 		if first < 0 {
@@ -397,45 +481,42 @@ func (r *reader) locate(w shell.Word, below bool) (forms, labels []string, ok bo
 			return nil, nil, false
 		}
 		cut := strings.LastIndexAny(text[:first], `/\`) + 1
-		text, rest = text[:cut], parts(text[cut:])
-		if text == "" {
+		// The first part stays, so that a glob is always more than its folder.
+		rest = slices.DeleteFunc(parts(text[cut:]), func(part string) bool { return part == "" || part == "." })
+		if text = text[:cut]; text == "" {
 			text = "."
 		}
 	}
-	if below {
-		rest = append(rest, "**")
-	}
-	if w.Text == "" || !r.readable(w) || slices.Contains(rest, "..") {
+	if slices.Contains(rest, "..") {
 		r.unreadable = true
 		return nil, nil, false
 	}
-	var found []string
-	for i, cwd := range r.cwds {
+	for _, cwd := range r.cwds {
 		path, err := paths.Clean(text, cwd)
 		if err != nil {
 			r.unreadable = true
 			return nil, nil, false
 		}
-		if i == 0 {
-			forms = path.Both()
+		for _, form := range path.Both() {
+			if !slices.Contains(forms, form) {
+				forms = append(forms, form)
+			}
 		}
-		found = append(found, path.Both()...)
 	}
-	slices.Sort(found)
 	labels = []string{}
-	for _, form := range slices.Compact(found) {
+	for _, form := range forms {
 		if !r.spend(len(form) + len(w.Text)) {
 			return nil, nil, false
 		}
-		var area [][]rune
-		if rest != nil {
-			area = simple(append(parts(form), rest...))
-		}
+		// The root ends with a slash, which is not one more part.
+		area := append(literal(parts(strings.TrimSuffix(form, "/"))), signs(rest)...)
+		deep := slices.Concat(area, anything)
 		for _, rule := range r.rules {
 			if slices.Contains(labels, rule.Label) {
 				continue
 			}
-			if paths.Match(rule.Pattern, form) || rest != nil && overlap(area, rule.parts) {
+			if rule.fits(form) || rest != nil && overlap(area, rule.parts) ||
+				(below == whole || below == searched && rule.fixed) && overlap(deep, rule.parts) {
 				labels = append(labels, rule.Label)
 			}
 		}
@@ -446,10 +527,8 @@ func (r *reader) locate(w shell.Word, below bool) (forms, labels []string, ok bo
 // spend limits the time for comparing paths with the label rules.
 func (r *reader) spend(length int) bool {
 	r.work += length * r.length
-	if r.work > maxWork {
-		r.unreadable = true
-	}
-	return !r.unreadable
+	r.unreadable = r.unreadable || r.work > maxWork
+	return r.work <= maxWork
 }
 
 func parts(path string) []string {
@@ -457,17 +536,44 @@ func parts(path string) []string {
 }
 
 var (
-	set    = regexp.MustCompile(`\[[^\]]*\]`)
-	choice = regexp.MustCompile(`\{[^{}]*\}`)
+	set      = regexp.MustCompile(`\[.*\]`)
+	choice   = regexp.MustCompile(`\{[^{}]*\}`)
+	anything = [][]rune{[]rune("**")}
 )
 
-// simple leaves only * and ? as signs, and drops upper and lower case. That can only add labels.
-func simple(list []string) [][]rune {
+// literal prepares parts in which [ is a plain character. Upper and lower case
+// are dropped, which can only add labels.
+func literal(list []string) [][]rune {
 	var found [][]rune
 	for _, part := range list {
-		found = append(found, []rune(strings.ToLower(set.ReplaceAllString(part, "?"))))
+		found = append(found, []rune(fold(part)))
 	}
 	return found
+}
+
+// signs prepares the parts of a glob. Shells read [..] in different ways, so it
+// stands for any text here.
+func signs(list []string) [][]rune {
+	var found [][]rune
+	for _, part := range list {
+		found = append(found, []rune(fold(set.ReplaceAllString(part, "*"))))
+	}
+	return found
+}
+
+// fold drops the difference between upper and lower case, and between slashes.
+func fold(text string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\\':
+			return '/'
+		case r >= utf8.RuneSelf:
+			return unicode.ToLower(unicode.ToUpper(r))
+		case r >= 'A' && r <= 'Z':
+			return r + 'a' - 'A'
+		}
+		return r
+	}, text)
 }
 
 // overlap says whether two patterns of path parts can fit the same path.
@@ -504,7 +610,7 @@ func meets[T any](a, b []T, many func(T) bool, same func(x, y T) bool) bool {
 
 // again matches files that a system or program reads by itself when it starts.
 var again = regexp.MustCompile(`(?i)(/(\.bashrc|\.bash_profile|\.bash_login|\.bash_logout|\.bash_aliases|\.profile|\.zshrc|\.zprofile|\.zshenv|\.zlogin|[^/]*profile\.ps1|config\.fish)` +
-	`|/\.git/hooks(/.*)?|/\.ssh/authorized_keys2?|/programs/startup(/.*)?|/launch(agents|daemons)(/.*)?|/systemd/(system|user)(/.*)?|/autostart/.*|/spool/cron(/.*)?` +
+	`|/\.git/hooks(/.*)?|/\.git/config(\.worktree)?|/\.gitconfig|/\.config/git/config|/\.husky/.*|/\.ssh/authorized_keys2?|/programs/startup(/.*)?|/launch(agents|daemons)(/.*)?|/systemd/(system|user)(/.*)?|/autostart/.*|/spool/cron(/.*)?` +
 	`|^/etc/(cron[^/]*|profile|bash\.bashrc|zshrc|rc\.local|init\.d|profile\.d|ld\.so\.preload)(/.*)?)$`)
 
 func startsAgain(path string) bool { return again.MatchString(path) }
@@ -565,7 +671,7 @@ func (r *reader) visit(address string, sends bool, certainty string) {
 		if u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
 			path = "//" + u.Host + path
 		}
-		r.path("read", plain(path), certainty, false)
+		r.path("read", plain(path), certainty, alone)
 		return
 	}
 	if sends {

@@ -123,7 +123,8 @@ func (e *Edge) serveDecide(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "This is not a valid action: "+err.Error())
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), decisionTime)
+	// A caller that hangs up must not stop the record of its action.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), decisionTime)
 	defer cancel()
 	verdict, err := e.Decide(ctx, action)
 	if errors.Is(err, ErrCheckpoint) {

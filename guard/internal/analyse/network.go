@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/paths"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/shell"
 )
 
@@ -26,7 +27,7 @@ const (
 	curlSends = "d data data-ascii data-binary data-raw data-urlencode json F form form-string T upload-file b cookie H header proxy-header u user U proxy-user A user-agent e referer " +
 		"oauth2-bearer aws-sigv4 E cert n netrc netrc-optional netrc-file Q quote url-query"
 	// These run something, read more flags from a file or connect to another place than the address says.
-	curlClosed = "K config variable connect-to resolve unix-socket abstract-unix-socket engine"
+	curlClosed = "K config variable connect-to resolve unix-socket abstract-unix-socket engine proto-default"
 )
 
 func curl(r *reader, c call) {
@@ -73,6 +74,9 @@ func curl(r *reader, c call) {
 				r.stream("read", f.value, exact)
 			}
 		case "T", "upload-file":
+			if strings.ContainsAny(f.value.Text, "{[") { // curl makes several names of it
+				r.unreadable = true
+			}
 			if f.value.Text != "." {
 				r.stream("read", f.value, exact)
 			}
@@ -98,7 +102,7 @@ func curl(r *reader, c call) {
 				if folder != "." && !absolute(f.value.Text) {
 					f.value.Text = folder + "/" + f.value.Text
 				}
-				r.path("write", f.value, exact, false)
+				r.path("write", f.value, exact, alone)
 			}
 		case "O", "remote-name", "remote-name-all":
 			for _, place := range places {
@@ -115,8 +119,14 @@ func (r *reader) maybeFile(value shell.Word) {
 	}
 }
 
+var formHeaders = regexp.MustCompile(`(?i);\s*headers\s*=\s*[@<]`)
+
 // form reads name=@file;type=text/csv, name=<file and several files with commas between them.
 func (r *reader) form(value shell.Word) {
+	if formHeaders.MatchString(value.Text) {
+		r.unreadable = true
+		return
+	}
 	at := strings.IndexByte(value.Text, '=')
 	r.maybeFile(after(value, at+1))
 	if at < 0 || at+1 >= len(value.Text) || !strings.ContainsAny(value.Text[at+1:at+2], "@<") {
@@ -176,12 +186,15 @@ func (r *reader) download(folder string, place shell.Word, standard string, serv
 	}
 	if names := strings.Split(text, "/"); len(names) > 1 && names[len(names)-1] != "" {
 		name = names[len(names)-1]
+		if plain, err := url.PathUnescape(name); err == nil && !strings.ContainsAny(plain, `/\`) {
+			name = plain
+		}
 	}
 	if name == "" || serverChooses || strings.Contains(name, hidden) {
-		r.path("write", plain(folder), partial, false)
+		r.path("write", plain(folder), partial, searched)
 		return
 	}
-	r.path("write", plain(folder+"/"+name), exact, false)
+	r.path("write", plain(folder+"/"+name), exact, alone)
 }
 
 func wget(r *reader, c call) {
@@ -247,7 +260,7 @@ func netcat(r *reader, c call) {
 	r.proxies(flags, "x proxy", true)
 	for _, f := range flags {
 		if c.name != "telnet" && (f.name == "o" || f.name == "output") {
-			r.path("write", f.value, exact, false)
+			r.path("write", f.value, exact, alone)
 		}
 	}
 	if len(rest) == 0 || has(flags, "l listen") {
@@ -280,13 +293,16 @@ const sshValues = "b B c D e E F i I J L m o O p P Q R S w W l"
 func (r *reader) sshFlags(c call, flags []flag) bool {
 	for _, f := range flags {
 		option := strings.ToLower(f.value.Text)
-		if f.name == "F" || f.name == "S" && c.name != "ssh" || f.name == "o" && (f.value.Dynamic || strings.Contains(option, "command") || strings.Contains(option, "proxy") ||
-			strings.Contains(option, "hostname") || strings.Contains(option, "include") || strings.Contains(option, "provider")) {
+		if f.name == "F" || (f.name == "S" || f.name == "D") && c.name != "ssh" || (f.name == "W" || f.name == "I") && c.name == "ssh" || f.name == "o" && (f.value.Dynamic || strings.Contains(option, "command") || strings.Contains(option, "proxy") ||
+			strings.Contains(option, "hostname") || strings.Contains(option, "include") || strings.Contains(option, "provider") || strings.Contains(option, "xauth")) {
 			r.closed(c)
 			return false
 		}
+		if f.name == "E" && c.name == "ssh" {
+			r.path("write", f.value, exact, alone)
+		}
 		if f.name == "i" {
-			r.path("read", f.value, exact, false)
+			r.path("read", f.value, exact, alone)
 		}
 		if f.name == "J" {
 			for _, jump := range strings.Split(f.value.Text, ",") {
@@ -309,7 +325,7 @@ func ssh(r *reader, c call) {
 	}
 	r.host(rest[0], sure(odd))
 	r.add("execute", "command", c.name, partial)
-	r.arguments(rest[1:])
+	r.arguments(rest[1:], alone)
 }
 
 func sftp(r *reader, c call) {
@@ -394,15 +410,19 @@ func scp(r *reader, c call) {
 		case "password-file", "exclude-from", "include-from":
 			r.stream("read", f.value, exact)
 		case "log-file", "write-batch":
-			r.path("write", f.value, exact, false)
+			r.path("write", f.value, exact, alone)
 		}
 	}
 	if len(rest) < 2 {
 		r.add("execute", "command", c.name, partial)
-		r.arguments(rest)
+		r.arguments(rest, alone)
 		return
 	}
 	last := len(rest) - 1
+	from, to := alone, alone
+	if c.name == "rsync" || has(flags, "r") {
+		from, to = whole, searched
+	}
 	for i, w := range rest {
 		host, _, there := r.machine(w)
 		if w.Dynamic && !r.readable(w) {
@@ -413,30 +433,35 @@ func scp(r *reader, c call) {
 		case there:
 			r.reach(host, i == last)
 		case i < last:
-			r.path("read", w, sure(odd), c.name == "rsync" || has(flags, "r"))
+			r.path("read", w, sure(odd), from)
 			if has(flags, "remove-source-files") {
-				r.path("delete", w, exact, false)
+				r.path("delete", w, exact, searched)
 			}
 		default:
-			r.path("write", w, sure(odd), false)
+			r.path("write", w, sure(odd), to)
 			r.placed(w, rest[:last])
 		}
-		if i == last && !there && slices.ContainsFunc(flags, func(f flag) bool { return strings.HasPrefix(f.name, "delete") }) {
-			r.path("delete", w, exact, false)
+		if i == last && slices.ContainsFunc(flags, func(f flag) bool { return strings.HasPrefix(f.name, "delete") }) {
+			if there {
+				r.add("delete", "domain", r.domain(host), partial)
+			} else {
+				r.path("delete", w, exact, searched)
+			}
 		}
 	}
 }
 
 const gitHere = "." // git works on the whole folder, so the folder is the target
 
-// gitCommands says what the common git commands do to the folder: r reads, w writes, d deletes.
+// gitCommands says what the common git commands do to the folder: r reads, w
+// writes and d deletes. A capital letter means every file below it.
 var gitCommands = map[string]string{
 	"status": "r", "log": "r", "diff": "r", "show": "r", "rev-parse": "r", "blame": "r", "describe": "r", "shortlog": "r", "reflog": "r", "ls-files": "r", "ls-tree": "r",
-	"cat-file": "r", "grep": "r", "rev-list": "r", "merge-base": "r", "show-ref": "r", "for-each-ref": "r", "name-rev": "r", "count-objects": "r", "fsck": "r", "check-ignore": "r", "whatchanged": "r",
+	"cat-file": "r", "grep": "R", "rev-list": "r", "merge-base": "r", "show-ref": "r", "for-each-ref": "r", "name-rev": "r", "count-objects": "r", "fsck": "r", "check-ignore": "r", "whatchanged": "r",
 	"version": "r", "help": "r", "var": "r", "symbolic-ref": "w",
-	"add": "w", "commit": "w", "checkout": "w", "switch": "w", "merge": "w", "rebase": "w", "stash": "w", "reset": "w", "restore": "w", "cherry-pick": "w", "revert": "w", "tag": "w", "branch": "w",
-	"init": "w", "mv": "w", "apply": "w", "am": "w", "notes": "w", "worktree": "w", "gc": "w", "remote": "w", "config": "w", "format-patch": "w", "archive": "w", "bundle": "w", "update-index": "w",
-	"clean": "wd", "rm": "wd", "prune": "wd",
+	"add": "W", "commit": "w", "checkout": "W", "switch": "W", "merge": "W", "rebase": "W", "stash": "W", "reset": "W", "restore": "W", "cherry-pick": "W", "revert": "W", "tag": "w", "branch": "w",
+	"init": "w", "mv": "W", "apply": "W", "am": "W", "notes": "w", "worktree": "W", "gc": "w", "remote": "w", "config": "w", "format-patch": "w", "archive": "w", "bundle": "w", "update-index": "w",
+	"clean": "WD", "rm": "WD", "prune": "wd",
 }
 
 func git(r *reader, c call) {
@@ -450,7 +475,7 @@ func git(r *reader, c call) {
 				r.closed(c)
 				return
 			}
-			forms, _, ok := r.locate(args[1], false)
+			forms, _, ok := r.locate(args[1], alone)
 			if !ok {
 				return
 			}
@@ -471,12 +496,17 @@ func git(r *reader, c call) {
 		r.unreadable = true
 		return
 	}
-	for _, w := range args {
+	for i, w := range args {
 		text := w.Text
-		if strings.Contains(text, "::") && strings.HasPrefix(text, "ext") || gitClosed.MatchString(text) || name.Text == "rebase" && strings.HasPrefix(text, "-x") ||
-			name.Text == "bisect" && text == "run" || name.Text == "submodule" && text == "foreach" || name.Text == "grep" && strings.HasPrefix(text, "-O") || name.Text == "clone" && (strings.HasPrefix(text, "-u") || strings.HasPrefix(text, "-c")) {
+		short := gitShort[name.Text]
+		if strings.Contains(text, "::") && strings.HasPrefix(text, "ext") || gitClosed.MatchString(text) || short != nil && short.MatchString(text) ||
+			name.Text == "bisect" && text == "run" || name.Text == "submodule" && text == "foreach" {
 			r.closed(c)
 			return
+		}
+		// A variable can be a flag, unless it is the value of one.
+		if w.Dynamic && strings.IndexAny(text, "$`") == 0 && (!w.Quoted || i == 0 || !gitValue.MatchString(args[i-1].Text)) {
+			r.unreadable = true
 		}
 	}
 	switch name.Text {
@@ -492,11 +522,15 @@ func git(r *reader, c call) {
 		}
 		r.gitPlace(place, false, sure(odd))
 		if name.Text != "ls-remote" {
-			r.path("write", plain(gitHere), exact, false)
+			r.path("write", plain(gitHere), exact, map[bool]depth{true: searched}[name.Text == "pull"])
 		}
+	case "send-email", "send-pack", "http-push", "lfs", "subtree", "svn", "p4":
+		r.add("execute", "command", "git", partial)
+		r.add("send_external", "unknown", "", partial)
+		r.arguments(args, alone)
 	case "submodule":
 		r.gitPlace(plain(hidden), false, partial)
-		r.path("write", plain(gitHere), partial, false)
+		r.path("write", plain(gitHere), partial, searched)
 	default:
 		what, known := gitCommands[name.Text]
 		if !known { // an alias from the settings of git can run any program
@@ -508,24 +542,44 @@ func git(r *reader, c call) {
 }
 
 // gitClosed matches git arguments that run a program. Git accepts the start of a long name.
-var gitClosed = regexp.MustCompile(`^--(upl|rec.*-p|exe|ext-?[cd]|open|templ|conf)`)
+var gitClosed = regexp.MustCompile(`^--(upl|rece|exe|ext-?[cd]|open|templ|conf)`)
+
+// gitShort matches the short flags that run a program, also inside a group of letters.
+var gitShort = map[string]*regexp.Regexp{
+	"grep":   regexp.MustCompile(`^-[A-Za-z]*O`),
+	"rebase": regexp.MustCompile(`^-[A-Za-z]*x`),
+	"clone":  regexp.MustCompile(`^-[A-Za-z]*[uc]`),
+}
+
+// gitValue matches flags that take the next word as their value.
+var gitValue = regexp.MustCompile(`^(-[A-Za-z]*[mFC]|--message|--file|--author|--date|--)$`)
 
 // gitSetting matches settings that make later git commands run a program or go to another place.
-var gitSetting = regexp.MustCompile(`(?i)^(alias\.|core\.(hookspath|sshcommand|pager|editor|fsmonitor|askpass|gitproxy|worktree)|credential|filter\.|diff\.|merge\.|url\.|include|sequence\.|gpg|pager\.|http\.|remote\.)`)
+var gitSetting = regexp.MustCompile(`(?i)^(alias\.|core\.(hookspath|sshcommand|pager|editor|fsmonitor|askpass|gitproxy|worktree)|credential|filter\.|diff\.|merge\.|url\.|include|sequence\.|gpg|pager\.|http\.|remote\.|` +
+	`init\.templatedir|interactive\.|difftool\.|mergetool\.|branch\..*remote|.*\.(command|cmd|program|driver|process|textconv)$)`)
 
 func (r *reader) gitLocal(name, what string, args []shell.Word) {
 	first := verb(args)
 	set := func(texts ...string) bool {
 		return slices.ContainsFunc(args, func(w shell.Word) bool { return slices.Contains(texts, w.Text) })
 	}
+	short := func(letters, long string) bool {
+		flag := regexp.MustCompile(`^-[A-Za-z]*` + letters)
+		return slices.ContainsFunc(args, func(w shell.Word) bool { return flag.MatchString(w.Text) || strings.HasPrefix(w.Text, long) })
+	}
 	switch {
-	case name == "branch" && (set("-D", "-d", "--delete", "-dr", "-Dr", "-df")), name == "tag" && set("-d", "--delete"),
-		name == "reset" && set("--hard"), name == "stash" && (first == "drop" || first == "clear"), name == "worktree" && first == "remove",
-		name == "checkout" && set("-f", "--force", "--", "."), name == "remote" && (first == "remove" || first == "rm"), name == "restore":
+	case name == "branch" && short(`[dD]`, "--del"), name == "tag" && short("d", "--del"),
+		name == "reset" && short("[^A-Za-z-]", "--ha"), name == "stash" && (first == "drop" || first == "clear"), name == "worktree" && first == "remove",
+		name == "checkout" && (set("--", ".") || short("f", "--fo")), name == "remote" && (first == "remove" || first == "rm"), name == "restore":
 		what = "wd"
+		if name != "branch" && name != "tag" && name != "remote" {
+			what = "WD"
+		}
 	case name == "branch" && (first == "" || set("--list", "-l", "--show-current", "--contains")), name == "tag" && (first == "" || set("-l", "--list")),
 		name == "stash" && (first == "list" || first == "show"), name == "worktree" && first == "list", name == "remote" && (first == "" || first == "show" || first == "get-url"):
 		what = "r"
+	case name == "reflog" && (first == "expire" || first == "delete"):
+		what = "wd"
 	case name == "config":
 		var words []shell.Word
 		for _, w := range args {
@@ -541,31 +595,50 @@ func (r *reader) gitLocal(name, what string, args []shell.Word) {
 			home = plain("~/.gitconfig")
 		}
 		if what == "r" {
-			r.path("read", home, exact, false)
+			r.path("read", home, exact, alone)
 			return
 		}
-		r.path("write", home, exact, false)
+		r.gitChanged = true
+		if forms, labels, ok := r.locate(home, alone); ok {
+			for _, form := range forms {
+				r.add("write", "path", form, exact, labels...)
+			}
+		}
 		if slices.ContainsFunc(words, func(w shell.Word) bool { return w.Dynamic || gitSetting.MatchString(w.Text) }) {
 			r.add("change_persistence", "command", "git", exact)
 		}
 		return
 	}
-	if slices.ContainsFunc(args, func(w shell.Word) bool { return w.Dynamic && !w.Quoted }) {
-		r.add("execute", "command", "git", partial) // the variable can hold flags
+	if name == "remote" && what != "r" {
+		r.gitChanged = true
+		for _, w := range args {
+			if host, _, there := r.machine(w); there {
+				r.send(host, partial)
+			}
+		}
 	}
 	for _, letter := range what {
-		r.path(map[rune]string{'r': "read", 'w': "write", 'd': "delete"}[letter], plain(gitHere), exact, false)
+		below := alone
+		if letter < 'a' {
+			below = searched
+		}
+		r.path(map[rune]string{'r': "read", 'w': "write", 'd': "delete"}[letter|0x20], plain(gitHere), exact, below)
+	}
+	if what == "r" || what == "R" {
+		r.feed = filesIn([]shell.Word{plain(gitHere)})
 	}
 	for i, w := range args {
 		if file, found := strings.CutPrefix(w.Text, "--output="); found {
 			w.Text = file
-			r.path("write", w, exact, false)
+			r.path("write", w, exact, alone)
 		} else if (w.Text == "-o" || w.Text == "--output") && i+1 < len(args) {
-			r.path("write", args[i+1], exact, false)
+			r.path("write", args[i+1], exact, alone)
+		} else if (name == "commit" || name == "tag") && (w.Text == "-F" || w.Text == "--file") && i+1 < len(args) {
+			r.stream("read", args[i+1], exact)
 		} else if strings.HasPrefix(w.Text, "--remote") && name == "archive" {
 			r.add("fetch_external", "unknown", "", partial, "untrusted_content")
 		}
-		r.labelled(w)
+		r.labelled(w, alone)
 	}
 }
 
@@ -581,7 +654,7 @@ func (r *reader) gitPush(args []shell.Word) {
 		place, rest = rest[0], rest[1:]
 	}
 	// A push sends what is in this folder.
-	r.path("read", plain(gitHere), exact, false)
+	r.path("read", plain(gitHere), exact, alone)
 	kind, value := r.gitPlace(place, true, sure(odd))
 	removes := has(flags, "f force force-with-lease d delete mirror prune")
 	for _, w := range rest {
@@ -599,15 +672,15 @@ func (r *reader) gitClone(args []shell.Word) {
 	}
 	r.gitPlace(rest[0], false, sure(odd))
 	if len(rest) > 1 {
-		r.path("write", rest[1], exact, false)
+		r.path("write", rest[1], exact, searched)
 		return
 	}
 	names := strings.FieldsFunc(strings.TrimSuffix(strings.TrimRight(rest[0].Text, "/"), ".git"), func(c rune) bool { return c == '/' || c == ':' || c == '\\' })
 	if len(names) == 0 || strings.Contains(rest[0].Text, hidden) {
-		r.path("write", plain("."), partial, false)
+		r.path("write", plain("."), partial, searched)
 		return
 	}
-	r.path("write", plain("./"+names[len(names)-1]), exact, false)
+	r.path("write", plain("./"+names[len(names)-1]), exact, searched)
 }
 
 // gitPlace adds the effect of talking to a git address or remote name. It
@@ -630,7 +703,7 @@ func (r *reader) gitPlace(w shell.Word, sends bool, certainty string) (kind, val
 	}
 	places := []string{w.Text}
 	if w.Text == "" || !strings.ContainsAny(w.Text, `:/\~`) && w.Text != "." && w.Text != ".." {
-		if places = r.gitRemote(w.Text, sends); len(places) == 0 {
+		if places = r.gitRemote(w.Text); len(places) == 0 {
 			if w.Text == "" {
 				return unresolved("default remote")
 			}
@@ -660,7 +733,7 @@ func (r *reader) gitPlace(w shell.Word, sends bool, certainty string) (kind, val
 				typ = "write"
 			}
 			place = strings.TrimPrefix(place, "file://")
-			r.path(typ, plain(place), certainty, false)
+			r.path(typ, plain(place), certainty, alone)
 			return "unknown", "local repository"
 		}
 		kind, value = "domain", r.domain(host)
@@ -670,14 +743,31 @@ func (r *reader) gitPlace(w shell.Word, sends bool, certainty string) (kind, val
 
 const maxGitConfig = 64 << 10
 
-var gitSection = regexp.MustCompile(`^\[\s*remote\s+"([^"\\]+)"\s*\]$`)
+var (
+	gitSection = regexp.MustCompile(`^\[\s*remote\s+"([^"\\]+)"\s*\]$`)
+	gitHeader  = regexp.MustCompile(`^\[[^\]"]*("[^"\\]*")?\s*\]$`)
+	gitAddress = regexp.MustCompile(`[:/\\]`)
+)
+
+// oneFolder says whether the command can only be in one place, written in one or two ways.
+func (r *reader) oneFolder() bool {
+	places := []string{}
+	for _, cwd := range r.cwds {
+		path, err := paths.Clean(cwd, "")
+		if err != nil {
+			return false
+		}
+		places = append(places, path.Resolved)
+	}
+	return len(slices.Compact(places)) == 1
+}
 
 // gitRemote looks up a remote name in the settings of the folder. It returns
 // nothing when it cannot be sure, so the caller reports an unknown place.
-func (r *reader) gitRemote(name string, sends bool) []string {
+func (r *reader) gitRemote(name string) []string {
 	cwd := r.cwds[0]
 	// Opening a network folder would itself contact another machine.
-	if strings.HasPrefix(cwd, "//") || strings.HasPrefix(cwd, `\\`) || drive.MatchString(cwd) != (runtime.GOOS == "windows") || !absolute(cwd) || len(r.cwds) > 1 {
+	if r.gitChanged || strings.HasPrefix(cwd, "//") || strings.HasPrefix(cwd, `\\`) || drive.MatchString(cwd) != (runtime.GOOS == "windows") || !absolute(cwd) || !r.oneFolder() {
 		return nil
 	}
 	folder := filepath.Join(filepath.FromSlash(cwd), ".git")
@@ -698,36 +788,44 @@ func (r *reader) gitRemote(name string, sends bool) []string {
 	if err != nil || len(text) > maxGitConfig {
 		return nil
 	}
-	urls, pushURLs := map[string][]string{}, map[string][]string{}
+	urls, remotes := map[string][]string{}, []string{}
 	section := ""
 	for line := range strings.Lines(string(text)) {
 		line = strings.TrimSpace(line)
 		lower := strings.ToLower(line)
-		// These settings send git to another place than the address of the remote says.
-		if strings.HasPrefix(lower, "[include") || strings.HasPrefix(lower, "[url") || strings.HasPrefix(lower, "pushdefault") || strings.HasPrefix(lower, "pushremote") || strings.HasSuffix(line, `\`) {
-			return nil
-		}
 		if strings.HasPrefix(line, "[") {
 			section = ""
-			if found := gitSection.FindStringSubmatch(line); found != nil {
+			found := gitSection.FindStringSubmatch(line)
+			switch {
+			case found != nil:
 				section = found[1]
 				urls[section] = append(urls[section], []string{}...)
-			} else if strings.HasPrefix(lower, "[remote") {
+			case !gitHeader.MatchString(line), strings.HasPrefix(lower, "[remote"), strings.HasPrefix(lower, "[include"), strings.HasPrefix(lower, "[url"):
 				return nil
 			}
 			continue
 		}
 		key, value, _ := strings.Cut(line, "=")
-		value = strings.Trim(strings.TrimSpace(value), `"`)
-		switch strings.ToLower(strings.TrimSpace(key)) {
+		key, value = strings.ToLower(strings.TrimSpace(key)), strings.TrimSpace(value)
+		if unquoted := strings.TrimSuffix(strings.TrimPrefix(value, `"`), `"`); len(unquoted) == len(value)-2 {
+			value = unquoted
+		}
+		switch key {
+		case "pushdefault", "pushremote", "pushurl", "insteadof", "pushinsteadof", "path":
+			return nil // git goes to another place than the address of the remote says
 		case "url":
-			if section != "" {
-				urls[section] = append(urls[section], value)
+			if section == "" || strings.ContainsAny(value, "\"\\#; \t") {
+				return nil
 			}
-		case "pushurl":
-			if section != "" {
-				pushURLs[section] = append(pushURLs[section], value)
+			urls[section] = append(urls[section], value)
+		case "remote":
+			if gitAddress.MatchString(value) || strings.HasSuffix(value, `"`) {
+				return nil
 			}
+			remotes = append(remotes, value)
+		}
+		if strings.HasSuffix(line, `\`) {
+			return nil
 		}
 	}
 	if name == "" {
@@ -737,11 +835,11 @@ func (r *reader) gitRemote(name string, sends bool) []string {
 		for only := range urls {
 			name = only
 		}
+		if slices.ContainsFunc(remotes, func(remote string) bool { return remote != name }) {
+			return nil
+		}
 	}
 	found := urls[name]
-	if sends && len(pushURLs[name]) > 0 {
-		found = pushURLs[name]
-	}
 	if slices.Contains(found, "") || len(found) > 20 {
 		return nil
 	}

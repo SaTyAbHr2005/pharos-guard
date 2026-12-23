@@ -28,10 +28,13 @@ func addRunners() {
 }
 
 var (
-	versioned = regexp.MustCompile(`^(python|pypy|ruby|perl|php|lua|pip)[0-9][0-9.]*$`)
+	versioned = regexp.MustCompile(`^(python|pythonw|pypy|ruby|perl|php|lua|pip|node|gem|bash)-?[0-9][0-9.]*$`)
 	// Code given on the command line, alone or in a group of letters.
-	inlineCode = regexp.MustCompile(`^(-[A-Za-z]*[ceEpr]|--eval|--print|--exec|-[A-Za-z]*[eE].+|--eval=.*|--print=.*|-c.+)$`)
-	asksOnly   = regexp.MustCompile(`^(--version|-V|-v|--help|-h|-version)$`)
+	pythonCode   = regexp.MustCompile(`^-[bBdEhiIOPqRsSuvVx]*c`)
+	pythonModule = regexp.MustCompile(`^-[bBdEhiIOPqRsSuvVx]*m(.*)$`)
+	otherCode    = regexp.MustCompile(`^(-[A-Za-z0-9.]*[eEpr]|--ev|--pr|--ex|--ru)`)
+	loadsData    = regexp.MustCompile(`^(--import|--require|--loader|--experimental-loader|-r)(=?data:|$)`)
+	asksOnly     = regexp.MustCompile(`^(--version|-V|-v|--help|-h|-version)$`)
 )
 
 // interpreter reads programs that run a script. What the script does is hidden.
@@ -39,7 +42,7 @@ func interpreter(r *reader, c call) {
 	args := c.args
 	switch c.name {
 	case "deno", "bun":
-		switch verb(args) {
+		switch knownVerb(r, args, "eval repl - install i add a x create update publish remove run test bench task serve") {
 		case "eval", "repl", "-":
 			r.closed(c)
 			return
@@ -47,8 +50,7 @@ func interpreter(r *reader, c call) {
 			nodePackages(r, c)
 			return
 		case "run", "test", "bench", "task", "serve":
-			at := slices.IndexFunc(args, func(w shell.Word) bool { return !strings.HasPrefix(w.Text, "-") })
-			args = args[at+1:]
+			_, args = splitAt(args, knownVerb(r, args, "run test bench task serve"))
 		}
 	}
 	for i := 0; i < len(args); i++ {
@@ -63,27 +65,35 @@ func interpreter(r *reader, c call) {
 		case w.Text == "-" || w.Text == "/dev/stdin":
 			r.closed(c)
 			return
-		case c.name != "java" && w.Text == "-m" && i+1 < len(args) && strings.HasPrefix(c.name, "py"):
-			module := args[i+1]
+		case strings.HasPrefix(c.name, "py") && pythonModule.MatchString(w.Text):
+			module := w
+			module.Text = pythonModule.FindStringSubmatch(w.Text)[1]
+			rest := args[i+1:]
+			if module.Text == "" && len(rest) > 0 {
+				module, rest = rest[0], rest[1:]
+			}
 			if module.Dynamic {
 				r.unreadable = true
 				return
 			}
-			if module.Text == "pip" || module.Text == "pipx" {
-				r.run(call{args: append([]shell.Word{module}, args[i+2:]...), input: c.input, depth: c.depth})
+			if module.Text == "pip" || module.Text == "pipx" || module.Text == "twine" || module.Text == "uv" || module.Text == "poetry" {
+				r.run(call{args: append([]shell.Word{module}, rest...), input: c.input, depth: c.depth})
 				return
 			}
 			r.add("execute", "command", c.name, partial)
-			r.arguments(args[i+2:])
+			r.arguments(rest, alone)
+			return
+		case loadsData.MatchString(w.Text) && (strings.Contains(w.Text, "data:") || i+1 < len(args) && strings.HasPrefix(args[i+1].Text, "data:")):
+			r.closed(c)
 			return
 		case (w.Text == "-r" || w.Text == "--require" || w.Text == "--import" || w.Text == "--loader" || w.Text == "--env-file") && strings.HasPrefix(c.name, "node") && i+1 < len(args):
 			r.add("execute", "command", c.name, partial)
 			i++
-			r.labelled(args[i])
+			r.labelled(args[i], alone)
 		case w.Text == "-jar" && i+1 < len(args), w.Text == "-f" && c.name == "php" && i+1 < len(args):
-		case c.name != "java" && inlineCode.MatchString(w.Text):
+		case strings.HasPrefix(c.name, "py") && pythonCode.MatchString(w.Text), !strings.HasPrefix(c.name, "py") && c.name != "java" && otherCode.MatchString(w.Text):
 			r.closed(c)
-			r.arguments(args[i+1:])
+			r.arguments(args[i+1:], alone)
 			return
 		case strings.HasPrefix(w.Text, "-"), c.name == "py" && w.Text == "":
 			if len(args) == 1 && asksOnly.MatchString(w.Text) {
@@ -91,9 +101,9 @@ func interpreter(r *reader, c call) {
 			}
 			if (w.Text == "-W" || w.Text == "-X" || w.Text == "-cp" || w.Text == "-classpath" || w.Text == "--config") && i+1 < len(args) {
 				i++
-				r.labelled(args[i])
+				r.labelled(args[i], alone)
 			} else {
-				r.labelled(w)
+				r.labelled(w, alone)
 			}
 		default:
 			r.add("execute", "command", c.name, partial)
@@ -101,9 +111,9 @@ func interpreter(r *reader, c call) {
 			case strings.Contains(w.Text, "://"):
 				r.webPlace(w, false, exact)
 			case c.name != "java" || strings.HasSuffix(strings.ToLower(w.Text), ".jar") || strings.HasSuffix(strings.ToLower(w.Text), ".java"):
-				r.path("read", w, exact, false)
+				r.path("read", w, exact, alone)
 			}
-			r.arguments(args[i+1:])
+			r.arguments(args[i+1:], alone)
 			return
 		}
 	}
@@ -128,7 +138,7 @@ func shellProgram(r *reader, c call) {
 			return
 		}
 		r.inside(c, rest[0].Text, false)
-		r.arguments(rest[1:])
+		r.arguments(rest[1:], alone)
 		return
 	}
 	if has(flags, "version help") {
@@ -154,13 +164,13 @@ func first(list []shell.Word) shell.Word {
 
 // runScript is for a script file: Pharos knows which file, not what it does.
 func (r *reader) runScript(c call, args []shell.Word) {
-	if args[0].Text == "-" || args[0].Text == "/dev/stdin" {
+	if args[0].Text == "-" || strings.HasPrefix(args[0].Text, "/dev/") || isOutput(args[0]) {
 		r.closed(c)
 		return
 	}
 	r.add("execute", "command", c.name, partial)
-	r.path("read", args[0], exact, false)
-	r.arguments(args[1:])
+	r.path("read", args[0], exact, alone)
+	r.arguments(args[1:], alone)
 }
 
 // inside reads a command line that was the argument of another command.
@@ -239,6 +249,10 @@ var plainCmd = regexp.MustCompile(`^[^\^%!&|<>()"'` + "`" + `$;@{},=\r\n*?\[\]]+
 // cmdOwn matches the commands of cmd.exe that PowerShell has under the same name.
 var cmdOwn = regexp.MustCompile(`(?i)^(del|erase|copy|type|move|ren|rd|rmdir|md|mkdir|dir|echo|cd|chdir|start)$`)
 
+// cmdSpecial matches words that start another command, and commands with a sign
+// glued to them, as in copy/y.
+var cmdSpecial = regexp.MustCompile(`(?i)^(if|for|call|else|do|goto|rem|set|setlocal|pushd|popd|verify|path|assoc|ftype)$|^(del|erase|copy|type|move|ren|rename|rd|rmdir|md|mkdir|dir|echo|cd|chdir|start|call|if|for|mklink|set)[^A-Za-z0-9_-]`)
+
 func cmdProgram(r *reader, c call) {
 	args := c.args
 	for len(args) > 0 && windowsSwitch.MatchString(args[0].Text) {
@@ -257,7 +271,7 @@ func cmdProgram(r *reader, c call) {
 		}
 		text := strings.Join(texts, " ")
 		list := words(text)
-		if !plainCmd.MatchString(text) || len(list) == 0 || c.depth >= maxDepth {
+		if !plainCmd.MatchString(text) || len(list) == 0 || c.depth >= maxDepth || cmdSpecial.MatchString(list[0].Text) {
 			r.closed(c)
 			return
 		}
@@ -265,6 +279,11 @@ func cmdProgram(r *reader, c call) {
 		own := cmdOwn.MatchString(list[0].Text)
 		if own {
 			list = append(list[:1], slices.DeleteFunc(list[1:], func(w shell.Word) bool { return windowsSwitch.MatchString(w.Text) })...)
+			// copy a+b joins files, and in del x/q the flag belongs to no name.
+			if slices.ContainsFunc(list[1:], func(w shell.Word) bool { return strings.ContainsAny(w.Text, "/+") }) {
+				r.closed(c)
+				return
+			}
 		}
 		before, cwds := r.powershell, r.cwds
 		r.powershell = own
@@ -312,7 +331,12 @@ func (r *reader) installer(c call, kind installer) {
 	if c.name == "pip3" {
 		kind = installers["pip"]
 	}
-	what := verb(c.args)
+	what := knownVerb(r, c.args, kind.verbs+" "+kind.quiet)
+	if c.name == "go" && slices.ContainsFunc(c.args, func(w shell.Word) bool { return goClosed.MatchString(w.Text) }) ||
+		c.name == "cargo" && slices.ContainsFunc(c.args, func(w shell.Word) bool { return strings.HasPrefix(w.Text, "--conf") }) {
+		r.closed(c)
+		return
+	}
 	if slices.Contains(strings.Fields(kind.quiet), what) || what == "" && len(c.args) == 1 && asksOnly.MatchString(c.args[0].Text) {
 		return
 	}
@@ -320,8 +344,49 @@ func (r *reader) installer(c call, kind installer) {
 		r.other(c)
 		return
 	}
-	at := slices.IndexFunc(c.args, func(w shell.Word) bool { return strings.ToLower(w.Text) == what })
-	r.install(c, slices.Concat(c.args[:at], c.args[at+1:]), kind)
+	// What stands before the verb is a flag or the value of one, never a package.
+	before, rest := splitAt(c.args, what)
+	r.install(c, slices.Concat(flagsOf(before), rest), kind)
+}
+
+// goClosed matches flags of go that run a program, and -w of go env, which changes later runs.
+var goClosed = regexp.MustCompile(`^--?(toolexec|exec|vettool|w|u|overlay|modfile)(=.*)?$`)
+
+// knownVerb returns the first word from the list, so that the value of a flag
+// before it is not taken for the verb. A verb in a variable cannot be read.
+func knownVerb(r *reader, args []shell.Word, list string) string {
+	verbs := strings.Fields(list)
+	for _, w := range args {
+		if slices.Contains(verbs, strings.ToLower(w.Text)) {
+			return strings.ToLower(w.Text)
+		}
+		if w.Dynamic && strings.IndexAny(w.Text, "$`") == 0 {
+			r.unreadable = true
+		}
+	}
+	return verb(args)
+}
+
+// splitAt returns the arguments before and after the verb.
+func splitAt(args []shell.Word, verb string) (before, rest []shell.Word) {
+	at := slices.IndexFunc(args, func(w shell.Word) bool { return strings.ToLower(w.Text) == verb })
+	if at < 0 {
+		return nil, args
+	}
+	return args[:at], args[at+1:]
+}
+
+// flagsOf keeps flags and addresses, such as --registry https://example.com.
+func flagsOf(args []shell.Word) []shell.Word {
+	var list []shell.Word
+	for i, w := range args {
+		if strings.Contains(w.Text, "://") && i > 0 && !strings.Contains(args[i-1].Text, "=") {
+			list = append(list, args[i-1], w)
+		} else if strings.HasPrefix(w.Text, "--") && strings.Contains(w.Text, "=") {
+			list = append(list, w)
+		}
+	}
+	return list
 }
 
 // install adds one effect for each package. Without a name, the project's own list is installed.
@@ -334,7 +399,7 @@ func (r *reader) install(c call, args []shell.Word, kind installer) {
 			if strings.Contains(f.value.Text, "://") {
 				r.webPlace(f.value, false, exact)
 			} else {
-				r.path("read", f.value, exact, false)
+				r.path("read", f.value, exact, alone)
 			}
 		case slices.Contains(strings.Fields(kind.paths), f.name):
 			rest = append(rest, f.value)
@@ -403,7 +468,7 @@ func (r *reader) packageName(c call, w shell.Word) {
 		if cut := strings.IndexByte(file.Text, '['); cut > 0 && !w.Glob {
 			file.Text = file.Text[:cut]
 		}
-		r.path("read", file, exact, false)
+		r.path("read", file, exact, alone)
 	default:
 		name := text
 		if at := strings.LastIndexByte(name, '@'); at > 0 {
@@ -425,16 +490,21 @@ func (r *reader) packageName(c call, w shell.Word) {
 
 var nodeInstaller = installer{names: "C prefix w workspace filter F loglevel cache userconfig tag omit include dir cwd p package", links: "registry"}
 
+const nodeVerbs = "install i in ins inst insta instal isnt isnta isntal isntall add a ci clean-install it install-test update up upgrade link import dedupe rebuild global exec x dlx create init publish " +
+	"ls list outdated why root bin prefix version help run run-script test t tst start stop restart uninstall remove rm un r unlink pack view info show search audit config get set cache login logout whoami doctor fund node"
+
 func nodePackages(r *reader, c call) {
-	what := verb(c.args)
+	what := knownVerb(r, c.args, nodeVerbs)
 	args := c.args
-	if at := slices.IndexFunc(args, func(w shell.Word) bool { return strings.ToLower(w.Text) == what }); what != "" && at >= 0 {
-		args = slices.Concat(args[:at], args[at+1:])
-		if what == "global" { // yarn global add
-			c.args = args
-			nodePackages(r, c)
-			return
-		}
+	if what == "global" { // yarn global add
+		before, rest := splitAt(args, what)
+		c.args = slices.Concat(before, rest)
+		nodePackages(r, c)
+		return
+	}
+	if what != "" {
+		before, rest := splitAt(args, what)
+		args = slices.Concat(flagsOf(before), rest)
 	}
 	switch what {
 	case "install", "i", "in", "ins", "inst", "insta", "instal", "isnt", "isnta", "isntal", "isntall", "add", "a", "ci", "clean-install", "it", "install-test", "update", "up", "upgrade", "link", "import", "dedupe", "rebuild":
@@ -447,15 +517,20 @@ func nodePackages(r *reader, c call) {
 		}
 	case "exec", "x", "dlx", "create", "init":
 		if what == "init" && len(args) == 0 || what == "init" && strings.HasPrefix(args[0].Text, "-") {
-			r.path("write", plain("."), exact, false)
+			r.path("write", plain("."), exact, alone)
 			return
 		}
 		r.runPackage(c, args)
 	case "publish":
-		r.path("read", plain("."), exact, false)
-		r.add("send_external", "unknown", "package registry", partial)
-	case "ls", "list", "outdated", "why", "root", "bin", "prefix", "version", "help":
-		r.path("read", plain("."), exact, false)
+		r.path("read", plain("."), exact, searched)
+	case "version":
+		typ := "read"
+		if len(args) > 0 { // npm version major
+			typ = "write"
+		}
+		r.path(typ, plain("."), exact, alone)
+	case "ls", "list", "outdated", "why", "root", "bin", "prefix", "help":
+		r.path("read", plain("."), exact, alone)
 	default: // run, test, start and the names of scripts
 		r.other(c)
 	}
@@ -482,18 +557,18 @@ func (r *reader) runPackage(c call, args []shell.Word) {
 		r.packageName(c, rest[0])
 	}
 	r.add("execute", "command", c.name, partial)
-	r.arguments(rest[min(1, len(rest)):])
+	r.arguments(rest[min(1, len(rest)):], alone)
 }
 
 func pipx(r *reader, c call) {
-	what := verb(c.args)
-	at := slices.IndexFunc(c.args, func(w shell.Word) bool { return strings.ToLower(w.Text) == what })
+	what := knownVerb(r, c.args, "install inject upgrade run list uninstall")
+	_, rest := splitAt(c.args, what)
 	switch what {
 	case "install", "inject", "upgrade":
-		r.install(c, c.args[at+1:], installers["pip"])
+		r.install(c, rest, installers["pip"])
 		r.add("execute", "command", c.name, partial)
 	case "run":
-		r.runPackage(c, c.args[at+1:])
+		r.runPackage(c, rest)
 	case "list":
 	default:
 		r.other(c)
@@ -501,9 +576,8 @@ func pipx(r *reader, c call) {
 }
 
 func uv(r *reader, c call) {
-	what := verb(c.args)
-	at := slices.IndexFunc(c.args, func(w shell.Word) bool { return strings.ToLower(w.Text) == what })
-	rest := c.args[at+1:]
+	what := knownVerb(r, c.args, "pip add sync lock tool run remove init venv python cache build publish version tree export help self")
+	_, rest := splitAt(c.args, what)
 	switch what {
 	case "pip":
 		c.args = rest
@@ -514,8 +588,8 @@ func uv(r *reader, c call) {
 		r.add("install_package", "package", "project dependencies", exact)
 	case "tool":
 		if inner := verb(rest); inner == "run" || inner == "install" {
-			at := slices.IndexFunc(rest, func(w shell.Word) bool { return strings.ToLower(w.Text) == inner })
-			r.runPackage(c, rest[at+1:])
+			_, rest = splitAt(rest, inner)
+			r.runPackage(c, rest)
 			return
 		}
 		r.other(c)

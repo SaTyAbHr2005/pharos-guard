@@ -103,7 +103,7 @@ The eight names come from Agent Hooks (D-005).
 | `agent_startup` | A session starts | null | null | null | M5 |
 | `input` | The person sends a message | null | yes | null | M5 |
 | `pre_tool_call` | Before a tool runs | yes | null | null | M4 |
-| `post_tool_call` | After a tool ran | yes | null | yes | M4 |
+| `post_tool_call` | After a tool ran | yes | null | yes, or null | M4 |
 | `agent_shutdown` | A session ends | null | null | null | M5 |
 | `pre_model_call` | Before the model is called | null | yes | null | M23 |
 | `post_model_call` | After the model answers | null | yes | null | M27 |
@@ -119,7 +119,7 @@ The eight names come from Agent Hooks (D-005).
 | `actor.identity_source` | `os_user` in standalone mode, `enrolled` after sign-in |
 | `agent.version` | Null when the vendor does not send it. Never guess it |
 | `content` | `{ "role", "text", "mentions" }`. Role is `user`, `agent`, `system` or `external`. `mentions` lists files attached to a message without a tool call |
-| `result` | `{ "is_error", "value", "duration_ms" }` |
+| `result` | `{ "is_error", "value", "duration_ms" }`. Null after a tool ran when the connector cannot see the result, or when it is too large for a message. Then nobody checked it, so a tool that reads something adds `secret` and `untrusted_content` to the session |
 
 ### Tool kinds
 
@@ -307,7 +307,7 @@ The engine's answer to one action.
 | `policy` | A policy decided |
 | `no_matching_policy` | No policy allowed the action |
 | `policy_error` | A policy failed while running. `policy_ids` names it |
-| `self_protection` | The action would change Pharos itself |
+| `self_protection` | The action would touch Pharos itself |
 | `unreadable_action` | The vendor message or the command could not be understood |
 | `degraded` | Something was unavailable, so the risk rule decided |
 | `approved` | An approval allowed it |
@@ -589,7 +589,7 @@ The schema cannot catch a misspelled label or site inside a rule, because both a
 
 ### From Cedar's answer to a verdict
 
-1. Check self-protection first. Deny with `self_protection` when an action touches the folder of Pharos in any way, also by reading it, because it holds the token and the keys. The same goes for changing or removing Pharos's program or hook configuration, and for removing a folder that holds one of them. When Pharos cannot see what an action does, naming the folder `.pharos` in it is enough, and so is stopping a program together with the word `pharos`. No policy can switch this off.
+1. Check self-protection first, with the rules below. Deny with `self_protection`. No policy can switch this off.
 2. If the question itself makes no sense, for example an effect type that does not exist, deny with `unreadable_action`, approval possible.
 3. Ask Cedar once per effect, using only policies in `enforce` mode.
 4. **If Cedar reports any policy error, deny with `policy_error`, without approval, and raise an alert.** Cedar skips a policy that fails and carries on, so a broken `forbid` would otherwise let the action through. Approval is not offered, because the broken policy may be one that never allows it. `policy_ids` names the policies that failed.
@@ -599,6 +599,18 @@ The schema cannot catch a misspelled label or site inside a rule, because both a
 8. Combine the results of all effects. The strictest wins, and only policies with that result are listed in `policy_ids`, at most 1,000 of them. If any policy is listed, the reason is `policy`.
 9. If approval is possible, collect the approvers. `no_matching_policy` and `unreadable_action` need `security`. Drop `self` as soon as a group is named.
 10. Try each `silent` policy alone, on top of the policies in `enforce` mode. If the decision, the approval or its approvers would change, or a message would appear, add its ID to `silent_policy_ids`. It never changes the verdict.
+
+### What self-protection stops
+
+1. Every action on the folder of Pharos, also reading it, because it holds the token and the keys.
+2. Changing or removing Pharos's program, and from M5 on its hook configuration.
+3. Commands that reach these places through a pattern such as `.pha*`, or through a folder that holds them: deleting it, copying or unpacking into it, packing it, or searching through all files in it. So an agent cannot search through a whole home folder.
+4. For MCP tools and other tools whose input Pharos does not know: every text in the input that is a path to one of these places.
+5. When Pharos cannot see what a command does: naming the folder `.pharos` in it.
+6. Commands that stop programs and name Pharos, a part of `pharos-edge`, a pattern that fits it, its process number or its port.
+7. Every use of `pharos-edge` by an agent except `hook`, `status` and `policy`.
+
+It cannot see everything. A script or a program written for this can still stop Pharos, because an agent has the same rights as the person. In M5 the connectors block when Pharos does not answer.
 
 ### Messages that do not come from a policy
 

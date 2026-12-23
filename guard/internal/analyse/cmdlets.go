@@ -15,6 +15,7 @@ type cmdlet struct {
 	params string
 	slots  string // parameters that are filled by position, in order
 	folder bool   // without a path it uses the current folder
+	prints bool   // it prints the content of what it reads
 	do     func(r *reader, c call, g given)
 }
 
@@ -35,7 +36,7 @@ var cmdlets = map[string]cmdlet{}
 func init() {
 	for names, kind := range map[string]cmdlet{
 		"get-content gc cat type":              {params: readParams + "totalcount=v head=v first=v tail=v last=v readcount=v encoding=v delimiter=v stream=v raw=s wait=s asbytestream=s", slots: "path"},
-		"select-string sls":                    {params: "pattern=v path=r literalpath=r include=v exclude=v encoding=v context=v culture=v simplematch=s casesensitive=s quiet=s list=s notmatch=s allmatches=s raw=s noemphasis=s", slots: "pattern path"},
+		"select-string sls":                    {params: "pattern=v path=r literalpath=r include=v exclude=v encoding=v context=v culture=v simplematch=s casesensitive=s quiet=s list=s notmatch=s allmatches=s raw=s noemphasis=s recurse=s", slots: "pattern path", prints: true},
 		"get-childitem gci ls dir":             {params: readParams + "recurse=s depth=v name=s file=s directory=s hidden=s readonly=s system=s attributes=v followsymlink=s ad=s af=s", slots: "path filter", folder: true},
 		"get-item gi":                          {params: readParams + "stream=v", slots: "path"},
 		"get-itemproperty gp":                  {params: readParams + "name=v", slots: "path name"},
@@ -69,6 +70,7 @@ func init() {
 		"invoke-restmethod irm":                {params: webParams, slots: "uri", do: webRequest},
 		"start-bitstransfer":                   {params: "source=v destination=v transfertype=v credential=v proxylist=v proxyusage=v asynchronous=s priority=v description=v displayname=v", slots: "source destination", do: bitsTransfer},
 		"start-process saps start":             {params: "filepath=v argumentlist=v args=v workingdirectory=v verb=v windowstyle=v wait=s passthru=s nonewwindow=s redirectstandardoutput=w redirectstandarderror=w redirectstandardinput=r credential=v", slots: "filepath argumentlist", do: startProcess},
+		"send-mailmessage":                     {params: "to=v subject=v body=v smtpserver=v from=v cc=v bcc=v attachments=r credential=v port=v priority=v encoding=v usessl=s bodyashtml=s replyto=v deliverynotificationoption=v", slots: "to subject body smtpserver", do: sendMail},
 		"set-location cd sl chdir":             {params: "path=v literalpath=v passthru=s stackname=v", slots: "path", do: setLocation},
 		"push-location pushd":                  {params: "path=v literalpath=v passthru=s stackname=v", slots: "path", do: setLocation},
 		"install-module inmo":                  {params: installParams, slots: "name", do: installModule},
@@ -87,8 +89,19 @@ func init() {
 	}
 	simple("write-output echo write write-host write-error write-warning write-verbose write-information get-location pwd gl get-process ps gps get-date test-path get-command gcm get-help help man get-member gm "+
 		"get-service gsv get-host get-history get-variable gv get-alias gal get-module gmo get-executionpolicy get-psdrive get-computerinfo get-random get-unique start-sleep sleep clear-host cls clear "+
-		"measure-object measure sort-object sort select-object select group-object group compare-object compare diff where-object where ? foreach-object foreach % format-table ft format-list fl format-wide fw "+
-		"out-string out-null out-host oh convertto-json convertfrom-json convertto-csv convertfrom-csv convertto-html convertto-xml join-path split-path resolve-path rvpa set-variable sv set new-variable nv set-strictmode exit", func(*reader, call) {})
+		"measure-object measure sort-object select-object select group-object group compare-object compare where-object where ? foreach-object foreach % format-table ft format-list fl format-wide fw "+
+		"out-string out-null out-host oh convertto-json convertfrom-json convertto-csv convertfrom-csv convertto-html convertto-xml join-path split-path resolve-path rvpa set-strictmode exit", func(*reader, call) {})
+	simple("set-variable sv set new-variable nv", func(r *reader, c call) {
+		if slices.ContainsFunc(c.args, func(w shell.Word) bool { return w.Dynamic || shell.ChangesRun(w.Text) }) {
+			r.closed(c) // it can change $HOME
+		}
+	})
+	// Outside Windows these names are the programs. In a pipe they sort objects.
+	simple("sort diff", func(r *reader, c call) {
+		if !c.input {
+			commands[c.name](r, c)
+		}
+	})
 	simple("register-scheduledtask set-scheduledtask enable-scheduledtask register-scheduledjob new-service set-service register-wmievent register-cimindicationevent register-objectevent",
 		func(r *reader, c call) { r.add("change_persistence", "command", c.name, exact) })
 	simple("iex invoke-expression invoke-command icm invoke-history ihy r set-alias sal new-alias nal import-alias ipal add-type start-job sajb invoke-wmimethod invoke-cimmethod", (*reader).closed)
@@ -142,6 +155,9 @@ func (r *reader) cmdlet(c call) bool {
 	if web && (!clear || g.odd) {
 		return false
 	}
+	if web && slices.ContainsFunc(c.args, func(w shell.Word) bool { return shortOption.MatchString(w.Text) }) {
+		commands[c.name](r, c) // -sT fits both, so both are read
+	}
 	if !clear {
 		r.unreadable = true
 		return true
@@ -151,8 +167,15 @@ func (r *reader) cmdlet(c call) bool {
 		return true
 	}
 	r.byRole(c, kind, g)
+	// Newer PowerShell has no sc of its own, so there it is the service program.
+	if c.name == "sc" && slices.Contains([]string{"create", "config", "failure"}, verb(c.args)) {
+		serviceControl(r, c)
+	}
 	return true
 }
+
+// shortOption matches a group of letters of the real curl, but no full name such as -Uri.
+var shortOption = regexp.MustCompile(`^-[A-Za-z]{2,3}$`)
 
 // roles reads the parameter list of a cmdlet.
 func roles(list string) map[string]string {
@@ -264,33 +287,42 @@ func (r *reader) byRole(c call, kind cmdlet, g given) {
 	used := false
 	typ := ""
 	// Reading comes first, so that the order of the effects is always the same.
-	for _, role := range []string{"r", "m", "d", "p", "w"} {
+	for _, role := range []string{"r", "d", "p", "w"} {
+		below := alone
+		if role == "d" || role == "r" && kind.prints && g.has("recurse") {
+			below = searched
+		}
 		names := []string{}
 		for name, one := range own {
 			if one == role {
 				names = append(names, name)
-				typ = map[string]string{"r": "read", "m": "delete", "d": "delete", "p": "change_permissions", "w": "write"}[role]
+				typ = map[string]string{"r": "read", "d": "delete", "p": "change_permissions", "w": "write"}[role]
 			}
 		}
 		slices.Sort(names)
 		for _, name := range names {
 			for _, w := range g.named[name] {
 				used = true
-				literal := name == "literalpath"
-				if role == "m" {
-					r.item("read", w, sure(g.odd), literal)
+				if name == "literalpath" {
+					w.Glob = false
 				}
-				r.item(typ, w, sure(g.odd), literal)
+				r.item(typ, w, sure(g.odd), below)
 			}
+		}
+	}
+	if kind.folder {
+		r.feed = filesIn(slices.Concat(g.named["path"], g.named["literalpath"]))
+		if !used {
+			r.feed = filesIn([]shell.Word{plain(".")})
 		}
 	}
 	switch {
 	case used || typ == "":
 	case kind.folder:
-		r.path("read", plain("."), sure(g.odd), false)
+		r.path("read", plain("."), sure(g.odd), alone)
 	case len(c.given) > 0:
 		for _, w := range c.given {
-			r.item(typ, w, partial, false)
+			r.item(typ, w, partial, alone)
 		}
 	case c.input:
 		r.add(typ, "unknown", "", partial)
@@ -305,14 +337,11 @@ var (
 )
 
 // item is a PowerShell path, which can also lead to the registry or to the environment.
-func (r *reader) item(typ string, w shell.Word, certainty string, literal bool) {
-	if literal {
-		w.Glob = false
-	}
+func (r *reader) item(typ string, w shell.Word, certainty string, below depth) {
 	place := provider.FindStringSubmatch(w.Text)
 	switch {
 	case place == nil && !strings.Contains(w.Text, "::"):
-		r.path(typ, w, certainty, false)
+		r.path(typ, w, certainty, below)
 	case registryKey.MatchString(w.Text) && !w.Dynamic:
 		r.add(typ, "record", "registry", certainty)
 		if typ == "write" && startKey.MatchString(strings.ReplaceAll(w.Text, "/", `\`)) {
@@ -327,9 +356,10 @@ func (r *reader) item(typ string, w shell.Word, certainty string, literal bool) 
 
 func newItem(r *reader, c call, g given) {
 	kind, _ := g.first("itemtype type")
-	if text := strings.ToLower(kind.Text); kind.Dynamic || strings.HasSuffix(text, "link") || strings.HasPrefix(text, "j") {
+	if text := strings.ToLower(kind.Text); kind.Dynamic || strings.HasPrefix(text, "s") || strings.HasPrefix(text, "h") || strings.HasPrefix(text, "j") {
 		for _, w := range slices.Concat(g.named["value"], g.named["target"]) {
-			r.item("read", w, exact, false)
+			r.item("read", w, exact, searched)
+			r.linked(w)
 		}
 	}
 	places := g.named["path"]
@@ -343,7 +373,7 @@ func newItem(r *reader, c call, g given) {
 		}
 	}
 	for _, place := range places {
-		r.item("write", place, sure(g.odd), false)
+		r.item("write", place, sure(g.odd), alone)
 	}
 	if len(places) == 0 {
 		r.add("write", "unknown", "", partial)
@@ -352,7 +382,7 @@ func newItem(r *reader, c call, g given) {
 
 // copyItem also reads moves and archives, which have a source and a target.
 func copyItem(r *reader, c call, g given) {
-	below := g.has("recurse") || c.name == "compress-archive"
+	moves := roles(cmdlets[c.name].params)["path"] == "m"
 	if g.has("fromsession tosession") {
 		r.add("send_external", "unknown", "", partial)
 	}
@@ -363,15 +393,24 @@ func copyItem(r *reader, c call, g given) {
 	if len(sources) == 0 {
 		sources = []shell.Word{plain(hidden)}
 	}
-	moves := roles(cmdlets[c.name].params)["path"] == "m"
-	for _, w := range sources {
-		if provider.MatchString(w.Text) || !below {
-			r.item("read", w, sure(g.odd), false)
-		} else {
-			r.path("read", w, sure(g.odd), true)
+	from, to := alone, alone
+	switch {
+	case c.name == "compress-archive":
+		from = whole
+	case g.has("recurse"):
+		from, to = whole, searched
+	case moves:
+		from, to = searched, searched
+		for _, target := range g.named["destination"] {
+			from = max(from, r.moved(sources, target))
 		}
+	case c.name == "expand-archive":
+		to = searched
+	}
+	for _, w := range sources {
+		r.item("read", w, sure(g.odd), from)
 		if moves {
-			r.item("delete", w, sure(g.odd), false)
+			r.item("delete", w, sure(g.odd), from)
 		}
 	}
 	targets := slices.Concat(g.named["destination"], g.named["destinationpath"])
@@ -379,7 +418,7 @@ func copyItem(r *reader, c call, g given) {
 		targets = []shell.Word{plain(".")}
 	}
 	for _, target := range targets {
-		r.item("write", target, sure(g.odd), false)
+		r.item("write", target, sure(g.odd), to)
 		if c.name != "expand-archive" {
 			r.placed(target, sources)
 		}
@@ -394,10 +433,10 @@ func renameItem(r *reader, c call, g given) {
 		return
 	}
 	for _, place := range places {
-		r.item("read", place, sure(g.odd), false)
-		r.item("delete", place, sure(g.odd), false)
+		r.item("read", place, sure(g.odd), searched)
+		r.item("delete", place, sure(g.odd), searched)
 		folder := place.Text[:strings.LastIndexAny(place.Text, `/\`)+1]
-		r.item("write", shell.Word{Text: folder + name.Text, Dynamic: place.Dynamic || name.Dynamic}, sure(g.odd), false)
+		r.item("write", shell.Word{Text: folder + name.Text, Dynamic: place.Dynamic || name.Dynamic}, sure(g.odd), alone)
 	}
 }
 
@@ -411,7 +450,7 @@ func webRequest(r *reader, c call, g given) {
 		return
 	}
 	for _, w := range g.named["infile"] {
-		r.item("read", w, exact, false)
+		r.item("read", w, exact, alone)
 	}
 	for _, w := range g.named["proxy"] {
 		r.proxies([]flag{{name: "proxy", value: w}}, "proxy", sends)
@@ -423,7 +462,7 @@ func webRequest(r *reader, c call, g given) {
 		r.add("send_external", "unknown", "", partial)
 	}
 	for _, w := range g.named["outfile"] {
-		r.item("write", w, exact, false)
+		r.item("write", w, exact, alone)
 	}
 }
 
@@ -434,41 +473,76 @@ func bitsTransfer(r *reader, c call, g given) {
 	case !there:
 		r.add("send_external", "unknown", "", partial)
 	case strings.Contains(target.Text, "://"):
-		r.item("read", source, exact, false)
+		r.item("read", source, exact, alone)
 		r.webPlace(target, true, exact)
 	default:
 		if strings.Contains(source.Text, "://") {
 			r.webPlace(source, g.has("credential"), exact)
 		} else {
-			r.item("read", source, exact, false)
+			r.item("read", source, exact, alone)
 		}
 		if target.Text == "" {
 			target = plain(".")
 		}
-		r.item("write", target, exact, false)
+		r.item("write", target, exact, alone)
 	}
 }
 
-var startsShell = regexp.MustCompile(`(?i)(^|[/\\])(powershell|pwsh|cmd|bash|sh|zsh|wsl|wscript|cscript|mshta|rundll32|regsvr32)(\.exe)?$`)
-
+// startProcess reads the program and its arguments like any other command.
 func startProcess(r *reader, c call, g given) {
 	program, there := g.first("filepath")
-	args := slices.Concat(g.named["argumentlist"], g.named["args"])
-	if !there || program.Dynamic || startsShell.MatchString(program.Text) && len(args) > 0 {
-		r.closed(c)
+	args := []shell.Word{program}
+	for _, w := range slices.Concat(g.named["argumentlist"], g.named["args"]) {
+		if w.Dynamic || strings.Count(w.Text, `"`)%2 != 0 || strings.Contains(w.Text, `\"`) {
+			r.unreadable = true
+			return
+		}
+		args = append(args, split(w.Text)...)
+	}
+	if !there || program.Dynamic || g.has("workingdirectory") || c.depth >= maxDepth {
+		r.unreadable = true
 		return
 	}
-	r.add("execute", "command", c.name, partial)
-	if strings.ContainsAny(program.Text, `/\`) && !strings.Contains(program.Text, "://") {
-		r.item("read", program, exact, false)
-	}
-	r.arguments(append([]shell.Word{program}, args...))
 	for _, w := range g.named["redirectstandardinput"] {
-		r.item("read", w, exact, false)
+		r.item("read", w, exact, alone)
+	}
+	if strings.Contains(program.Text, "://") {
+		r.add("execute", "command", c.name, partial)
+		r.arguments(args, alone)
+	} else {
+		r.powershell = false // the names are real programs here
+		r.run(call{args: args, input: g.has("redirectstandardinput"), depth: c.depth + 1})
+		r.powershell = true
 	}
 	for _, w := range slices.Concat(g.named["redirectstandardoutput"], g.named["redirectstandarderror"]) {
-		r.item("write", w, exact, false)
+		r.item("write", w, exact, alone)
 	}
+}
+
+// split cuts a line of arguments at spaces that are not between double quotes.
+func split(text string) []shell.Word {
+	var list []shell.Word
+	quoted := false
+	for piece := range strings.FieldsFuncSeq(text, func(r rune) bool {
+		if r == '"' {
+			quoted = !quoted
+		}
+		return !quoted && (r == ' ' || r == '\t')
+	}) {
+		list = append(list, plain(strings.ReplaceAll(piece, `"`, "")))
+	}
+	return list
+}
+
+func sendMail(r *reader, _ call, g given) {
+	for _, w := range g.named["attachments"] {
+		r.item("read", w, exact, alone)
+	}
+	if server, there := g.first("smtpserver"); there {
+		r.host(server, exact)
+		return
+	}
+	r.add("send_external", "unknown", "", partial)
 }
 
 func setLocation(r *reader, c call, g given) {

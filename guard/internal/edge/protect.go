@@ -3,31 +3,44 @@ package edge
 import (
 	"encoding/json/jsontext"
 	"fmt"
+	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/analyse"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/paths"
 )
 
-// protection knows which places belong to Pharos itself.
+// protection knows what belongs to Pharos itself.
 type protection struct {
-	folder  []string // settings, policies, token, keys and events
-	program []string
+	analyse.Own
+	numbers []string // the process ID and the port, as somebody would name them to stop Pharos
 }
+
+const (
+	programName  = "pharos-edge"
+	maxInputs    = 500 // texts of one input that are read as paths
+	maxInputPath = 1024
+)
 
 var (
 	namesFolder = regexp.MustCompile(`(?i)\.pharos(?:[^a-z0-9_-]|$)`)
-	stopsThings = regexp.MustCompile(`(?i)\b(?:kill|pkill|killall|taskkill|stop-process|spps|stop-service|wmic)\b`)
+	stopsThings = regexp.MustCompile(`(?i)\b(?:stop|kill|pkill|killall|taskkill|tskill|fuser|spps|kill-port|terminate|wmic|systemctl|launchctl|sc)\b`)
+	inWords     = regexp.MustCompile(`[A-Za-z0-9_.*?-]+`)
+	startsEdge  = regexp.MustCompile(`(?i)pharos-edge(?:\.exe)?["']?(?:\s+["']?([a-z-]+))?`)
+	// What an agent may ask of the program. Everything else is for people.
+	allowedForAgents = []string{"hook", "status", "policy"}
 )
 
-func newProtection(folder, program string) (protection, error) {
-	var own protection
+func newProtection(folder, program string, port int) (protection, error) {
+	own := protection{numbers: []string{strconv.Itoa(os.Getpid()), strconv.Itoa(port)}}
 	for _, place := range []struct {
 		path string
 		into *[]string
-	}{{folder, &own.folder}, {program, &own.program}} {
+	}{{folder, &own.Folder}, {program, &own.Program}} {
 		cleaned, err := paths.Clean(place.path, "")
 		if err != nil {
 			return protection{}, fmt.Errorf("find the files of Pharos: %w", err)
@@ -37,31 +50,29 @@ func newProtection(folder, program string) (protection, error) {
 	return own, nil
 }
 
-// touched says whether an action touches Pharos itself.
+// touched says whether an action touches Pharos itself. The analyser has marked
+// every path that is, or could be, one of Pharos's own places.
 func (own protection) touched(tool contracts.Tool, effects []contracts.Effect) bool {
-	hidden := tool.Kind == "mcp_tool" || tool.Kind == "function" || tool.Kind == "other"
+	// Pharos knows the inputs of files, web and shell tools. Of all others it
+	// only knows what the settings say.
+	foreign := tool.Kind == "mcp_tool" || tool.Kind == "function" || tool.Kind == "other"
+	hidden, changes := foreign, false
 	for _, effect := range effects {
-		if effect.Type == "execute" && effect.Certainty != "exact" {
-			hidden = true
-		}
-		if effect.Target.Kind != "path" {
-			continue
-		}
-		place := effect.Target.Value
-		inFolder := func(own string) bool { return paths.Inside(own, place) }
-		if slices.ContainsFunc(own.folder, inFolder) {
+		reads := effect.Type == "read" || effect.Type == "fetch_external"
+		changes = changes || !reads
+		hidden = hidden || effect.Type == "execute" && effect.Certainty != "exact"
+		if slices.Contains(effect.Target.Labels, analyse.OwnFolder) {
 			return true
 		}
-		if effect.Type == "read" {
-			continue
-		}
-		if slices.ContainsFunc(own.program, inFolder) {
+		if !reads && effect.Type != "execute" && slices.Contains(effect.Target.Labels, analyse.OwnProgram) {
 			return true
 		}
 		// Removing or locking a folder takes everything in it along.
-		holds := func(own string) bool { return paths.Inside(place, own) }
-		if (effect.Type == "delete" || effect.Type == "change_permissions") &&
-			(slices.ContainsFunc(own.folder, holds) || slices.ContainsFunc(own.program, holds)) {
+		if effect.Target.Kind == "path" && (effect.Type == "delete" || effect.Type == "change_permissions") &&
+			own.below(effect.Target.Value) {
+			return true
+		}
+		if effect.Type == "execute" && effect.Target.Value == programName && !onlyAsks(tool.Input) {
 			return true
 		}
 	}
@@ -70,8 +81,73 @@ func (own protection) touched(tool contracts.Tool, effects []contracts.Effect) b
 	}
 	// Pharos cannot see what this action does, so its text has to be enough.
 	text := plain(tool.Input)
-	return namesFolder.MatchString(text) ||
-		stopsThings.MatchString(text) && strings.Contains(strings.ToLower(text), "pharos")
+	return namesFolder.MatchString(text) || own.stopped(text) || foreign && own.named(tool, changes)
+}
+
+func (own protection) below(place string) bool {
+	return slices.ContainsFunc(slices.Concat(own.Folder, own.Program), func(mine string) bool { return paths.Inside(place, mine) })
+}
+
+// onlyAsks says whether every use of the program in this input is harmless.
+func onlyAsks(input jsontext.Value) bool {
+	uses := startsEdge.FindAllStringSubmatch(plain(input), -1)
+	return len(uses) > 0 && !slices.ContainsFunc(uses, func(use []string) bool {
+		return !slices.Contains(allowedForAgents, strings.ToLower(use[1]))
+	})
+}
+
+// stopped says whether a command that stops programs could mean this one. It
+// can name a program by a part, by a pattern, by its number or by its port.
+func (own protection) stopped(text string) bool {
+	if !stopsThings.MatchString(text) {
+		return false
+	}
+	return slices.ContainsFunc(inWords.FindAllString(strings.ToLower(text), -1), func(word string) bool {
+		word = strings.TrimSuffix(word, ".exe")
+		if slices.Contains(own.numbers, word) || strings.Contains(word, "pharos") {
+			return true
+		}
+		if strings.ContainsAny(word, "*?") {
+			return strings.Trim(word, "*?.") != "" && paths.Match("/"+word, "/"+programName)
+		}
+		return len(word) > 2 && strings.Contains(programName, word)
+	})
+}
+
+// named says whether a text in the input is a path to Pharos, or to a folder
+// that holds it when the tool changes things.
+func (own protection) named(tool contracts.Tool, changes bool) bool {
+	cwd := ""
+	if tool.Cwd != nil {
+		cwd = *tool.Cwd
+	}
+	found, count := false, 0
+	if err := eachString(tool.Input, func(text string) {
+		if found || text == "" || len(text) > maxInputPath || count == maxInputs {
+			return
+		}
+		count++
+		// A pattern can fit everything in the folder before its first sign.
+		text, _, pattern := strings.Cut(strings.NewReplacer("*", "\x00", "?", "\x00", "[", "\x00").Replace(text), "\x00")
+		if pattern {
+			text = text[:strings.LastIndexAny(text, `/\`)+1]
+		}
+		if text == "" {
+			text = "."
+		}
+		place, err := paths.Clean(text, cwd)
+		if err != nil {
+			return // not a path, or one that no tool could use
+		}
+		for _, form := range place.Both() {
+			inside := func(mine string) bool { return paths.Inside(mine, form) }
+			found = found || slices.ContainsFunc(own.Folder, inside) || changes && slices.ContainsFunc(own.Program, inside) ||
+				(changes || pattern) && own.below(form)
+		}
+	}); err != nil {
+		return true // it was checked as strict JSON before, so expect the worst
+	}
+	return found
 }
 
 // plain undoes optional JSON escapes, so that "\u002epharos" is found as well.

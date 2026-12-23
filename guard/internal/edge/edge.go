@@ -62,12 +62,12 @@ func New(files *local.Files, events *store.Store, program string, log *slog.Logg
 	if err != nil {
 		return nil, err
 	}
-	own, err := newProtection(files.Folder, program)
+	own, err := newProtection(files.Folder, program, files.Port)
 	if err != nil {
 		return nil, err
 	}
 	return &Edge{
-		files: files, engine: engine, analyser: analyse.New(files.Settings), store: events,
+		files: files, engine: engine, analyser: analyse.New(files.Settings, own.Own), store: events,
 		own: own, log: log, started: time.Now(), missed: map[string][]string{},
 	}, nil
 }
@@ -136,7 +136,7 @@ func (e *Edge) before(ctx context.Context, action contracts.Action) (contracts.V
 	if verdict.Decision == "deny" {
 		event.Outcome = &contracts.Outcome{Status: "not_run"}
 	}
-	if err := e.record(ctx, event, labels); err != nil {
+	if err := e.record(ctx, event, union(known, labels)); err != nil {
 		// An action without a record gets the stricter rule.
 		answer = decision.Stricter(answer, decision.RiskRule(effects, answer.Labels))
 		if answer.Decision != "transform" {
@@ -156,6 +156,10 @@ func (e *Edge) answer(action contracts.Action, effects []contracts.Effect, findi
 		labels := union(known, labelsOf(findings))
 		if e.own.touched(tool, effects) {
 			return decision.SelfProtection(labels)
+		}
+		effects = slices.Clone(effects)
+		for i := range effects {
+			effects[i].Target.Labels = withoutOwn(effects[i].Target.Labels)
 		}
 		answer := e.engine.Decide(decision.Question{
 			UserID: ids.LocalUser, Connector: action.Agent.Connector, AgentProduct: action.Agent.Product,
@@ -204,7 +208,13 @@ func (e *Edge) after(ctx context.Context, action contracts.Action) (contracts.Ve
 	var findings []contracts.Finding
 	outcome := contracts.Outcome{Status: "unknown"}
 	content := jsontext.Value("null")
-	if action.Result != nil {
+	if action.Result == nil {
+		// The result was too large to send, or the connector cannot see it. What
+		// the agent has read was not checked, so expect the worst.
+		if slices.ContainsFunc(effects, bringsContent) {
+			labels = union(labels, []string{"secret", "untrusted_content"})
+		}
+	} else {
 		content = action.Result.Value
 		outcome = contracts.Outcome{Status: "succeeded", DurationMS: action.Result.DurationMS}
 		if action.Result.IsError {
@@ -217,9 +227,15 @@ func (e *Edge) after(ctx context.Context, action contracts.Action) (contracts.Ve
 		}
 	}
 	labels = union(labels, labelsOf(findings))
-	if slices.ContainsFunc(effects, func(effect contracts.Effect) bool {
-		return effect.Type == "execute" && effect.Certainty != "exact"
-	}) {
+	if showsFiles(*action.Tool) {
+		var shown strings.Builder
+		if err := eachString(content, func(text string) { shown.WriteString(text + "\n") }); err != nil {
+			e.log.Error("the result of a search cannot be read", "action_id", action.ActionID)
+			labels = union(labels, []string{"secret"})
+		}
+		labels = union(labels, e.analyser.LabelsIn(shown.String(), folderOf(*action.Tool)))
+	}
+	if slices.ContainsFunc(effects, hidesOrigin) {
 		// Nobody knows where this result came from.
 		labels = union(labels, []string{"untrusted_content"})
 	}
@@ -231,21 +247,13 @@ func (e *Edge) after(ctx context.Context, action contracts.Action) (contracts.Ve
 	if err != nil {
 		e.log.Error("the session labels cannot be read", "action_id", action.ActionID, "error", err)
 	}
-	if action.Tool.Kind == "sub_agent" {
-		below, err := e.store.ChildLabels(ctx, action.Session.ID)
-		if err != nil {
-			degraded = true
-			e.log.Error("the labels of a sub-agent cannot be read", "action_id", action.ActionID, "error", err)
-		}
-		labels = union(labels, below)
-	}
 	event, err := e.event(action, "action_finished", content)
 	if err != nil {
 		return contracts.Verdict{}, err
 	}
-	event.Effects, event.Findings, event.Outcome = redacted(effects, action.Tool.Input), findings, &outcome
+	event.Effects, event.Findings, event.Outcome = redacted(effects), findings, &outcome
 	event.Labels, event.LabelsAdded = union(known, labels), without(labels, known)
-	if err := e.record(ctx, event, labels); err != nil {
+	if err := e.record(ctx, event, union(known, labels)); err != nil {
 		degraded = true
 	}
 	// The tool has already run, so there is nothing left to stop.
@@ -254,24 +262,33 @@ func (e *Edge) after(ctx context.Context, action contracts.Action) (contracts.Ve
 	}, effects, findings, nil, degraded, start)
 }
 
-// labels returns the stored labels and those that could not be stored.
+// labels returns everything that counts for a session: its stored labels, those
+// of its sub-agents, and those that could not be stored. The message that a
+// sub-agent is done can come early or get lost, so its labels count at once.
 func (e *Edge) labels(ctx context.Context, session contracts.Session) ([]string, error) {
 	stored, err := e.store.Labels(ctx, session)
-	return union(stored, e.missed[session.ID]), err
+	below, belowErr := e.store.ChildLabels(ctx, session.ID)
+	labels := union(union(stored, below), e.missed[session.ID])
+	if session.ParentSessionID != nil {
+		labels = union(labels, e.missed[*session.ParentSessionID])
+	}
+	return labels, errors.Join(err, belowErr)
 }
 
 // record stores an event. When that fails, it keeps the labels in memory.
 func (e *Edge) record(ctx context.Context, event contracts.Event, labels []string) error {
-	session := event.Session.ID
-	labels = union(labels, e.missed[session])
+	session := event.Session
 	if _, err := e.store.Record(ctx, event, labels); err != nil {
 		e.log.Error("an event cannot be stored", "action_id", *event.ActionID, "error", err)
 		if len(labels) > 0 {
-			e.missed[session] = labels
+			e.missed[session.ID] = union(e.missed[session.ID], labels)
+			if session.ParentSessionID != nil {
+				e.missed[*session.ParentSessionID] = union(e.missed[*session.ParentSessionID], labels)
+			}
 		}
 		return err
 	}
-	delete(e.missed, session)
+	delete(e.missed, session.ID)
 	return nil
 }
 
@@ -286,7 +303,7 @@ func (e *Edge) verdict(action contracts.Action, answer decision.Answer, effects 
 		SchemaVersion: schemaVersion, VerdictID: id, ActionID: action.ActionID,
 		Decision: answer.Decision, Transform: transform, ReasonCode: answer.ReasonCode, Message: answer.Message,
 		PolicyIDs: list(answer.PolicyIDs), SilentPolicyIDs: list(answer.SilentPolicyIDs),
-		Effects: redacted(effects, action.Tool.Input), Findings: list(findings), Labels: list(answer.Labels),
+		Effects: redacted(effects), Findings: list(findings), Labels: list(answer.Labels),
 		Degraded: degraded, DecidedBy: "edge",
 		DecisionMS: float64(time.Since(start).Microseconds()) / 1000,
 	}
@@ -320,15 +337,19 @@ func (e *Edge) event(action contracts.Action, kind string, content jsontext.Valu
 		preview := leaks.Preview(readable(cleaned))
 		described.Preview = &preview
 	}
+	session := action.Session
+	session.VendorSessionID = cleanName(session.VendorSessionID)
+	tool := eventTool(*action.Tool)
+	tool.Name, tool.MCPServer = *cleanName(&tool.Name), cleanName(tool.MCPServer)
 	return contracts.Event{
 		SchemaVersion: schemaVersion, EventID: id, EventType: kind,
 		OccurredAt: time.Now().UTC().Format(timeFormat), TenantID: ids.LocalTenant,
-		Session: &action.Session,
+		Session: &session,
 		Actor: contracts.Actor{
 			UserID: ids.LocalUser, DeviceID: e.files.DeviceID, Groups: []string{}, IdentitySource: "os_user",
 		},
 		Agent: &action.Agent, Checkpoint: &action.Checkpoint, ActionID: &action.ActionID,
-		Tool: eventTool(*action.Tool), Content: &described,
+		Tool: tool, Content: &described,
 		Details: jsontext.Value("null"),
 	}, nil
 }
@@ -370,33 +391,60 @@ func eventTool(tool contracts.Tool) *contracts.EventTool {
 	return &contracts.EventTool{Kind: tool.Kind, Name: tool.Name, MCPServer: tool.MCPServer}
 }
 
-// redacted returns a copy without secrets. A path or an address can hold one.
-func redacted(effects []contracts.Effect, input jsontext.Value) []contracts.Effect {
-	// Paths and domains are in lower case by now, and most keys are only
-	// recognised as they were written. So look for them in the input.
-	var secrets []string
-	if err := eachString(input, func(text string) {
-		runes := []rune(text)
-		for _, match := range leaks.Find(text) {
-			secrets = append(secrets, strings.ToLower(string(runes[match.Start:match.Start+match.Length])))
-		}
-	}); err != nil {
-		secrets = nil // the values below are still redacted by themselves
-	}
+// redacted returns a copy without secrets, and without the labels that only
+// this program uses. A path or an address can hold a secret.
+func redacted(effects []contracts.Effect) []contracts.Effect {
 	copies := make([]contracts.Effect, len(effects))
 	for i, effect := range effects {
-		text := effect.Target.Value
-		for _, secret := range secrets {
-			if strings.Contains(strings.ToLower(text), secret) {
-				text = regexp.MustCompile(`(?i)`+regexp.QuoteMeta(secret)).ReplaceAllLiteralString(text, "[SECRET]")
-			}
-		}
-		value := []rune(leaks.Redact(text))
+		value := []rune(leaks.RedactAnyCase(effect.Target.Value))
 		effect.Target.Value = string(value[:min(len(value), maxTargetValue)])
-		effect.Target.Labels = list(effect.Target.Labels)
+		effect.Target.Labels = withoutOwn(effect.Target.Labels)
 		copies[i] = effect
 	}
 	return copies
+}
+
+func withoutOwn(labels []string) []string {
+	return without(labels, []string{analyse.OwnFolder, analyse.OwnProgram})
+}
+
+// cleanName removes a secret from a name that a vendor or an MCP server chose.
+func cleanName(name *string) *string {
+	if name == nil {
+		return nil
+	}
+	cleaned := leaks.Redact(*name)
+	return &cleaned
+}
+
+var search = regexp.MustCompile(`(?i)grep|\brg\b|\back\b|\bag\b|select-string|\bsls\b|findstr|\bgit\b.*\b(?:diff|show|log|blame|stash)\b|xargs|-exec`)
+
+// showsFiles says whether the output can hold lines from files that the input
+// does not name. The output then names them.
+func showsFiles(tool contracts.Tool) bool {
+	switch tool.Kind {
+	case "file_search":
+		return search.MatchString(tool.Name)
+	case "shell":
+		return search.MatchString(readable(tool.Input))
+	}
+	return false
+}
+
+func folderOf(tool contracts.Tool) string {
+	if tool.Cwd == nil {
+		return ""
+	}
+	return *tool.Cwd
+}
+
+// hidesOrigin says whether nobody can tell where the output comes from.
+func hidesOrigin(effect contracts.Effect) bool {
+	return effect.Type == "execute" && effect.Certainty != "exact"
+}
+
+func bringsContent(effect contracts.Effect) bool {
+	return effect.Type == "read" || effect.Type == "fetch_external" || hidesOrigin(effect)
 }
 
 // readLabels returns the labels of everything that these effects read.
@@ -404,7 +452,7 @@ func readLabels(effects []contracts.Effect) []string {
 	var labels []string
 	for _, effect := range effects {
 		if effect.Type == "read" || effect.Type == "fetch_external" {
-			labels = append(labels, effect.Target.Labels...)
+			labels = append(labels, withoutOwn(effect.Target.Labels)...)
 		}
 		if effect.Type == "fetch_external" {
 			labels = append(labels, "untrusted_content")
