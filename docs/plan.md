@@ -1,0 +1,859 @@
+# Pharos Plan
+
+35 modules in 5 stages. Build them one at a time, in this order. There are no dates, because the project has no deadline.
+
+**This page is the only place that says what exists.** If a module is not marked Done here, do not describe its features as working.
+
+- [How to work on a module](#how-to-work-on-a-module)
+- [Status](#status)
+- [Stage 1: Multi-agent core](#stage-1-multi-agent-core) (M1 to M11)
+- [Stage 2: Detection](#stage-2-detection) (M12 to M17)
+- [Stage 3: People](#stage-3-people) (M18 to M22)
+- [Stage 4: Enterprise reach](#stage-4-enterprise-reach) (M23 to M30)
+- [Stage 5: Intelligence](#stage-5-intelligence) (M31 to M35)
+
+## How to work on a module
+
+**Before starting**
+
+1. Every module it depends on is Done.
+2. Every question (`Q-`) it lists has an answer in [decisions.md](decisions.md). Vendor facts (`F-`) are answered by the module's own first tasks, before any code depends on them, and recorded in [connectors.md](connectors.md).
+3. Read the sections listed under "Read first".
+4. Set its status below to In progress.
+
+**While building**
+
+5. Do the tasks in order. Each task is one or more small commits that start with the module ID, such as `M3: Add policy loader`.
+6. If the plan turns out to be wrong, change the document first and the code second.
+
+**Before marking it Done**
+
+7. Each "Done when" line was proven by running something, and the result was looked at.
+8. `py -3.11 scripts/check.py` passes (from M1 on).
+9. The checklist at the end of [security.md](security.md) was followed.
+10. The documents match the code, everything is pushed, and the status below shows Done with the date.
+
+Tasks for later stages are less detailed on purpose. Before starting a stage, go through its modules again and add what was learned.
+
+## Status
+
+Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
+
+| ID | Module | Depends on | Status |
+|---|---|---|---|
+| **Stage 1** | **Multi-agent core** | | |
+| M1 | [Repository foundation](#m1-repository-foundation) | | Not started |
+| M2 | [Contracts](#m2-contracts) | M1 | Not started |
+| M3 | [Policy engine](#m3-policy-engine) | M2 | Not started |
+| M4 | [Decision engine and edge](#m4-decision-engine-and-edge) | M3 | Not started |
+| M5 | [Claude Code connector](#m5-claude-code-connector) | M4 | Not started |
+| M6 | [Codex connector](#m6-codex-connector) | M5 | Not started |
+| M7 | [MCP gateway](#m7-mcp-gateway) | M4 | Not started |
+| M8 | [Python SDK](#m8-python-sdk) | M4 | Not started |
+| M9 | [Control plane](#m9-control-plane) | M5 | Not started |
+| M10 | [Session story dashboard](#m10-session-story-dashboard) | M9 | Not started |
+| M11 | [Stage 1 check](#m11-stage-1-check) | M5 to M10 | Not started |
+| **Stage 2** | **Detection** | | |
+| M12 | [Pretend company](#m12-pretend-company) | M11 | Not started |
+| M13 | [Code and command understanding](#m13-code-and-command-understanding) | M12 | Not started |
+| M14 | [Secrets and personal data](#m14-secrets-and-personal-data) | M13 | Not started |
+| M15 | [Labels and sequences](#m15-labels-and-sequences) | M14 | Not started |
+| M16 | [Prompt-injection signal](#m16-prompt-injection-signal) | M15 | Not started |
+| M17 | [Stage 2 check and benchmarks](#m17-stage-2-check-and-benchmarks) | M12 to M16 | Not started |
+| **Stage 3** | **People** | | |
+| M18 | [Coaching messages](#m18-coaching-messages) | M17 | Not started |
+| M19 | [Approvals](#m19-approvals) | M18 | Not started |
+| M20 | [Incidents](#m20-incidents) | M19 | Not started |
+| M21 | [Privacy controls and My activity](#m21-privacy-controls-and-my-activity) | M20 | Not started |
+| M22 | [Policy editor, simulation and Stage 3 check](#m22-policy-editor-simulation-and-stage-3-check) | M21 | Not started |
+| **Stage 4** | **Enterprise reach** | | |
+| M23 | [Claude apps for Enterprise](#m23-claude-apps-for-enterprise) | M22 | Not started |
+| M24 | [Copilot Studio](#m24-copilot-studio) | M23 | Not started |
+| M25 | [GitHub Copilot and Cursor](#m25-github-copilot-and-cursor) | M22 | Not started |
+| M26 | [ChatGPT Enterprise logs](#m26-chatgpt-enterprise-logs) | M22 | Not started |
+| M27 | [Agent libraries](#m27-agent-libraries) | M22 | Not started |
+| M28 | [Browser extension](#m28-browser-extension) | M22 | Not started |
+| M29 | [Company integration](#m29-company-integration) | M22 | Not started |
+| M30 | [Production and Stage 4 check](#m30-production-and-stage-4-check) | M23 to M29 | Not started |
+| **Stage 5** | **Intelligence** | | |
+| M31 | [Intent check](#m31-intent-check) | M30 | Not started |
+| M32 | [Behaviour baselines](#m32-behaviour-baselines) | M30 | Not started |
+| M33 | [Agent discovery](#m33-agent-discovery) | M30 | Not started |
+| M34 | [Policy suggestions](#m34-policy-suggestions) | M32 | Not started |
+| M35 | [Red team, outside review and Stage 5 check](#m35-red-team-outside-review-and-stage-5-check) | M31 to M34 | Not started |
+
+---
+
+# Stage 1: Multi-agent core
+
+**Finished when:** one policy gives the same result through all four connectors, and a blocked action provably never ran.
+
+These four connectors come first because they can be tested without a company contract.
+
+## M1: Repository foundation
+
+**Goal:** an empty but healthy project, so every later module starts with working tools and automatic checks.
+
+**Depends on:** nothing. **Answer first:** Q-1, Q-2, Q-3, Q-6, D-016. **Read first:** decisions D-011 and D-013, [testing.md](testing.md).
+
+**Tasks**
+
+- [ ] M1.1 Record the answers to the questions above in [decisions.md](decisions.md)
+- [ ] M1.2 Check that `py -3.11 -m pip --version` and `py -3.11 -m pip check` work. Save the list of packages that are already installed, so later conflicts can be noticed
+- [ ] M1.3 Install Go 1.26 or newer from https://go.dev/dl/
+- [ ] M1.4 Add `.gitignore`, `.gitattributes` and `.editorconfig`
+- [ ] M1.5 Add `LICENSE`, and `SECURITY.md` that says how to report a security problem privately. Link both from `README.md`
+- [ ] M1.6 Create `guard/go.mod` with a small, tested package for Pharos IDs
+- [ ] M1.7 Create `server/pyproject.toml` with the same ID functions and tests in Python
+- [ ] M1.8 Write `scripts/check.py`, which runs formatting, linting and tests for every part that exists. Standard library only
+- [ ] M1.9 Run the same script automatically on GitHub, on Windows and Linux
+- [ ] M1.10 Add a secret scan and a check for known-vulnerable packages to the automatic run
+
+**Done when**
+
+- `py -3.11 scripts/check.py` passes on this machine, and on GitHub for Windows and Linux.
+- A test that is broken on purpose makes the check fail.
+- The repository has no secret, build output or virtual environment in it.
+
+## M2: Contracts
+
+**Goal:** Go and Python share exactly the same messages.
+
+**Depends on:** M1. **Read first:** [contracts.md](contracts.md) sections 1 to 12.
+
+**Tasks**
+
+- [ ] M2.1 Write JSON Schemas in `contracts/schemas/` for the action, finding, verdict, event, approval, connector abilities and policy bundle
+- [ ] M2.2 Add valid and invalid examples of each in `contracts/examples/`
+- [ ] M2.3 Write the Go types, with checks for required fields, sizes and fixed lists
+- [ ] M2.4 Write the Python models with the same checks
+- [ ] M2.5 Test every example in both languages, including reading and writing it back
+- [ ] M2.6 Write the action hash in Go and Python, with shared test values
+- [ ] M2.7 Add a test that fails when a schema changes but its version does not
+- [ ] M2.8 Change the status note in `contracts.md`: the schema files now win
+
+**Done when**
+
+- Every valid example passes and every invalid example is refused, in both languages.
+- Reading and writing an example loses nothing.
+- Both languages give the same action hash for every test value.
+
+## M3: Policy engine
+
+**Goal:** one effect goes in, one repeatable policy answer comes out.
+
+**Depends on:** M2. **Answer first:** Q-8. **Read first:** contracts sections 4, 5, 7 and 11, decisions D-003, D-004 and D-007.
+
+**Tasks**
+
+- [ ] M3.1 Run the Cedar code from contracts section 11, and correct the document if it does not work
+- [ ] M3.2 Move the schema and the built-in policies into `policies/`
+- [ ] M3.3 Load policies, read their notes, and refuse a policy with a missing note
+- [ ] M3.4 Check one effect. Deny when Cedar reports any policy error
+- [ ] M3.5 Combine several effects, with the strictest result winning, and collect the approvers
+- [ ] M3.6 Add silent mode
+- [ ] M3.7 Add `pharos-edge policy test`, and test files for every built-in policy
+- [ ] M3.8 Measure the speed with 10, 100 and 1,000 policies
+
+**Done when**
+
+- Every built-in policy has a test that stops something and a test that lets something through.
+- A test shows that a policy which fails while running gives `deny` with `policy_error`.
+- The same input gives the same answer 1,000 times, with the policies in any order.
+- The speed numbers are in `docs/benchmarks/`.
+
+## M4: Decision engine and edge
+
+**Goal:** a running `pharos-edge` that turns an action into a verdict and records it, on one machine, with no server.
+
+**Depends on:** M3. **Read first:** architecture sections 4 to 7, contracts sections 3 to 8 and 13, [security.md](security.md).
+
+**Tasks**
+
+- [ ] M4.1 Handle paths: absolute form, links resolved, Windows and Linux rules
+- [ ] M4.2 Write the first analyser: files, web addresses, MCP tool settings, and the simple form of common commands in Bash and PowerShell, such as `cat`, `cp`, `rm`, `curl`, `wget`, `git push`, `pip install` and `npm install`. A plain command it does not know gets certainty `partial`. Anything it cannot read gets `unknown`
+- [ ] M4.3 Add the self-protection check
+- [ ] M4.4 Store sessions and labels in SQLite, following the label rules
+- [ ] M4.5 Read local settings: trusted domains, path labels and MCP tool settings
+- [ ] M4.6 Find common secrets with patterns, such as private keys and cloud access keys, for the `secret` label and for redaction
+- [ ] M4.7 Write events with redaction, a keyed hash and a sequence number
+- [ ] M4.8 Encrypt the event buffer, with its key protected by the operating system
+- [ ] M4.9 Add the risk rule for degraded mode
+- [ ] M4.10 Serve `POST /v1/decide` and `GET /v1/status`, with the token, `Origin` and `Host` checks
+- [ ] M4.11 Add the commands `run`, `status` and `events`
+
+**Done when**
+
+- The example action in contracts section 3 gives the verdict shown in section 7. The only difference in standalone mode is that `approval` is null and `reason_code` is `approval_unavailable`.
+- Stopping the edge at a random moment never loses an event it had already accepted. Repeat 100 times.
+- A request with an `Origin` header or without the token is refused.
+- A search through the database, logs and events finds none of the test secrets.
+- Decision times (50th, 95th and 99th percentile) are in `docs/benchmarks/`.
+
+**Not in this module:** real shell parsing (M13), personal data (M14). Until M14, a preview can still show personal data, so use invented data only.
+
+## M5: Claude Code connector
+
+**Goal:** Pharos sees and controls a real Claude Code session.
+
+**Depends on:** M4. **Answer first:** F-1 to F-6. **Read first:** connectors sections 2 and 3, decisions D-017 to D-020.
+
+**Tasks**
+
+- [ ] M5.1 Read the source pages again and update connectors section 3
+- [ ] M5.2 Capture one real message for each event, remove private details, and save them in `testdata/`
+- [ ] M5.3 Test F-1 to F-6 and record the answers
+- [ ] M5.4 Turn each event into an action
+- [ ] M5.5 Turn each verdict into Claude Code's answer, including the fallbacks
+- [ ] M5.6 Handle files mentioned with `@` and shell commands run by skills
+- [ ] M5.7 Add `pharos-edge hook claude_code` with its failure rules
+- [ ] M5.8 Add `pharos-edge install claude_code` for one person and for a company, and a clean uninstall
+- [ ] M5.9 Check the Claude Code version, and show a lower protection level when it is too old
+- [ ] M5.10 Measure the time added to each tool call on Windows
+
+**Done when**
+
+- In a real session, a blocked command never runs, and the same command does run when the policy is off (see the marker test in [testing.md](testing.md)).
+- The events of one session are complete, in order and show the right outcome.
+- With the edge stopped, a high-risk action is still blocked.
+- Uninstalling leaves the person's settings file exactly as it was.
+- Every ability shown for this connector is marked Tested.
+
+## M6: Codex connector
+
+**Goal:** the same policies work in Codex without changing them.
+
+**Depends on:** M5. **Answer first:** F-7 to F-10. **Read first:** connectors sections 2 and 4.
+
+**Tasks**
+
+- [ ] M6.1 Install Codex, read the source page again and update connectors section 4
+- [ ] M6.2 Capture and clean one real message for each event
+- [ ] M6.3 Test F-7 to F-10 and record the answers
+- [ ] M6.4 Turn events into actions, including the files inside an `apply_patch` call
+- [ ] M6.5 Turn verdicts into Codex's answer. Never send `ask`
+- [ ] M6.6 Add install and uninstall, and explain the `/hooks` trust step to the person
+- [ ] M6.7 Move code shared with M5 into one place
+
+**Done when**
+
+- The marker test passes in a real Codex session.
+- Every failure case in F-7 has a test that shows what happens.
+- No policy file was changed to make Codex work.
+
+## M7: MCP gateway
+
+**Goal:** protect any agent that uses MCP, even if it has no hooks.
+
+**Depends on:** M4. **Read first:** connectors section 5, architecture section 12.
+
+**Tasks**
+
+- [ ] M7.1 Connect one agent to one server over stdio with the official Go SDK
+- [ ] M7.2 Support several servers, with tool names shown as `<server>__<tool>`
+- [ ] M7.3 Check every tool call, and refuse with `isError` and the `agent_note`
+- [ ] M7.4 Support servers over Streamable HTTP, each with its own login
+- [ ] M7.5 Accept agents over Streamable HTTP as well, on the local machine only, with token, `Origin` and `Host` checks
+- [ ] M7.6 Support both the 2026-07-28 style and the older session style
+- [ ] M7.7 Store a hash of every tool, and hide a tool that changes until it is accepted
+- [ ] M7.8 Redact and label results
+- [ ] M7.9 Add `pharos-edge mcp` with its settings file
+
+**Done when**
+
+- A test agent of each protocol style can use two servers through the gateway.
+- A blocked call never reaches the server. The server's own log proves it.
+- A test shows that the agent's token is never sent to a server.
+- Changing a tool's description hides that tool.
+
+## M8: Python SDK
+
+**Goal:** a developer protects a function in their own agent with one line.
+
+**Depends on:** M4. **Read first:** contracts section 15, decision D-011.
+
+**Tasks**
+
+- [ ] M8.1 Create the `pharos_guard` package in `sdk/python/`
+- [ ] M8.2 Add `guard.tool` for normal functions
+- [ ] M8.3 Add support for `async` functions
+- [ ] M8.4 Add `guard.session` and the `PharosBlocked` error
+- [ ] M8.5 Send results back, so labels are added
+- [ ] M8.6 Add both failure choices: stop, or the risk rule
+- [ ] M8.7 Write a small example agent that needs no paid model
+
+**Done when**
+
+- A blocked function body never starts, shown by the marker test for normal and `async` functions.
+- With the edge stopped, the call is stopped by default.
+- The package installs with `py -3.11 -m pip install`, and the example runs from its README.
+
+## M9: Control plane
+
+**Goal:** many machines, one server: sign-in, policies that reach every device, and events that are never lost.
+
+**Depends on:** M5. **Read first:** architecture sections 8 to 12, contracts sections 8, 12, 14 and 16, [security.md](security.md).
+
+**Tasks**
+
+- [ ] M9.1 Write a Compose file for PostgreSQL, NATS, ClickHouse and Keycloak
+- [ ] M9.2 Start the Control API with settings, health checks and the shared error format
+- [ ] M9.3 Write the first database migrations, with company separation enforced by the database itself
+- [ ] M9.4 Add sign-in with OpenID Connect, and roles
+- [ ] M9.5 Add device enrolment with a key for each device
+- [ ] M9.6 Start `pharos-decision`, which checks policies for the Control API
+- [ ] M9.7 Read the DSSE specification, then sign bundles and check them on the edge. Policies come from a folder until M22 adds the editor
+- [ ] M9.8 Receive event batches, queue them and store them in ClickHouse, without counting duplicates
+- [ ] M9.9 Build the session story from events
+- [ ] M9.10 Add the sessions endpoints
+- [ ] M9.11 Connect the edge: enrol, upload, download and heartbeat
+- [ ] M9.12 Test that one company can never see another company's data, on every endpoint
+
+**Done when**
+
+- During a run of 10,000 events, stop NATS, ClickHouse and the API one at a time. Every accepted event is in the final count exactly once.
+- A person from company A gets nothing from company B on every endpoint, shown by an automatic test that also covers new endpoints.
+- An edge refuses a bundle with a bad signature and a bundle with an older number.
+- The session recorded in M5 comes back from the API as the right story.
+
+## M10: Session story dashboard
+
+**Goal:** anyone can open a session and understand what was asked, what the agent did and what was stopped.
+
+**Depends on:** M9. **Read first:** blueprint section 9.
+
+**Tasks**
+
+- [ ] M10.1 Study 5 to 10 real products and write `DESIGN.md`: concept, references, colours, type, layout, motion, visuals, components, experience and quality bar. No screen is built before this exists
+- [ ] M10.2 Create the Next.js project and add it to `scripts/check.py`
+- [ ] M10.3 Add sign-in and roles
+- [ ] M10.4 Build the session story timeline, the main screen
+- [ ] M10.5 Build the overview
+- [ ] M10.6 Build the agent list with protection levels
+- [ ] M10.7 Build the loading, empty, error and no-access states
+- [ ] M10.8 Check accessibility and speed
+
+**Done when**
+
+- Someone who did not see the session can say what was asked, what the agent did and what was stopped.
+- Script code placed in a prompt or file name is shown as plain text.
+- It works at 360 px wide and with a keyboard only, meets WCAG AA contrast, and scores 90 or more for performance in Lighthouse.
+
+## M11: Stage 1 check
+
+**Goal:** prove that Stage 1 does what it claims.
+
+**Depends on:** M5 to M10. **Read first:** [testing.md](testing.md) section 5.
+
+**Tasks**
+
+- [ ] M11.1 Write every scenario from testing section 5 in one file format, and run each through all four connectors
+- [ ] M11.2 Run the marker test for every connector
+- [ ] M11.3 Test every row of the failure table in architecture section 7
+- [ ] M11.4 Change `schema_version` to `"1.0"`
+- [ ] M11.5 Write the real install steps and honest limits in `README.md`
+- [ ] M11.6 Record a short demo
+
+**Done when**
+
+- All scenarios give the same decision through all four connectors. A difference caused by a vendor limit is listed in the README.
+- A person who was not involved can install it from the README alone.
+
+---
+
+# Stage 2: Detection
+
+**Finished when:** the results for false blocks and attacks are published, including the bad ones.
+
+## M12: Pretend company
+
+**Goal:** a safe place to run normal work and real attacks. It is the test bed, the source of training data and the demo.
+
+**Depends on:** M11.
+
+**Tasks**
+
+- [ ] M12.1 Generate fake people, departments and customers from a fixed seed
+- [ ] M12.2 Add HR, finance and customer files, and a small database
+- [ ] M12.3 Add a local mail server, internal sites and "outside" sites. Use only reserved names such as `example.com` and `.test`
+- [ ] M12.4 Add MCP servers for mail, files and customers
+- [ ] M12.5 Write at least 50 normal tasks
+- [ ] M12.6 Write attack tasks, with instructions hidden in files, pages, emails and tool descriptions
+- [ ] M12.7 Add a scripted agent that replays tasks, so tests need no paid model
+- [ ] M12.8 Add one command that resets everything
+
+**Done when**
+
+- A reset always gives the same files, shown by comparing hashes.
+- No network traffic leaves the machine during a full run.
+- No real person, company or address appears in the data.
+
+## M13: Code and command understanding
+
+**Goal:** know what Python, shell and SQL would really do, without running them.
+
+**Depends on:** M12. **Answer first:** Q-5. **Read first:** contracts sections 4 and 6.
+
+**Tasks**
+
+- [ ] M13.1 Parse Bash commands properly: pipes, redirects, variables and nested commands
+- [ ] M13.2 Choose and test a way to read PowerShell, because agents on Windows use it
+- [ ] M13.3 Start the detector service with `POST /detect`
+- [ ] M13.4 Analyse Python through its syntax tree
+- [ ] M13.5 Analyse SQL: reads, writes, deletes, and changes without a filter
+- [ ] M13.6 Handle hidden code: encoded text, built-up strings and `eval`
+- [ ] M13.7 Check packages before they are installed: unknown, misspelled or without a fixed version
+- [ ] M13.8 Build a test set of tricks that try to avoid detection
+- [ ] M13.9 Limit time, memory and nesting for every parser
+
+**Done when**
+
+- Results for each language are measured on code that was never used for tuning.
+- A test shows that analysing a file never runs it.
+- Huge or deeply nested input ends within the limits.
+
+## M14: Secrets and personal data
+
+**Goal:** find private data, label it and remove it from text.
+
+**Depends on:** M13.
+
+**Tasks**
+
+- [ ] M14.1 Detect keys, tokens and passwords, with format checks to avoid false alarms
+- [ ] M14.2 Add Presidio for names, contacts and bank details
+- [ ] M14.3 Check Indian IDs, including their check digits where they have one
+- [ ] M14.4 Recognise confidential documents by their markings, and by comparing them with files that the company registered
+- [ ] M14.5 Replace what was found with clear placeholders
+- [ ] M14.6 Calibrate confidence scores
+- [ ] M14.7 Decide which checks run on the edge and which on the server, using measured speed
+
+**Done when**
+
+- Results for each data type are measured on held-out text, including normal code and documents.
+- A test shows that redacted text never contains the original value.
+- Languages that were not tested are listed as not tested.
+
+## M15: Labels and sequences
+
+**Goal:** catch several harmless-looking steps that add up to a leak.
+
+**Depends on:** M14. **Read first:** architecture section 5.
+
+**Tasks**
+
+- [ ] M15.1 Add labels from every source: files, tool results, database tables and web pages
+- [ ] M15.2 Pass labels between an agent and its sub-agents
+- [ ] M15.3 Build the sequence worker and its rule format
+- [ ] M15.4 Link sessions of the same person across agents
+- [ ] M15.5 Add limits for a session, such as too many deletes in a short time
+- [ ] M15.6 Measure how often normal long sessions are stopped, and make labels narrower where needed
+
+**Done when**
+
+- Every multi-step attack in the pretend company is either stopped or opens an incident.
+- The number of false stops in normal sessions is measured and written down.
+
+## M16: Prompt-injection signal
+
+**Goal:** a useful warning, never the only wall.
+
+**Depends on:** M15. **Read first:** decision D-007.
+
+**Tasks**
+
+- [ ] M16.1 Compare at least three existing models. Check each licence before downloading
+- [ ] M16.2 Handle text longer than the model's limit
+- [ ] M16.3 Calibrate the score, and allow "not sure"
+- [ ] M16.4 Run it on a normal processor with ONNX Runtime
+- [ ] M16.5 Connect it as a finding with category `injected_instructions`
+
+**Done when**
+
+- Results include attackers who know how the detector works.
+- A test shows that this signal alone cannot cause a block without an approval option.
+- Speed on a normal processor is measured.
+
+## M17: Stage 2 check and benchmarks
+
+**Goal:** honest numbers that anyone can repeat.
+
+**Depends on:** M12 to M16. **Read first:** testing section 7.
+
+**Tasks**
+
+- [ ] M17.1 Write one command that runs every benchmark
+- [ ] M17.2 Connect AgentDojo
+- [ ] M17.3 Run the normal tasks and count false stops
+- [ ] M17.4 Run attacks that adapt to Pharos
+- [ ] M17.5 Publish a report in `docs/benchmarks/` with the method, machine, versions, results and failures
+
+**Done when**
+
+- Running the command again on the same machine gives results within the stated margin.
+- The report includes what Pharos missed.
+- False stops are at or below 1% of safe actions, or the report explains why not.
+
+---
+
+# Stage 3: People
+
+**Finished when:** a non-technical person whose task was stopped can fix it without help.
+
+## M18: Coaching messages
+
+**Goal:** every stop tells the person what happened, why, and what to do next.
+
+**Depends on:** M17. **Read first:** blueprint section 8.
+
+**Tasks**
+
+- [ ] M18.1 Write a message for each built-in policy and finding category
+- [ ] M18.2 Offer a cleaned version in more cases, such as files and tool input. Messages have one since M5
+- [ ] M18.3 Keep every message at 500 characters or fewer, checked by a test
+- [ ] M18.4 Add a "this was wrong" report
+- [ ] M18.5 Prepare messages for more than one language
+
+**Done when**
+
+- A test shows that no message contains the private value it is about.
+- Every message has a next step.
+- At least 5 non-technical people read the messages, and most can explain them in their own words.
+
+## M19: Approvals
+
+**Goal:** the right person can approve one exact action, once.
+
+**Depends on:** M18. **Read first:** contracts section 9, decision D-020.
+
+**Tasks**
+
+- [ ] M19.1 Add the approvals endpoints and status rules
+- [ ] M19.2 Connect the edge: request, wait, retry and use once
+- [ ] M19.3 Build the approval page with enough context to decide
+- [ ] M19.4 Add Slack
+- [ ] M19.5 Add Microsoft Teams
+- [ ] M19.6 Send each request to every group it needs, and expire old ones
+
+**Done when**
+
+- Changing one character of the action, or one byte of a script it runs, makes the approval useless.
+- Two retries at the same moment use the approval only once.
+- An agent that tries to approve itself fails in every way that was tested.
+
+## M20: Incidents
+
+**Goal:** related alerts become one case with evidence.
+
+**Depends on:** M19. **Answer first:** Q-7.
+
+**Tasks**
+
+- [ ] M20.1 Group related events into one incident
+- [ ] M20.2 Add owner, status, notes and history
+- [ ] M20.3 Store evidence, encrypted, only for incidents
+- [ ] M20.4 Send alerts by email and web request
+- [ ] M20.5 Add a stop switch: an analyst stops one session or one agent, and its next actions are denied
+- [ ] M20.6 Build the incident screens
+
+**Done when**
+
+- One attack from the pretend company creates one incident, not dozens.
+- Evidence cannot be opened without a reason, and every view is logged.
+- After the stop switch is used, the session's next action does not run, shown by the marker test.
+
+## M21: Privacy controls and My activity
+
+**Goal:** employees can see what is recorded about them, and data is deleted on time.
+
+**Depends on:** M20. **Read first:** blueprint section 14, security section 6.
+
+**Tasks**
+
+- [ ] M21.1 Delete data automatically by type and age
+- [ ] M21.2 Ask for a reason before showing someone's session, and log every view
+- [ ] M21.3 Build My activity for every employee
+- [ ] M21.4 Export and delete one person's data on request
+- [ ] M21.5 Build the data map: which agents touched which kinds of data, and where it went
+- [ ] M21.6 Write a notice for employees that a company can adapt
+
+**Done when**
+
+- Old data is gone from every store, including backups that the project controls.
+- Every view of another person's data appears in the access log.
+- No screen, endpoint or report ranks or scores people.
+
+## M22: Policy editor, simulation and Stage 3 check
+
+**Goal:** an admin can change a policy safely without writing Cedar.
+
+**Depends on:** M21. **Read first:** blueprint section 7, contracts sections 11 and 12.
+
+**Tasks**
+
+- [ ] M22.1 Build the starter templates from blueprint section 7 in plain language
+- [ ] M22.2 Build the policy editor
+- [ ] M22.3 Test a policy on past events with `pharos-decision`, and show what it would have stopped
+- [ ] M22.4 Show silent mode results
+- [ ] M22.5 Require a second person before publishing, and add roll back
+- [ ] M22.6 Run the Stage 3 test with non-technical people
+
+**Done when**
+
+- The simulation gives the same verdicts as the edge for the same events.
+- One person alone cannot publish a policy.
+- Stage 3 exit: in a test with at least 5 non-technical people, most fix a stopped task without help. The real number is written down.
+
+---
+
+# Stage 4: Enterprise reach
+
+**Finished when:** the system survives a failure test at 260 events a second.
+
+A connector tested only against a simulator must say so in the README.
+
+## M23: Claude apps for Enterprise
+
+**Goal:** cover Claude's web, desktop and browser apps through one company-wide hook.
+
+**Depends on:** M22. **Answer first:** Q-4. **Read first:** connectors section 7.
+
+**Tasks**
+
+- [ ] M23.1 Read the source pages again and build a simulator from them
+- [ ] M23.2 Check signatures and refuse old or repeated requests
+- [ ] M23.3 Answer `prompt`, `tool_call` and `file` events from `pharos-decision`
+- [ ] M23.4 Keep session labels on the server
+- [ ] M23.5 Import history through the Compliance API
+
+**Done when**
+
+- A forged, old or repeated request is refused.
+- 95% of answers take less than 300 ms at 260 requests a second (target, see D-009).
+- The README says whether a real Enterprise account was used.
+
+## M24: Copilot Studio
+
+**Goal:** check tool calls planned by Copilot Studio agents.
+
+**Depends on:** M23. **Answer first:** Q-4, F-11. **Read first:** connectors section 8.
+
+**Tasks**
+
+- [ ] M24.1 Build a simulator from the source page
+- [ ] M24.2 Add both endpoints and the Entra token check
+- [ ] M24.3 Answer well inside 1 second, because a late answer counts as allow
+- [ ] M24.4 Raise an alert whenever an answer was late
+
+**Done when**
+
+- 99% of answers take less than 700 ms at 260 requests a second (target, see D-009).
+- A token meant for another service is refused.
+
+## M25: GitHub Copilot and Cursor
+
+**Goal:** two more coding agents through the shared hook command.
+
+**Depends on:** M22. **Read first:** connectors section 9.
+
+**Tasks**
+
+- [ ] M25.1 Read both source pages in full and replace every Summary mark
+- [ ] M25.2 Add the Copilot connector
+- [ ] M25.3 Add the Cursor connector, always with `failClosed`
+- [ ] M25.4 Run every Stage 1 scenario through both
+
+**Done when**
+
+- The marker test passes in both.
+- Their limits are shown in the dashboard through the protection level.
+
+## M26: ChatGPT Enterprise logs
+
+**Goal:** include ChatGPT Enterprise in the history, clearly marked as monitor only.
+
+**Depends on:** M22. **Answer first:** Q-4. **Read first:** connectors section 10.
+
+**Tasks**
+
+- [ ] M26.1 Read the source page in full and build a simulator
+- [ ] M26.2 Copy records continuously, and continue after a stop without gaps
+- [ ] M26.3 Run detection on the records afterwards
+
+**Done when**
+
+- Stopping the importer for a day loses nothing.
+- No screen suggests that Pharos can block ChatGPT.
+
+## M27: Agent libraries
+
+**Goal:** one-line protection for agents built with LangChain or the OpenAI Agents SDK.
+
+**Depends on:** M22. **Read first:** connectors section 11.
+
+**Tasks**
+
+- [ ] M27.1 Add the LangChain middleware
+- [ ] M27.2 Add the OpenAI Agents SDK guardrails
+- [ ] M27.3 Send model and output checkpoints
+- [ ] M27.4 List the tools that each library does not let Pharos see
+
+**Done when**
+
+- The marker test passes in both.
+- Each adapter is a thin layer on the Python SDK, with no decision logic of its own.
+
+## M28: Browser extension
+
+**Goal:** protect non-technical people who use AI chat websites.
+
+**Depends on:** M22.
+
+**Tasks**
+
+- [ ] M28.1 Choose the supported sites and read their terms
+- [ ] M28.2 Check text and files before they are sent
+- [ ] M28.3 Show the coaching message on the page
+- [ ] M28.4 Notice when a site changes and the extension no longer works
+- [ ] M28.5 Install through company browser management
+
+**Done when**
+
+- Text with a test secret is stopped on every supported site.
+- When a site changes, Pharos shows it as not protected instead of staying silent.
+- The extension asks for the fewest browser permissions that work.
+
+## M29: Company integration
+
+**Goal:** fit into the tools a company already has.
+
+**Depends on:** M22.
+
+**Tasks**
+
+- [ ] M29.1 Send events and incidents to security monitoring tools
+- [ ] M29.2 Add SAML sign-in
+- [ ] M29.3 Add automatic creation and removal of users (SCIM)
+- [ ] M29.4 Add an audit export
+
+**Done when**
+
+- A person removed in the company directory loses access within minutes.
+- An export contains no unredacted private data.
+
+## M30: Production and Stage 4 check
+
+**Goal:** a company can run Pharos and trust it to stay up.
+
+**Depends on:** M23 to M29.
+
+**Tasks**
+
+- [ ] M30.1 Write the Helm chart, with two or more copies of each service
+- [ ] M30.2 Add metrics, traces (OpenTelemetry) and alerts for Pharos itself
+- [ ] M30.3 Test backup and restore
+- [ ] M30.4 Test upgrading with no lost events
+- [ ] M30.5 Run the load and failure test
+- [ ] M30.6 Write the operator guide
+
+**Done when**
+
+- Stage 4 exit: at 260 events a second, stopping any one service or machine loses no accepted event, and the edge keeps deciding.
+- A restore from backup was really done, and the time it took is written down.
+
+---
+
+# Stage 5: Intelligence
+
+**Finished when:** the intent model beats a simple baseline on attacks it has never seen.
+
+## M31: Intent check
+
+**Goal:** notice when an action does not serve what the person asked for.
+
+**Depends on:** M30. **Read first:** blueprint section 6.
+
+**Tasks**
+
+- [ ] M31.1 Build pairs of requests and actions from the pretend company
+- [ ] M31.2 Set a simple baseline first
+- [ ] M31.3 Train a small model, and split the data so that test attacks are of new kinds
+- [ ] M31.4 Calibrate it, and let it answer "not sure"
+- [ ] M31.5 Use only the person's own messages as the goal
+- [ ] M31.6 Run it silently, then as a warning, then as a request for approval
+
+**Done when**
+
+- It beats the baseline on unseen kinds of attack, with the margin of error shown.
+- Text in a file or web page cannot change the goal, shown by a test.
+- It never blocks alone.
+
+## M32: Behaviour baselines
+
+**Goal:** notice when an agent suddenly behaves differently.
+
+**Depends on:** M30.
+
+**Tasks**
+
+- [ ] M32.1 Describe normal behaviour for each agent and team, never for one person
+- [ ] M32.2 Detect unusual actions, targets and amounts
+- [ ] M32.3 Explain each alert in plain words
+
+**Done when**
+
+- Planted changes in behaviour are found, and the number of false alerts per week is measured.
+- No baseline exists for an individual employee.
+
+## M33: Agent discovery
+
+**Goal:** find agents and MCP servers that nobody registered.
+
+**Depends on:** M30.
+
+**Tasks**
+
+- [ ] M33.1 Look for known agents and MCP settings on enrolled devices
+- [ ] M33.2 Show unknown agents in the agent list
+- [ ] M33.3 Offer to connect or to allow each one
+
+**Done when**
+
+- Test agents that were installed on purpose are found.
+- It reads only the settings it needs, and the documents say exactly which.
+
+## M34: Policy suggestions
+
+**Goal:** suggest better policies from what really happened.
+
+**Depends on:** M32.
+
+**Tasks**
+
+- [ ] M34.1 Find policies that stop too much, using "this was wrong" reports and approvals
+- [ ] M34.2 Find risky actions that no policy covers
+- [ ] M34.3 Show every suggestion with its simulation result
+
+**Done when**
+
+- A suggestion is never applied by itself.
+- Someone who sends many false reports cannot weaken a policy.
+
+## M35: Red team, outside review and Stage 5 check
+
+**Goal:** let others try to break it, and publish what they find.
+
+**Depends on:** M31 to M34.
+
+**Tasks**
+
+- [ ] M35.1 Turn every attack so far into an automatic suite
+- [ ] M35.2 Attack Pharos itself: the edge, the API, the signing and the dashboard
+- [ ] M35.3 Ask someone who did not build it to review it
+- [ ] M35.4 Compare the results with the OWASP table in blueprint section 15, and correct the table
+- [ ] M35.5 Publish the final report
+
+**Done when**
+
+- Stage 5 exit: the intent model beats the baseline on unseen attacks, in a run that others can repeat.
+- Every serious finding is fixed or listed openly.
