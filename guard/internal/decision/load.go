@@ -48,8 +48,8 @@ const directionSigns = "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
 //go:embed policies
 var policyFiles embed.FS
 
-// Engine answers questions with a fixed set of policies. Many goroutines can
-// use one engine at the same time, because nothing in it changes.
+// Engine answers questions with a fixed set of policies. Many requests can use
+// one engine at the same time, because nothing in it changes.
 type Engine struct {
 	enforce policyList
 	silent  policyList

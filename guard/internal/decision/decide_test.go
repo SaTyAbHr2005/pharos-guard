@@ -99,6 +99,14 @@ func TestDecide(t *testing.T) {
 	}
 }
 
+func TestNoResultIsDenied(t *testing.T) {
+	for name, results := range map[string][]rule{"nothing": nil, "a rule without an ID": {{}}} {
+		if got := combine(results); got.Decision != "deny" || got.Approvers != nil {
+			t.Errorf("%s: got %+v", name, got)
+		}
+	}
+}
+
 func TestMessageComesFromTheLowestID(t *testing.T) {
 	named := func(id string) contracts.Policy {
 		return policy(id, `@what("`+id+`") @why("Y") @next("N")`, forbidAll)

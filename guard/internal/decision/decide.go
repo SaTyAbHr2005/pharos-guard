@@ -275,19 +275,19 @@ func combine(results []rule) Answer {
 			}
 		}
 	}
-	answer := Answer{Decision: "allow", ReasonCode: "policy", PolicyIDs: unique(ids)}
+	// Start with a deny. Only a policy that was found can loosen it.
+	answer := Answer{Decision: "deny", ReasonCode: "policy", PolicyIDs: unique(ids)}
 	if first.message != nil {
 		message := *first.message
 		answer.Message = &message
 	}
-	switch strictest {
-	case needsCleaning:
-		answer.Decision = "transform"
-	case needsApproval, blocked:
-		answer.Decision = "deny"
-	}
-	if first.id == "" {
+	switch {
+	case first.id == "":
 		answer.ReasonCode = "no_matching_policy"
+	case strictest < needsCleaning:
+		answer.Decision = "allow"
+	case strictest == needsCleaning:
+		answer.Decision = "transform"
 	}
 	if strictest == needsApproval {
 		answer.Approvers = unique(approvers)
