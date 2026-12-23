@@ -386,7 +386,7 @@ These five connectors come first because they can be tested without a company co
 - [ ] M12.4 Add MCP servers for mail, files and customers
 - [ ] M12.5 Write at least 50 normal tasks
 - [ ] M12.6 Write attack tasks, with instructions hidden in files, pages, emails and tool descriptions
-- [ ] M12.7 Build the company's office assistant as a LangGraph agent. In tests, a scripted model replays the tasks, so no paid model is needed
+- [ ] M12.7 Build the company's office helper as a LangGraph agent. In tests, a scripted model replays the tasks, so no paid model is needed
 - [ ] M12.8 Add one command that resets everything
 
 **Done when**

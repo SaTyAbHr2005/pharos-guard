@@ -287,7 +287,7 @@ So a faster language could save at most about 20 ms for each action. Rust was no
 | Place | Use | Module |
 |---|---|---|
 | Python SDK | A middleware that protects LangChain and LangGraph agents | M8, moved up from M27 |
-| Pretend company | Its office assistant is a LangGraph agent. Normal tasks and attacks run through it | M12 |
+| Pretend company | Its office helper is a LangGraph agent. Normal tasks and attacks run through it | M12 |
 
 **Where it is never used:** the decision engine. A language model never decides whether an action is allowed (D-003, D-007).
 
