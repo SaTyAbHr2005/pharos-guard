@@ -48,6 +48,10 @@ What each one lets Pharos see and stop is listed in [connector facts](docs/conne
 - See everything that happens inside a vendor's own cloud.
 - Replace a sandbox or limited permissions. Pharos is a guardrail and can be bypassed.
 
+## Security
+
+To report a problem privately, see [SECURITY.md](SECURITY.md).
+
 ## Licence
 
-Not chosen yet. See question Q-2 in the [decisions](docs/decisions.md#open-questions).
+[Apache-2.0](LICENSE)
