@@ -44,7 +44,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | **Stage 1** | **Multi-agent core** | | |
 | M1 | [Repository foundation](#m1-repository-foundation) | | Done 23 December 2026 |
 | M2 | [Contracts](#m2-contracts) | M1 | Done 23 December 2026 |
-| M3 | [Policy engine](#m3-policy-engine) | M2 | In progress |
+| M3 | [Policy engine](#m3-policy-engine) | M2 | Done 23 December 2026 |
 | M4 | [Decision engine and edge](#m4-decision-engine-and-edge) | M3 | Not started |
 | M5 | [Claude Code connector](#m5-claude-code-connector) | M4 | Not started |
 | M6 | [Codex connector](#m6-codex-connector) | M5 | Not started |
@@ -146,14 +146,14 @@ These five connectors come first because they can be tested without a company co
 
 **Tasks**
 
-- [ ] M3.1 Run the Cedar code from contracts section 11, and correct the document if it does not work
-- [ ] M3.2 Move the schema and the built-in policies into `policies/`
-- [ ] M3.3 Load policies, read their notes, and refuse a policy with a missing note
-- [ ] M3.4 Check one effect. Deny when Cedar reports any policy error
-- [ ] M3.5 Combine several effects, with the strictest result winning, and collect the approvers
-- [ ] M3.6 Add silent mode
-- [ ] M3.7 Add `pharos-edge policy test`, and test files for every built-in policy
-- [ ] M3.8 Measure the speed with 10, 100 and 1,000 policies
+- [x] M3.1 Run the Cedar code from contracts section 11, and correct the document if it does not work
+- [x] M3.2 Move the schema and the built-in policies into `policies/`
+- [x] M3.3 Load policies, read their notes, and refuse a policy with a missing note
+- [x] M3.4 Check one effect. Deny when Cedar reports any policy error
+- [x] M3.5 Combine several effects, with the strictest result winning, and collect the approvers
+- [x] M3.6 Add silent mode
+- [x] M3.7 Add `pharos-edge policy test`, and test files for every built-in policy
+- [x] M3.8 Measure the speed with 10, 100 and 1,000 policies
 
 **Done when**
 
