@@ -1,0 +1,52 @@
+// Everything a Pharos policy can ask about. Explained in docs/contracts.md, section 11.
+namespace Pharos {
+  entity Group;
+  entity User in [Group];
+
+  // What an effect touches. The ID of a target is the same as its value.
+  entity Target = {
+    "kind": String,
+    "value": String,
+    "labels": Set<String>,
+  };
+
+  // A person's message. It has no tool.
+  type PromptContext = {
+    "labels": Set<String>,
+    "finding_categories": Set<String>,
+    "degraded": Bool,
+    "connector": String,
+    "agent_product": String,
+  };
+
+  type EffectContext = {
+    "labels": Set<String>,
+    "finding_categories": Set<String>,
+    "degraded": Bool,
+    "connector": String,
+    "agent_product": String,
+    "certainty": String,
+    "tool_kind": String,
+    "tool_name": String,
+    "mcp_server"?: String,
+  };
+
+  action "submit_prompt" appliesTo {
+    principal: User,
+    resource: Target,
+    context: PromptContext,
+  };
+
+  // Use this group in a policy to mean every effect below, but not a message.
+  action "any_effect";
+
+  action "read", "fetch_external", "write", "delete", "execute",
+         "send_external", "install_package", "change_permissions",
+         "change_persistence", "spend"
+  in ["any_effect"]
+  appliesTo {
+    principal: User,
+    resource: Target,
+    context: EffectContext,
+  };
+}

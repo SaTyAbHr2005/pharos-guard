@@ -2,7 +2,7 @@
 
 The exact names, fields and rules that every part of Pharos shares. For the big picture read [architecture.md](architecture.md), and for the reasons read [decisions.md](decisions.md).
 
-> **For messages, the schema files in `contracts/schemas/` win and this document explains them (D-012).** Valid and invalid examples are in `contracts/examples/`. The policies, commands and server API below are designs until their module is Done in [plan.md](plan.md).
+> **For messages, the schema files in `contracts/schemas/` win and this document explains them (D-012).** Valid and invalid examples are in `contracts/examples/`. In the same way, the files in `policies/` win for policies. The commands and server API below are designs until their module is Done in [plan.md](plan.md).
 
 **Do not add, rename or drop a field in code before changing it here.**
 
@@ -303,7 +303,7 @@ The engine's answer to one action.
 |---|---|
 | `policy` | A policy decided |
 | `no_matching_policy` | No policy allowed the action |
-| `policy_error` | A policy failed while running |
+| `policy_error` | A policy failed while running. `policy_ids` names it |
 | `self_protection` | The action would change Pharos itself |
 | `unreadable_action` | The vendor message or the command could not be understood |
 | `degraded` | Something was unavailable, so the risk rule decided |
@@ -514,44 +514,29 @@ The last two depend on how the connector was installed, so `pharos-edge` checks 
 
 ## 11. Policies
 
-Policies are written in Cedar. **The code in this section has not been run yet.** The first task of M3 is to run it and correct it here if needed.
+Policies are written in Cedar. **The files in `policies/` win, and this section explains them.**
 
-### Cedar schema
+| Files | Hold |
+|---|---|
+| [`policies/pharos.cedarschema`](../policies/pharos.cedarschema) | Everything a policy can ask about |
+| `policies/builtin/<policy ID>.cedar` | The built-in policies, one in each file |
+| `policies/tests/<policy ID>.json` | The tests of each built-in policy |
 
-```cedar
-namespace Pharos {
-  entity Group;
-  entity User in Group;
-  entity Target = {
-    "kind": String,
-    "value": String,
-    "labels": Set<String>,
-  };
+### What a policy can ask about
 
-  type EffectContext = {
-    "labels": Set<String>,
-    "finding_categories": Set<String>,
-    "certainty": String,
-    "degraded": Bool,
-    "connector": String,
-    "agent_product": String,
-    "tool_kind": String,
-    "tool_name": String,
-    "mcp_server"?: String,
-  };
+| In Cedar | Holds |
+|---|---|
+| `principal` | The person, `Pharos::User::"<user_id>"`. Ask about a group with `principal in Pharos::Group::"finance"` |
+| `action` | An effect type from section 4, or `submit_prompt` for a person's message. `action in Pharos::Action::"any_effect"` means every effect, but not a message |
+| `resource` | The target of the effect: `resource.kind`, `resource.value` and `resource.labels`. Its ID is the same as its value. A message has the kind `prompt` and an empty value, so its text never reaches a policy |
+| `context.labels` | All labels that count for this decision (section 5) |
+| `context.finding_categories` | The categories of the findings about this action (section 6) |
+| `context.degraded` | True when a detector did not answer |
+| `context.connector`, `context.agent_product` | Where the action came from |
+| `context.certainty`, `context.tool_kind`, `context.tool_name` | Only for effects. A message has no tool |
+| `context.mcp_server` | Only for effects, and only when there is one. Ask `context has mcp_server` first |
 
-  action "submit_prompt", "read", "fetch_external", "write", "delete", "execute",
-         "send_external", "install_package", "change_permissions",
-         "change_persistence", "spend"
-  appliesTo {
-    principal: User,
-    resource: Target,
-    context: EffectContext,
-  };
-}
-```
-
-A person's message is checked with the action `submit_prompt` and a target of kind `prompt`.
+A policy that uses one of the last two rows must say which effects it is about, for example with `any_effect`. Otherwise it is refused.
 
 ### Notes that Pharos reads from a policy
 
@@ -559,23 +544,44 @@ Cedar ignores these notes when it decides. Pharos reads them afterwards.
 
 | Note | On | Meaning | If missing |
 |---|---|---|---|
-| `@id("...")` | All | Unique policy ID | The policy is rejected |
-| `@title("...")` | All | Short plain title | The policy is rejected |
+| `@id("...")` | All | Unique policy ID | The policy is refused |
+| `@title("...")` | All | Short plain title, at most 100 characters | The policy is refused |
 | `@on_deny("...")` | `forbid` | `block`, `ask_approval` or `redact` | `block` |
 | `@approver("...")` | `forbid` with `ask_approval` | `self` or one group name | `security` |
-| `@what`, `@why`, `@next` | `forbid` | The three parts of the message | The policy is rejected |
-| `@notice("...")` | `permit` | Allow, and show this text | No notice |
+| `@what`, `@why`, `@next` | `forbid` | The three parts of the message, with the limits in section 7 | The policy is refused |
+| `@what`, `@why`, `@next` | `permit` | Allow, and show this message as a notice. All three or none | No notice |
+
+### When a policy is refused
+
+1. It is not valid Cedar, does not fit the schema, or is a template.
+2. Its text holds no policy or more than one, its `@id` differs from the ID in the bundle or the file name, or two policies share an ID.
+3. A needed note is missing, or a note has a value that is not allowed.
+4. It has a note that is not in the table above, or one that does nothing on this kind of policy. This catches spelling mistakes.
+
+**One refused policy refuses the whole set.** Leaving out only the broken one could leave a hole that nobody notices.
+
+The schema cannot catch a misspelled label or site inside a rule, because both are plain text. That is why every policy needs a test that it stops something.
 
 ### From Cedar's answer to a verdict
 
 1. Check self-protection first. If a target is Pharos's own program, settings or hook configuration, deny with `self_protection`. No policy can switch this off.
-2. Ask Cedar once per effect, using only policies in `enforce` mode.
-3. **If Cedar reports any policy error, deny with `policy_error`, without approval, and raise an alert.** Cedar skips a policy that fails and carries on, so a broken `forbid` would otherwise let the action through. Approval is not offered, because the broken policy may be one that never allows it.
-4. Denied, with policies listed: read `@on_deny` from each and take the strictest.
-5. Denied, with no policy listed: nothing allowed it. Deny with `no_matching_policy`, approval possible.
-6. Allowed: collect any `@notice` texts.
-7. Combine the results of all effects. The strictest wins. If several policies ask for approval, collect their approvers, and drop `self` as soon as a group is named.
-8. Ask again with `silent` policies included. Record any difference in `silent_policy_ids`. It never changes the verdict.
+2. If the question itself makes no sense, for example an effect type that does not exist, deny with `unreadable_action`, approval possible.
+3. Ask Cedar once per effect, using only policies in `enforce` mode.
+4. **If Cedar reports any policy error, deny with `policy_error`, without approval, and raise an alert.** Cedar skips a policy that fails and carries on, so a broken `forbid` would otherwise let the action through. Approval is not offered, because the broken policy may be one that never allows it. `policy_ids` names the policies that failed.
+5. Denied, with policies listed: read `@on_deny` from each.
+6. Denied, with no policy listed: nothing allowed it. Deny with `no_matching_policy`, approval possible.
+7. Allowed: a `permit` with a message is a notice.
+8. Combine the results of all effects. The strictest wins, and only policies with that result are listed in `policy_ids`, at most 1,000 of them. If any policy is listed, the reason is `policy`.
+9. If approval is possible, collect the approvers. `no_matching_policy` and `unreadable_action` need `security`. Drop `self` as soon as a group is named.
+10. Try each `silent` policy alone, on top of the policies in `enforce` mode. If the decision, the approval or its approvers would change, or a message would appear, add its ID to `silent_policy_ids`. It never changes the verdict.
+
+### Messages that do not come from a policy
+
+| `reason_code` | `what` | `why` | `next` |
+|---|---|---|---|
+| `policy_error` | Pharos stopped this action. | A company policy is broken, so Pharos cannot tell if this is allowed. | Ask the person who manages Pharos to fix the policy, then try again. |
+| `no_matching_policy` | Pharos stopped this action. | No company policy allows it. | Ask for approval, or ask the person who manages Pharos for a policy that allows it. |
+| `unreadable_action` | Pharos stopped this action. | It could not work out what the action would do. | Ask the agent to do it in simpler steps, or ask for approval. |
 
 ### What `redact` does
 
@@ -586,93 +592,53 @@ Cedar ignores these notes when it decides. Pharos reads them afterwards.
 
 ### Built-in policies
 
-```cedar
-@id("base.allow")
-@title("Allow what no other policy stops")
-permit (principal, action, resource);
+| Policy | Stops | Result |
+|---|---|---|
+| `base.allow` | Nothing. It allows what no other policy stops | Allow |
+| `base.unreadable` | Effects with certainty `unknown` | Approval by `security` |
+| `flow.private_data_out` | `send_external` when private data was used | Approval by `security` |
+| `flow.private_data_out_after_untrusted` | The same, when outside content was read as well | Block |
+| `flow.risky_after_untrusted` | `delete`, `change_permissions` and `install_package` after outside content was read | Approval by `self` |
+| `prompt.no_secrets` | A message that holds a password or key | Redact |
 
-@id("base.unreadable")
-@title("Unreadable actions need approval")
-@on_deny("ask_approval")
-@what("Pharos stopped this action.")
-@why("It could not work out what the action would do.")
-@next("Ask the agent to do it in simpler steps, or ask for approval.")
-forbid (principal, action, resource)
-when { context.certainty == "unknown" };
-
-@id("flow.private_data_out")
-@title("Private data needs approval before it leaves")
-@on_deny("ask_approval")
-@what("Pharos stopped data from being sent outside the company.")
-@why("This task has used private or confidential data.")
-@next("Remove the private parts, or ask for approval.")
-forbid (principal, action == Pharos::Action::"send_external", resource)
-when { context.labels.containsAny(["confidential", "personal_data", "secret"]) };
-
-@id("flow.private_data_out_after_untrusted")
-@title("Block private data leaving after outside content was read")
-@on_deny("block")
-@what("Pharos blocked data from being sent outside the company.")
-@why("This task has used private data and also read content from outside, which may contain hidden instructions.")
-@next("Start a new task that does not read the outside content, then try again.")
-forbid (principal, action == Pharos::Action::"send_external", resource)
-when {
-  context.labels.contains("untrusted_content") &&
-  context.labels.containsAny(["confidential", "personal_data", "secret"])
-};
-
-@id("flow.risky_after_untrusted")
-@title("Risky changes after reading outside content need approval")
-@on_deny("ask_approval")
-@approver("self")
-@what("Pharos paused this change.")
-@why("The agent has read content from outside the company, which may contain hidden instructions.")
-@next("Check that you asked for this change, then approve it.")
-forbid (
-  principal,
-  action in [
-    Pharos::Action::"delete",
-    Pharos::Action::"change_permissions",
-    Pharos::Action::"install_package"
-  ],
-  resource
-)
-when { context.labels.contains("untrusted_content") };
-
-@id("prompt.no_secrets")
-@title("Do not send secrets to an agent")
-@on_deny("redact")
-@what("Pharos stopped this message.")
-@why("It contains a password or key.")
-@next("Send the cleaned version, and change the password or key if it was real.")
-forbid (principal, action == Pharos::Action::"submit_prompt", resource)
-when { resource.labels.contains("secret") };
-```
+Private data means one of the labels `confidential`, `personal_data` or `secret`.
 
 ### Policy test file
 
-Every policy has at least one test that it stops something and one that it lets something through.
+One file for each policy, named after it. It holds a list of tests.
 
 ```json
-{
-  "name": "Salary file to an outside site needs approval",
-  "given": {
-    "labels": ["confidential"],
-    "effects": [
-      {
-        "type": "send_external",
-        "target": { "kind": "domain", "value": "files.example.net", "labels": [] },
-        "certainty": "exact"
-      }
-    ]
-  },
-  "expect": {
-    "decision": "deny",
-    "approvers": ["security"],
-    "policy_ids": ["flow.private_data_out"]
+[
+  {
+    "name": "A salary file to an outside site needs approval",
+    "given": {
+      "labels": ["confidential"],
+      "effects": [
+        {
+          "type": "send_external",
+          "target": { "kind": "domain", "value": "files.example.net", "labels": [] },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "approvers": ["security"],
+      "policy_ids": ["flow.private_data_out"]
+    }
   }
-}
+]
 ```
+
+| Part | Rule |
+|---|---|
+| `given` | Either `effects`, or `"prompt": { "labels": [...] }` for a person's message. Optional: `labels`, `finding_categories`, `groups`, `degraded`, `connector`, `agent_product` and `tool` with `kind`, `name` and `mcp_server` |
+| `expect.decision` | `allow`, `transform` or `deny` |
+| `expect.approvers` | The exact list. Leave it out when no approval is possible |
+| `expect.policy_ids` | The exact list |
+
+- A field that does not exist is an error here, unlike in messages. A misspelled field would make the test useless.
+- Every policy needs a test that stops something, a test that lets something through, and a test that names the policy in `policy_ids`.
 
 ## 12. Policy bundle
 
@@ -712,7 +678,7 @@ Every policy has at least one test that it stops something and one that it lets 
 | `pharos-edge run` | Runs the edge in the foreground | M4 |
 | `pharos-edge status` | Shows health, policies and the protection level of each connector | M4 |
 | `pharos-edge events` | Lists local events | M4 |
-| `pharos-edge policy test <folder>` | Runs policy test files | M3 |
+| `pharos-edge policy test [--policies <folder>] <folder>` | Runs policy test files against the built-in policies, or against the policies in a folder | M3 |
 | `pharos-edge hook <connector>` | Called by an agent's hook. Vendor JSON in on stdin, vendor JSON out on stdout | M5 |
 | `pharos-edge install <connector>` | Adds the hook to the agent's settings, `--scope user` or `--scope managed` | M5 |
 | `pharos-edge uninstall <connector>` | Removes the hook and leaves every other setting as it was | M5 |
@@ -726,7 +692,7 @@ They live in `%USERPROFILE%\.pharos\` on Windows and `~/.pharos/` elsewhere. Onl
 | File | Holds |
 |---|---|
 | `settings.json` | The `settings` object from section 12, and the port |
-| `policies/*.cedar` | Policies in standalone mode. The first start copies the built-in ones here, so they can be read and changed |
+| `policies/*.cedar` | Policies in standalone mode, one in each file, named after its ID. The first start copies the built-in ones here, so they can be read and changed |
 | `gateway.json` | The MCP servers behind the gateway. It names where a login comes from and never holds the login itself |
 | `token` | The token for the local API |
 | `edge.db` | Unsent events, session labels and the current bundle |
