@@ -258,7 +258,7 @@ pharos/
   blueprint.md            vision and research
   DESIGN.md               dashboard design, written at the start of M10
   docs/                   this folder
-  contracts/              JSON Schemas and example messages
+  contracts/              JSON Schemas, example messages and shared test values
   policies/               Cedar schema and templates
   guard/                  Go: decision engine, edge, connectors, MCP gateway
     cmd/pharos-edge/

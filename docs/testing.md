@@ -27,7 +27,7 @@ How to prove that something works. **"It should work" is not a result. Run it, r
 
 ## 3. Commands
 
-These do not exist yet. The last column says which module adds each one.
+The last column says which module adds each command. A command exists only when its module is Done in [plan.md](plan.md).
 
 | What | Command | From |
 |---|---|---|
