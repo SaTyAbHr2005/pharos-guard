@@ -1,0 +1,11 @@
+target-version = "py311"
+line-length = 100
+src = ["server/src"]
+extend-exclude = ["*.md"]
+
+[lint]
+# E, F: errors. I: import order. B: likely bugs. S: security. UP: old syntax.
+select = ["E", "F", "I", "B", "S", "UP"]
+
+[lint.per-file-ignores]
+"**/tests/**" = ["S101"] # tests use assert
