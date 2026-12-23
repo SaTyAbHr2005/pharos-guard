@@ -253,7 +253,7 @@ func TestTheRealProgram(t *testing.T) {
 	}
 	for name, content := range places {
 		for i, secret := range secrets {
-			if strings.Contains(content, secret) {
+			if strings.Contains(strings.ToLower(content), strings.ToLower(secret)) {
 				t.Errorf("%s holds test secret %d", name, i)
 			}
 		}
@@ -281,7 +281,7 @@ func TestStoppedEdgeLosesNothing(t *testing.T) {
 			for range rounds / workers {
 				edge := m.run(t, io.Discard)
 				client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{}}
-				stop := time.AfterFunc(time.Duration(random.IntN(80))*time.Millisecond, func() { edge.Process.Kill() })
+				var stop *time.Timer
 				session, err := ids.New("ses")
 				if err != nil {
 					t.Error(err)
@@ -298,8 +298,10 @@ func TestStoppedEdgeLosesNothing(t *testing.T) {
 						break // the edge is gone
 					}
 					answered = append(answered, verdict.VerdictID)
+					if stop == nil { // from the first answer on, so that every round proves something
+						stop = time.AfterFunc(time.Duration(random.IntN(40000))*time.Microsecond, func() { edge.Process.Kill() })
+					}
 				}
-				stop.Stop()
 				edge.Process.Kill()
 				edge.Wait()
 				client.CloseIdleConnections()
