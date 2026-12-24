@@ -231,6 +231,8 @@ Standalone mode stays supported. It is how Stage 1 is tested and how one develop
 
 ## 11. Policy delivery
 
+Until M22, policies come from a folder: an operator runs the publish command, and steps 1, 3 and 4 follow.
+
 1. An admin saves a policy. The Control API asks `pharos-decision` to check it against the Cedar schema.
 2. A second admin approves it.
 3. The Control API builds a **bundle**, gives it the next version number and signs it with Ed25519.

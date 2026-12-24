@@ -74,6 +74,12 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-43 | The yes of a person is used for another action: the call changed, its ID was used again, or the answers were mixed up | The yes is a hash of the exact action, and the check runs again | M8 |
 | T-44 | An agent makes a message too large or too deep to be checked | The call is stopped, also with the risk rule. An answer like this is held back or counts as the worst | M8 |
 | T-45 | Tools that show the inside of a LangChain program, such as `astream_events` and tracing, get the answer of a tool before it is cleaned | Not solved. The model does not read them, but whoever sees them does | M8 |
+| T-46 | A device sends events in the name of another person, device or company | Each batch is signed, and every event in it must name the one who enrolled | M9 |
+| T-47 | A token of one company is used at another, or a false login service makes one | The issuer decides the company, and keys come only from registered issuers | M9 |
+| T-48 | A hacked device changes what it reported before | It can only add. An event that comes again does not replace the first one | M9 |
+| T-49 | Somebody with a role reads the prompts of a colleague out of curiosity | One role only, a reason, and a record that is written first. Administrators do not have that role | M9 |
+| T-50 | One broken event blocks all later ones on a device | The device finds it by halving the batch, drops only that one and records it | M9 |
+| T-51 | A false server gives a device weak policies | HTTPS, and bundles only from the keys that came with the enrolment | M9 |
 
 When a module adds a new way in, add a row here.
 

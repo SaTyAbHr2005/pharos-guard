@@ -50,7 +50,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M6 | [Codex connector](#m6-codex-connector) | M5 | Done 24 December 2026 |
 | M7 | [MCP gateway](#m7-mcp-gateway) | M4 | Done 24 December 2026 |
 | M8 | [Python SDK and LangChain](#m8-python-sdk-and-langchain) | M4 | Done 24 December 2026 |
-| M9 | [Control plane](#m9-control-plane) | M5 | Not started |
+| M9 | [Control plane](#m9-control-plane) | M5 | In progress |
 | M10 | [Session story dashboard](#m10-session-story-dashboard) | M9 | Not started |
 | M11 | [Stage 1 check](#m11-stage-1-check) | M5 to M10 | Not started |
 | **Stage 2** | **Detection** | | |
@@ -316,7 +316,8 @@ These five connectors come first because they can be tested without a company co
 - [ ] M9.9 Build the session story from events
 - [ ] M9.10 Add the sessions endpoints
 - [ ] M9.11 Connect the edge: enrol, upload, download and heartbeat
-- [ ] M9.12 Test that one company can never see another company's data, on every endpoint
+- [ ] M9.12 Make images for the API, the worker and `pharos-decision`
+- [ ] M9.13 Test that one company can never see another company's data, on every endpoint
 
 **Done when**
 

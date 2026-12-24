@@ -44,6 +44,10 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-029](#d-029-the-gateway-hides-every-tool-that-nobody-accepted) | The gateway hides every tool that nobody accepted | Default |
 | [D-030](#d-030-the-gateway-cleans-results-with-a-policy) | The gateway cleans results with a policy | Default |
 | [D-031](#d-031-the-python-sdk-needs-no-other-package) | The Python SDK needs no other package | Default |
+| [D-032](#d-032-an-issuer-decides-the-company) | An issuer decides the company | Default |
+| [D-033](#d-033-accepted-events-are-never-lost-and-never-counted-twice) | Accepted events are never lost and never counted twice | Default |
+| [D-034](#d-034-a-device-signs-with-its-own-ed25519-key) | A device signs with its own Ed25519 key | Default |
+| [D-035](#d-035-few-packages-on-the-server) | Few packages on the server | Default |
 
 ---
 
@@ -377,6 +381,53 @@ So a faster language could save at most about 20 ms for each action. Rust was no
 **Why:** the SDK runs inside the programs of other people. Every package it needs could clash with theirs, and could be hacked.
 
 **Meaning:** the SDK uses only Python's standard library. LangChain is optional (`pharos-guard[langchain]`), and it is loaded only by `pharos_guard.langchain`. The tests check every message of the SDK against the schema files.
+
+## D-032: An issuer decides the company
+
+**Date:** 24 December 2026
+
+**Why:** when a request can name its company, one forgotten check shows the data of another one.
+
+**Meaning:** every company has its own login service, and its address in the token decides the company. The API connects to PostgreSQL as a user that cannot skip [row security](https://www.postgresql.org/docs/current/ddl-rowsecurity.html), and sets the company for each transaction. ClickHouse does the same with a [row policy](https://clickhouse.com/docs/sql-reference/statements/create/row-policy).
+
+**Cost:** two companies cannot share one realm of a login service.
+
+## D-033: Accepted events are never lost and never counted twice
+
+**Date:** 24 December 2026
+
+| Step | Why nothing is lost | Why nothing counts twice |
+|---|---|---|
+| Edge to API | The edge deletes an event only after the answer | It may send a batch again |
+| API to NATS | The answer waits until NATS wrote the batch to its disk (`sync_interval: always`). A full queue refuses new batches and never drops old ones | |
+| NATS to ClickHouse | The worker confirms a batch only after ClickHouse has stored it | The table keeps one row for each event. Every query uses `FINAL`, because ClickHouse removes doubles [only later](https://clickhouse.com/docs/engines/table-engines/mergetree-family/replacingmergetree) |
+
+When the same event arrives twice with different content, the first one stays.
+
+**One batch is one message.** NATS then writes to its disk once for 500 events, not 500 times.
+
+## D-034: A device signs with its own Ed25519 key
+
+**Date:** 24 December 2026
+
+**Why:** the server never has a secret that could be used to pretend to be a device. Go and Python's `cryptography` both have Ed25519.
+
+**Meaning:** batches are signed as a whole (DSSE). For a download the device makes a token that is valid for two minutes.
+
+## D-035: Few packages on the server
+
+**Date:** 24 December 2026
+
+| Need | Choice | Licence |
+|---|---|---|
+| Web framework | `fastapi` 0.168.4, `uvicorn` 0.41.0 | MIT, BSD |
+| PostgreSQL | `asyncpg` 0.32.0 | Apache-2.0 |
+| NATS | `nats-py` 2.17.0 | Apache-2.0 |
+| ClickHouse | Its own HTTP interface, through `httpx` 0.28.1. No package | BSD |
+| Tokens and signatures | `PyJWT` 2.15.1, `cryptography` 51.0.1 | MIT, Apache-2.0 or BSD |
+| Migrations | Numbered SQL files and a few lines of code. No package | |
+
+Servers for development: PostgreSQL 18.7, NATS 2.15.4, ClickHouse 26.8.74.6 (long-term support) and Keycloak 26.8.4. Versions and licences were looked up on 24 December 2026.
 
 ---
 
