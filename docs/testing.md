@@ -43,6 +43,7 @@ The last column says which module adds each command. A command exists only when 
 | Strange commands, paths and texts | `go test -run=NONE -fuzz=FuzzEffects -fuzztime=1m -fuzzminimizetime=10x ./internal/analyse` in `guard/`. The packages `shell`, `paths`, `leaks` and `local` have their own | M4 |
 | The marker test with real sessions of Claude Code | `go test -tags=real -run=RealSession -parallel=6 ./cmd/pharos-edge` in `guard/`. It needs a signed-in Claude Code and uses a little of its limit. Your own settings stay as they are. The sub-agent sessions leave small folders with `TestRealSession` in their name in `projects` in your `.claude` folder | M5 |
 | The same with the real Codex and a stand-in for its model | `go test -tags=real -run=RealCodex -parallel=4 ./cmd/pharos-edge` in `guard/`. It needs Codex, but no account | M6 |
+| The gateway with the real Codex and the real Claude Code | `go test -tags=real -run='RealCodexGateway\|RealSessionGateway' ./cmd/pharos-edge` in `guard/`. The second needs a signed-in Claude Code and uses a little of its limit | M7 |
 | Strange hook messages | `go test -run=NONE -fuzz=FuzzRead -fuzztime=1m -fuzzminimizetime=10x ./internal/connectors/claudecode` in `guard/`, and the same for `codex` | M5 |
 | Speed of the hook command | `go test -run=NONE -bench=Hook -benchtime=200x ./cmd/pharos-edge` in `guard/` | M5 |
 | Speed of a whole decision | `go test -run=NONE -bench=Decide -benchtime=1000x ./internal/edge` in `guard/` | M4 |
@@ -69,6 +70,8 @@ This is the proof that blocking really works.
 Repeat it with the edge stopped, inside a sub-agent, and in every permission mode the agent has.
 
 **Result for Claude Code 2.1.357 on Windows 11, 24 December 2026:** 23 sessions, all as expected. They cover the six permission modes, Bash and PowerShell, a sub-agent and a stopped edge. **Result for Codex 0.180.0 on Windows 11, 24 December 2026:** 9 sessions with a stand-in for the model, all as expected: without approvals and sandbox, in `cmd` and in a sub-agent, each with the policy, without it and with a stopped edge. 14 more sessions showed what Codex does when a hook fails, and it matched the table in [connectors.md](connectors.md#4-openai-codex). In three more sessions with OpenAI's `gpt-6-luna`, a command and a patch were stopped, and a command without the policy ran.
+
+**Result for the MCP gateway on Windows 11, 24 December 2026:** in one session each of Codex 0.180.0 (with a stand-in for its model) and Claude Code 2.1.357 (with a real one), an allowed call reached the server and a blocked one did not. The server's own log shows it. By hand, a server and a client of each kind were tried together: the [TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) 1.30.0, which only knows the older style, and 2.0.0, which used the version 2026-07-28. All four pairs worked.
 
 Only the test build accepts a pretend home folder. A normal build asks the system for the real one, so never use it for these tests.
 

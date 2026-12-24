@@ -61,6 +61,11 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-30 | One text means different things in different shells, and the agent chooses the shell | On Windows, every command gets a wrapper that only PowerShell accepts | M6 |
 | T-31 | An agent types commands into a program that already runs | A shell or interpreter that waits for input is stopped | M6 |
 | T-32 | An agent changes the environment of a hook and leads it to a false edge | The hook asks the system for the home folder, and the file with Codex's environment is protected | M6 |
+| T-33 | A server puts a tool into the agent's list that nobody has seen, such as a new one with harmful text | New tools of a known server are hidden like changed ones | M7 |
+| T-34 | A server asks the person for a password through the agent | The gateway does not offer servers any way to ask | M7 |
+| T-35 | A downloaded project brings its own copy of a local server | Servers start in the home folder, and a command is never searched in the current folder | M7 |
+| T-36 | The login server of a web server leads the browser or Pharos to a harmful address | Only `https`, or this machine, and no detour to another server | M7 |
+| T-37 | An agent accepts a changed tool by itself | The command needs a terminal, and hooks stop an agent that calls it. A program with a terminal of its own can still do it | M7 |
 
 When a module adds a new way in, add a row here.
 
@@ -134,6 +139,19 @@ The legal points in [blueprint.md](../blueprint.md) section 14 are general infor
 ## 7. What Pharos does not stop
 
 See [architecture.md](architecture.md) section 15. The README must repeat those limits, and no text may claim complete protection.
+
+### Packages of the gateway
+
+Checked on 24 December 2026. All versions are pinned in `guard/go.mod`.
+
+| Package | Version | Licence | For |
+|---|---|---|---|
+| `github.com/modelcontextprotocol/go-sdk` | 1.9.1 | Apache-2.0, older parts MIT | The protocol |
+| `github.com/google/jsonschema-go` | 0.4.3 | MIT | Needed by it |
+| `github.com/segmentio/encoding`, `github.com/segmentio/asm` | 0.5.4, 1.1.3 | MIT | Needed by it |
+| `github.com/yosida95/uritemplate/v3` | 3.0.2 | BSD | Needed by it |
+| `golang.org/x/oauth2`, `x/time`, `x/sync` | 0.35.0, 0.15.0, 0.25.0 | BSD | Signing in, and needed by it |
+| `golang.org/x/term` | 0.49.0 | BSD | Typing a login without showing it |
 
 ## 8. Checklist before a module is Done
 

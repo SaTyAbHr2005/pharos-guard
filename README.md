@@ -25,6 +25,8 @@ One place to see what people ask AI agents and what the agents do, to stop risky
 
 This was [tested in real sessions](docs/testing.md#4-the-marker-test) of Claude Code 2.1.357 on Windows 11: a blocked command never ran in any permission mode, in a sub-agent or with Pharos stopped, and the same command did run without the policy. A shorter version of the same test passed with Codex 0.180.0, mostly with a stand-in for OpenAI's model, because the hooks belong to the program and not to the model. Linux and macOS only have automatic tests so far.
 
+**For agents without hooks there is an MCP gateway.** It stands between an agent and its MCP servers, checks every tool call, removes passwords and keys from the answers, and hides a tool when its server changes the text that the agent reads. It was tested with Claude Code and Codex as agents, and with servers and clients made with the Go and TypeScript kits for MCP.
+
 ### Try it
 
 You need Go 1.27.5 or newer and Claude Code 2.1.332 or Codex 0.173.0 or newer. Build the program in the `guard` folder:
@@ -63,11 +65,50 @@ To take it back, run this. Your settings file becomes exactly what it was:
 ./bin/pharos-edge uninstall claude_code
 ```
 
+### Put MCP servers behind Pharos
+
+Run this once. It makes the file `gateway.json` in the folder `.pharos` in your home folder:
+
+```powershell
+./bin/pharos-edge mcp list
+```
+
+Write your servers into that file. [All fields are explained here](docs/contracts.md#gatewayjson):
+
+```json
+{
+  "servers": {
+    "notes": { "command": "npx", "args": ["-y", "@example/notes-server"] },
+    "crm": { "url": "https://crm.example.com/mcp", "login": "browser" }
+  }
+}
+```
+
+Give Pharos the login for a server that needs one. It never belongs in the file:
+
+```powershell
+./bin/pharos-edge mcp login crm
+```
+
+Say what each tool does, in `settings.json` in the same folder. Everything else is blocked, because Pharos never believes what a server says about itself:
+
+```jsonc
+"mcp_tools": [
+  { "server": "notes", "tool": "read_note", "effects": ["read"], "labels": [] },
+  { "server": "crm", "tool": "export_contacts", "effects": ["read"], "labels": ["personal_data"] }
+]
+```
+
+Then start Pharos again, and give the agent only one MCP server: the program `pharos-edge` with the argument `mcp`. Take the other servers out of the agent's own settings, or it can go around Pharos.
+
+An agent that can only use a web address needs `pharos-edge mcp --http` and a token from `pharos-edge mcp token <agent>`.
+
 Good to know before you start:
 
 - **While Pharos is stopped, the agents can only read.** Everything else is blocked until you start Pharos again or uninstall it.
 - Pharos does not start by itself with your computer yet.
 - Do not move the program after installing. If you do, install again.
+- Use hooks **or** the gateway for one agent, not both. Hooks see more: the gateway only sees tools of MCP servers, and not what the agent does by itself.
 - Tools from MCP servers are blocked until you list them in `settings.json`, because Pharos cannot know what they do.
 - Codex cannot ask you from a hook, so an action that only needs your yes is blocked there. It also starts PowerShell for each hook, which costs about 0.6 seconds for each tool call.
 - Without a server, nobody but you can be asked. An action that needs somebody else's approval is blocked.
@@ -91,8 +132,8 @@ Its answers were [compared with Cedar's own tool](docs/decisions.md#d-026-check-
 
 ## Planned agents
 
-- **Works now:** Claude Code and OpenAI Codex.
-- **Next:** any agent that uses MCP, and agents built in Python, including with LangChain.
+- **Works now:** Claude Code, OpenAI Codex and any agent that uses MCP.
+- **Next:** agents built in Python, including with LangChain.
 - **Later:** Claude apps for Enterprise, Microsoft Copilot Studio, GitHub Copilot, Cursor, ChatGPT Enterprise (history only), OpenAI Agents SDK and AI chat websites.
 
 What each one lets Pharos see and stop is listed in [connector facts](docs/connectors.md).
@@ -116,6 +157,7 @@ What each one lets Pharos see and stop is listed in [connector facts](docs/conne
 - See personal devices, personal accounts or agents that are not connected.
 - See everything that happens inside a vendor's own cloud.
 - Replace a sandbox or limited permissions. Pharos is a guardrail and can be bypassed.
+- See what an MCP server really does. Pharos only knows what you wrote in the settings, and it does not look into pictures and other binary data.
 - Understand every command. Scripts and programs that it does not know are marked as partly hidden, and a policy can stop them.
 - Stop you from switching it off, or a project that you open. The settings of a downloaded project can turn off all hooks that you installed for yourself. Look at its `.claude/settings.json` and `.codex/config.toml` before you open it.
 - Protect itself from other programs of the same user. They can read its files, as they can read all files of that user.
