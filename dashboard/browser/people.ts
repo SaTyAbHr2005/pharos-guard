@@ -1,0 +1,47 @@
+/** Sign in as one of the pretend people, through the real login page. */
+
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { expect, type Page } from "@playwright/test";
+
+const local = new URL("../../deploy/local/dev.json", import.meta.url);
+const password = JSON.parse(readFileSync(local, "utf8")).PHAROS_DEV_PEOPLE_PASSWORD as string;
+
+/** Cookies of the pretend people. The folder is not committed. */
+export const STATE = "test-results/.state";
+export const PEOPLE = ["priya", "leo", "sam", "ada"] as const;
+
+export const stateOf = (name: (typeof PEOPLE)[number]) => `${STATE}/${name}.json`;
+export const demo = (): Demo => JSON.parse(readFileSync(`${STATE}/demo.json`, "utf8"));
+
+export interface Demo {
+  company: string;
+  priya: string;
+  leo: string;
+  salaries: string;
+  refactoring: string;
+  hostile: string;
+  password: string;
+  short: string;
+  leos: string;
+}
+
+export async function signIn(page: Page, company: string, name: string, path = "/sign-in") {
+  await page.goto(path);
+  await page.getByLabel("ID of your company").fill(company);
+  await page.getByRole("button", { name: "Go to the login of my company" }).click();
+  await page.locator("#username").fill(name);
+  await page.locator("#password").fill(password);
+  await page.locator("#kc-login").click();
+  await expect(page.locator("#main")).toBeVisible();
+}
+
+/** Fill the pretend company, and return the IDs. */
+export function fill(): Demo {
+  const [program, ...before] = process.platform === "win32" ? ["py", "-3.11"] : ["python"];
+  const script = new URL("../../scripts/demo.py", import.meta.url).pathname.replace(
+    /^\/(\w:)/,
+    "$1",
+  );
+  return JSON.parse(execFileSync(program as string, [...before, script], { encoding: "utf8" }));
+}
