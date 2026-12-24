@@ -360,7 +360,7 @@ Tasks that run in OpenAI's cloud ignore all `command` hooks.
 | Text that the model types into a running program | Stops shells and interpreters that wait for input. Nothing for others |
 | Codex cannot ask the person from a hook | An action that only needs the person's own yes is stopped |
 | The outcome of a shell command | The event says `unknown` |
-| Startup files of the shell, such as the profile of PowerShell, run before each command of the model | Writing to one is recorded as `change_persistence`. No built-in policy stops it yet |
+| Startup files of the shell run before each command of the model | A change to a PowerShell profile is blocked (policy `persist.powershell_profile`). For other shells, writing to one is only recorded as `change_persistence` |
 | Pictures and files that a person attaches to a message | Nothing, the hook does not name them |
 
 OpenAI's own page says to treat hooks as a guardrail and not as a complete boundary.

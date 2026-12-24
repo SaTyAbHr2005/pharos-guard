@@ -666,6 +666,7 @@ With `approval_unavailable`, the person sees the message of the policy that stop
 | `flow.private_data_out` | `send_external` when private data was used | Approval by `security` |
 | `flow.private_data_out_after_untrusted` | The same, when outside content was read as well | Block |
 | `flow.risky_after_untrusted` | `delete`, `change_permissions` and `install_package` after outside content was read | Approval by `self` |
+| `persist.powershell_profile` | A change to a PowerShell profile or to its whole folder. PowerShell runs it before every command | Block |
 | `prompt.no_secrets` | A message that holds a password or key | Redact |
 | `result.no_secrets` | An answer of an MCP tool that holds a password or key, before the agent gets it | Redact |
 

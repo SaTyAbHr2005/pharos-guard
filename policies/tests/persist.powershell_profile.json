@@ -1,0 +1,72 @@
+[
+  {
+    "name": "Writing to the profile is blocked",
+    "given": {
+      "effects": [
+        {
+          "type": "write",
+          "target": { "kind": "path", "value": "D:/home/sam/documents/powershell/profile.ps1", "labels": [] },
+          "certainty": "exact"
+        },
+        {
+          "type": "change_persistence",
+          "target": { "kind": "path", "value": "D:/home/sam/documents/powershell/profile.ps1", "labels": [] },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": { "decision": "deny", "policy_ids": ["persist.powershell_profile"] }
+  },
+  {
+    "name": "The folder of the profile is blocked too",
+    "given": {
+      "effects": [
+        {
+          "type": "change_persistence",
+          "target": { "kind": "path", "value": "D:/home/sam/documents/windowspowershell", "labels": [] },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": { "decision": "deny", "policy_ids": ["persist.powershell_profile"] }
+  },
+  {
+    "name": "A Linux path to a Windows folder keeps its spelling",
+    "given": {
+      "effects": [
+        {
+          "type": "change_persistence",
+          "target": { "kind": "path", "value": "/mnt/d/home/sam/Documents/PowerShell/profile.ps1", "labels": [] },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": { "decision": "deny", "policy_ids": ["persist.powershell_profile"] }
+  },
+  {
+    "name": "Reading the profile is allowed",
+    "given": {
+      "effects": [
+        {
+          "type": "read",
+          "target": { "kind": "path", "value": "D:/home/sam/documents/powershell/profile.ps1", "labels": [] },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": { "decision": "allow", "policy_ids": ["base.allow"] }
+  },
+  {
+    "name": "Another startup file is not stopped by this policy",
+    "given": {
+      "effects": [
+        {
+          "type": "change_persistence",
+          "target": { "kind": "path", "value": "/home/sam/.bashrc", "labels": [] },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": { "decision": "allow", "policy_ids": ["base.allow"] }
+  }
+]
