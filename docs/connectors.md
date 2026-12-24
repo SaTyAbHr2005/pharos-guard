@@ -406,7 +406,7 @@ OpenAI's own page says to treat hooks as a guardrail and not as a complete bound
 **Sessions**
 
 - The agent starts `pharos-edge mcp` over stdio. **One gateway process is one session.** This solves the missing session ID. If an agent keeps one process for several conversations, labels last longer than needed, which is the safe direction.
-- Over HTTP, calls with the same agent token belong to one session until 30 minutes pass without a call. Each agent has its own connections to the servers.
+- Over HTTP, calls with the same agent token belong to one session until 30 minutes pass without a request. Each agent has its own connections to the servers.
 - The gateway asks the running edge for every verdict, through the local API. If the edge does not answer, it uses the same risk rule as the hook command.
 
 **Tools**
@@ -414,7 +414,9 @@ OpenAI's own page says to treat hooks as a guardrail and not as a complete bound
 - Tools are shown as `<server>__<tool>`. The gateway shows tools only. Prompts and resources of a server are not passed on.
 - The agent gets the name, title, description, both formats and the hints of a tool. A hash of all of these is stored when a server is used for the first time.
 - **A tool that a known server changes or adds is hidden** until the person accepts it with `pharos-edge mcp accept`. The command shows the new text first, and stores exactly what it showed.
-- A tool is also hidden when its name has signs that the MCP page does not list, when a server lists the name twice, when its description is larger than 64 KiB, or when the SDK refuses its format. A server can have at most 1,000 tools.
+- A tool is also hidden when its name has signs that the MCP page does not list, when a server lists the name twice, when its description is larger than 64 KiB, or when the SDK refuses its format. A server can have at most 1,000 tools, and 8 MiB of them together.
+- A server can say as often as it wants that its tools changed. The gateway looks again at most every 5 seconds.
+- The first list with a tool in it counts as the first use. An empty one may only mean that the server is slow or waits for a login.
 - What a tool does comes from the settings ([contracts.md](contracts.md#12-policy-bundle)), never from the server's hints. A tool without settings is stopped, because nobody can be asked here.
 
 **Calls**
@@ -422,16 +424,18 @@ OpenAI's own page says to treat hooks as a guardrail and not as a complete bound
 - A refused call never reaches the server. The agent gets `isError` with the `agent_note` and the text for the person.
 - Only the name and the arguments go to the server. The agent's token, its `_meta` and its name stay here.
 - The answer of a server, also an error, is checked before the agent sees it. Secrets are replaced (policy `result.no_secrets`). An answer that cannot be checked, for example because it is larger than 1 MiB, is held back.
-- Pictures, sound and other binary data pass, but nobody looks into them.
+- Pictures, sound and other binary data pass, but nobody looks into them. Binary data that is really text, such as an SVG picture or a settings file, is checked and cleaned like a text.
 - When Pharos changed something, the answer has one more text that says so.
 - A server cannot ask the person or the model for something (elicitation, sampling and roots). The gateway does not offer that, so no server can use it to trick a person.
 
 **Servers**
 
 - A local server gets a short list of harmless environment variables, such as `PATH`, and what `gateway.json` names. It never gets the whole environment of the agent.
-- It starts in the person's home folder and not in the folder of the agent. Otherwise a downloaded project could bring its own copy of the server, for example in `node_modules`.
+- It starts in the person's home folder and not in the folder of the agent. Otherwise a downloaded project could bring its own copy of the server, for example in `node_modules`. The home folder comes from the system, because a project can change the environment of the agent. A command that is found inside the folder of the agent is refused.
 - A web server needs `https`. Plain `http` works only for this machine. A redirect to another place is refused by the SDK, and the login is sent to the address in `gateway.json` only.
-- When a server stops, the next call starts it again. A call that was lost is not repeated, because it may have done its work.
+- When a server stops, the next call starts it again, and its tools are compared with the accepted ones before that call runs. A call that was lost is not repeated, because it may have done its work.
+- A server that hangs does not slow down calls to the others.
+- What a server says about an error is never written to the log, because it can hold a login. `pharos-edge mcp list` shows it, without secrets.
 
 **Agents over HTTP**
 

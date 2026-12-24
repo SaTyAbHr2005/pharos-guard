@@ -775,6 +775,7 @@ They live in `%USERPROFILE%\.pharos\` on Windows and `~/.pharos/` elsewhere. Pha
 | `keys` | The buffer key and the fingerprint key, protected as described in D-028 |
 | `edge.db` | Unsent events, session labels and the current bundle |
 | `install-*.json` | How the settings of an agent were changed, so that it can be undone exactly. It holds the path of that file and no part of its content |
+| `policies-known.json` | The built-in policies that this folder has already got. A newer version of Pharos adds its new ones once, and a policy that the person deleted does not come back |
 | `levels.json` | The protection levels that were recorded last |
 | `missed/` | One empty file for each session that read something while the edge did not answer |
 
@@ -805,7 +806,7 @@ A file that is damaged stops the edge. Pharos never replaces it, because that co
 | `command`, `args` | A local server. A command without a path is searched in `PATH`, never in the current folder |
 | `env` | Plain values for a local server |
 | `logins` | For a local server: the variable that gets a login, and where the login comes from |
-| `cwd` | The folder it starts in. The home folder when left out |
+| `cwd` | The folder it starts in. The home folder when left out. Like `command`, never a path on another machine |
 | `url` | A web server. Either `url` or `command`, never both |
 | `login` | For a web server: where its login comes from. Left out when it needs none |
 | `http_port` | The port for `--http`. 47601 when left out |

@@ -66,6 +66,7 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-35 | A downloaded project brings its own copy of a local server | Servers start in the home folder, and a command is never searched in the current folder | M7 |
 | T-36 | The login server of a web server leads the browser or Pharos to a harmful address | Only `https`, or this machine, and no detour to another server | M7 |
 | T-37 | An agent accepts a changed tool by itself | The command needs a terminal, and hooks stop an agent that calls it. A program with a terminal of its own can still do it | M7 |
+| T-38 | A server paints over the screen on which a person accepts its tools, or hides text in signs that cannot be seen | Nothing that a server writes reaches the terminal as it is, and such signs are written out | M7 |
 
 When a module adds a new way in, add a row here.
 

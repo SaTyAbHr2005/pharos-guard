@@ -121,7 +121,7 @@ The dashboard shows a copy built from events and is never used for decisions.
 |---|---|
 | Claude Code, Codex | The `session_id` in the hook message |
 | MCP gateway over stdio | One gateway process is one session |
-| MCP gateway over HTTP | Calls with the same agent token, until 30 minutes pass without a call |
+| MCP gateway over HTTP | Requests with the same agent token, until 30 minutes pass without one |
 | Python SDK | The `guard.session()` block in the developer's code |
 | LangChain | The `thread_id` of the conversation. Without one, the `guard.session()` block |
 | Vendor clouds | The session or conversation ID in the vendor's message |
