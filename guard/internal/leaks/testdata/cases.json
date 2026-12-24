@@ -114,11 +114,13 @@
     {"name": "Shopify delegate token", "before": "", "secret": "shp¦pa_aB3dEaB3dEaB3dEaB3dEaB3dEaB3dEaB", "after": ""},
     {"name": "real key with a word like the example", "before": "id ", "secret": "AK¦IAQ7Q7Q7Q7EXAMPLE1", "after": " x"},
     {"name": "password that ends like the example key", "before": "password=", "secret": "hunter2EXAMPLEKEY", "after": ""},
-    {"name": "one letter after a colon and a space", "before": "password: ", "secret": "e7", "after": ""},
+    {"name": "two signs after a colon", "before": "password: ", "secret": "e7", "after": ""},
     {"name": "one letter in quotes in minified code", "before": "{password:\"", "secret": "e", "after": "\",b:1}"},
-    {"name": "a hash as a token", "before": "token=", "secret": "9f86d081884c7d65¦9a2feaa0c55ad015", "after": ""},
-    {"name": "a UUID as a secret", "before": "client_secret=", "secret": "123e4567-e89b-42d3-a456-426614174000", "after": ""},
-    {"name": "full-width letters around", "before": "！password=", "secret": "hunter2", "after": "\n。"}
+    {"name": "a hash as a token", "before": "token=", "secret": "9f86¦d081884¦c7d65¦9a2fe¦aa0c55ad015", "after": ""},
+    {"name": "a UUID as a secret", "before": "client_¦secret=", "secret": "123e¦4567-e89b¦-42d3-a456¦-426614¦174000", "after": ""},
+    {"name": "full-width letters around", "before": "！password=", "secret": "hunter2", "after": "\n。"},
+    {"name": "a comparison with a text", "before": "if password == \"", "secret": "hunter2", "after": "\":"},
+    {"name": "a value that starts with an equals sign", "before": "PASSWORD==", "secret": "hunter2", "after": ""}
   ],
   "nothing": [
     "",
@@ -255,6 +257,16 @@
     "{secret:n,a:1}",
     "var a={apiKey:e}",
     "token:!0,password:!1",
-    "{password:void 0}"
+    "{password:void 0}",
+    "if token == 0x60:  # x",
+    "elif tokenH == other:",
+    "def read(self, name, pwd=None):",
+    "token = token[len(h):]",
+    "print(\"shlex: token=\" + repr(raw))",
+    "\"+A+\", token: \"+S,null,null",
+    "l.parseToken=function(a){",
+    "const{createSecretKey:n}=r(7598);",
+    "pwd = (self.password.encode(\"utf-8\"))",
+    "if(this.curContext().token===e)"
   ]
 }
