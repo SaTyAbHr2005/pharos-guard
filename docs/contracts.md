@@ -908,7 +908,7 @@ with guard.session(user="priya"):
 |---|---|
 | Inside `with guard.session():` or `async with guard.session():` | That block. Tasks that start inside belong to it |
 | Outside of every block | One session for the whole program, whatever number of `Guard` objects it has |
-| Outside, in a place that could have lost its session: while a block is open or an agent's tool runs somewhere else, or later in a thread that is not the main one | A copy of an unknown conversation. It counts as `confidential` and `untrusted_content`, because a label could be missing. What it reads counts as the worst for every session that is open at that moment |
+| Outside, in a place that could have lost its session: while a block is open or an agent's tool runs somewhere else, or later in a thread that is not the main one | A copy of an unknown conversation. It counts as `confidential` and `untrusted_content`, because a label could be missing. What it reads counts as the worst for the program's session, and for every one that is open at that moment |
 
 `user` is only a name for the records. In standalone mode the edge uses its own user.
 

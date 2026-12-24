@@ -446,6 +446,14 @@ def test_what_a_lost_thread_reads_counts_for_the_open_session(office):
             office.send("a@example.net")
 
 
+def test_what_a_late_thread_reads_counts_for_the_program(office):
+    with office.guard.session():
+        pass
+    in_thread(lambda: office.find("Asha"))
+    with pytest.raises(PharosBlocked):
+        office.send("a@example.net")
+
+
 def test_two_guards_are_one_program(machine, office):
     other = Office(machine.guard(agent="another one"))
     with office.guard.session():

@@ -552,11 +552,14 @@ def finish(pharos, answer):
 
 
 @both
-def test_a_password_in_an_error_never_reaches_the_model(office, asynchronous):
+@pytest.mark.parametrize(
+    "error", [KeyError(PASSWORD), ExceptionGroup("failed", [ValueError(PASSWORD)])], ids=type
+)
+def test_a_password_in_an_error_never_reaches_the_model(office, error, asynchronous):
     @tool
     def broken() -> str:
         """Fail."""
-        raise KeyError(PASSWORD)
+        raise error
 
     office.tools.append(broken)
     office.does["broken"] = Does("read")

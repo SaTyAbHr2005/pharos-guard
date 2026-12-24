@@ -144,7 +144,8 @@ class Program:
     def may_belong_to(self, session: Session) -> list[Session]:
         """Return the open sessions that a lost call could be a part of."""
         with self._lock:
-            return [*self._blocks, *self._agents] if session is self._lost else []
+            open_now = [*self._blocks, *self._agents, self._outside]
+            return open_now if session is self._lost else []
 
     @contextmanager
     def inside(self, session: Session, agent: bool = False) -> Iterator[None]:
@@ -385,9 +386,9 @@ def outcome(value: Any, failed: bool, start: float) -> dict[str, Any] | None:
 
 
 def told(error: BaseException) -> str:
-    """Return an error as text."""
+    """Return everything that an error can show. A group hides its errors from str()."""
     try:
-        return f"{type(error).__name__}: {error}"
+        return f"{type(error).__name__}: {error}\n{error!r}"
     except Exception:  # its own text is broken
         return type(error).__name__
 
