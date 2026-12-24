@@ -48,7 +48,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M4 | [Decision engine and edge](#m4-decision-engine-and-edge) | M3 | Done 23 December 2026 |
 | M5 | [Claude Code connector](#m5-claude-code-connector) | M4 | Done 24 December 2026 |
 | M6 | [Codex connector](#m6-codex-connector) | M5 | Done 24 December 2026 |
-| M7 | [MCP gateway](#m7-mcp-gateway) | M4 | In progress |
+| M7 | [MCP gateway](#m7-mcp-gateway) | M4 | Done 24 December 2026 |
 | M8 | [Python SDK and LangChain](#m8-python-sdk-and-langchain) | M4 | Not started |
 | M9 | [Control plane](#m9-control-plane) | M5 | Not started |
 | M10 | [Session story dashboard](#m10-session-story-dashboard) | M9 | Not started |
@@ -251,15 +251,15 @@ These five connectors come first because they can be tested without a company co
 
 **Tasks**
 
-- [ ] M7.1 Connect one agent to one server over stdio with the official Go SDK
-- [ ] M7.2 Support several servers, with tool names shown as `<server>__<tool>`
-- [ ] M7.3 Check every tool call, and refuse with `isError` and the `agent_note`
-- [ ] M7.4 Support servers over Streamable HTTP, each with its own login: a token that Pharos keeps, a variable, or a sign-in with the browser
-- [ ] M7.5 Accept agents over Streamable HTTP as well, on the local machine only, with token, `Origin` and `Host` checks
-- [ ] M7.6 Support both the 2026-07-28 style and the older session style
-- [ ] M7.7 Store a hash of every tool, and hide a tool that changes or is new until it is accepted (D-029)
-- [ ] M7.8 Clean and label results with a policy (D-030)
-- [ ] M7.9 Add `pharos-edge mcp` with its settings file
+- [x] M7.1 Connect one agent to one server over stdio with the official Go SDK
+- [x] M7.2 Support several servers, with tool names shown as `<server>__<tool>`
+- [x] M7.3 Check every tool call, and refuse with `isError` and the `agent_note`
+- [x] M7.4 Support servers over Streamable HTTP, each with its own login: a token that Pharos keeps, a variable, or a sign-in with the browser
+- [x] M7.5 Accept agents over Streamable HTTP as well, on the local machine only, with token, `Origin` and `Host` checks
+- [x] M7.6 Support both the 2026-07-28 style and the older session style
+- [x] M7.7 Store a hash of every tool, and hide a tool that changes or is new until it is accepted (D-029)
+- [x] M7.8 Clean and label results with a policy (D-030)
+- [x] M7.9 Add `pharos-edge mcp` with its settings file
 
 **Done when**
 

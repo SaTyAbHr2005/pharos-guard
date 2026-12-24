@@ -45,6 +45,7 @@ The last column says which module adds each command. A command exists only when 
 | The same with the real Codex and a stand-in for its model | `go test -tags=real -run=RealCodex -parallel=4 ./cmd/pharos-edge` in `guard/`. It needs Codex, but no account | M6 |
 | The gateway with the real Codex and the real Claude Code | `go test -tags=real -run='RealCodexGateway\|RealSessionGateway' ./cmd/pharos-edge` in `guard/`. The second needs a signed-in Claude Code and uses a little of its limit | M7 |
 | Strange hook messages | `go test -run=NONE -fuzz=FuzzRead -fuzztime=1m -fuzzminimizetime=10x ./internal/connectors/claudecode` in `guard/`, and the same for `codex` | M5 |
+| Strange answers of MCP servers | `go test -run=NONE -fuzz=FuzzAnswer -fuzztime=1m -fuzzminimizetime=10x ./internal/mcpgateway` in `guard/` | M7 |
 | Speed of the hook command | `go test -run=NONE -bench=Hook -benchtime=200x ./cmd/pharos-edge` in `guard/` | M5 |
 | Speed of a whole decision | `go test -run=NONE -bench=Decide -benchtime=1000x ./internal/edge` in `guard/` | M4 |
 | Speed of the policy engine | `go test -run=NONE -bench=Benchmark -benchtime=1000x ./internal/decision` in `guard/` | M3 |
