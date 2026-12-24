@@ -513,8 +513,8 @@ func TestEnvironment(t *testing.T) {
 
 func TestSilentOldServer(t *testing.T) {
 	t.Parallel()
-	SetNewStyleTime(t, time.Second)
 	s := newSetup(t)
+	SetNewStyleTime(&s.options, time.Second)
 	s.options.Config.Servers["old"] = s.localServer(t, "silent")
 	client := agent(t, NewSession(s.options), modern)
 	// Tools with a bad name, a bad format or twice the same name stay hidden.

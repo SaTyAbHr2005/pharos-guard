@@ -1,6 +1,7 @@
 package mcpgateway
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
@@ -23,6 +24,9 @@ import (
 )
 
 const (
+	// An older server may not answer the first question of the new style at all.
+	// Then the gateway starts it again and speaks the older one.
+	newStyleTime = 20 * time.Second
 	oldStyleTime = 60 * time.Second
 	listTime     = 30 * time.Second
 	callTime     = 10 * time.Minute
@@ -34,10 +38,6 @@ const (
 	newStyle     = "2026-07-28"
 )
 
-// An older server may not answer the first question of the new style at all.
-// Then the gateway starts it again and speaks the older one.
-var newStyleTime = 20 * time.Second // shorter in tests
-
 // upstream is the connection to one server.
 type upstream struct {
 	name    string
@@ -46,6 +46,7 @@ type upstream struct {
 	errors  io.Writer       // where a local server writes what it wants to tell a person
 	changed func()          // the server says that its tools changed
 	ctx     context.Context // until the gateway ends
+	wait    time.Duration   // for the first answer in the new style. 0 is the normal time
 
 	turn    sync.Mutex
 	session *mcp.ClientSession
@@ -83,7 +84,7 @@ func (u *upstream) connected(ctx context.Context) (*mcp.ClientSession, error) {
 
 func (u *upstream) try(now *attempt) {
 	defer close(now.done)
-	now.session, now.err = u.connect(newStyleTime, "")
+	now.session, now.err = u.connect(cmp.Or(u.wait, newStyleTime), "")
 	if errors.Is(now.err, context.DeadlineExceeded) && u.ctx.Err() == nil {
 		now.session, now.err = u.connect(oldStyleTime, oldStyle)
 	}

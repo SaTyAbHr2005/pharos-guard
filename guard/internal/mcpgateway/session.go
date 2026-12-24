@@ -36,7 +36,8 @@ type Options struct {
 	// means that nobody checked the action.
 	Decide func(context.Context, contracts.Action) (contracts.Verdict, error)
 	Log    *slog.Logger
-	Errors io.Writer // what local servers write on stderr
+	Errors io.Writer     // what local servers write on stderr
+	wait   time.Duration // see upstream. Only tests set it
 }
 
 // Session is one agent with its own connections to all servers.
@@ -76,7 +77,7 @@ func NewSession(options Options) *Session {
 	for name, config := range options.Config.Servers {
 		s.loading[name], s.first[name] = new(sync.Mutex), make(chan struct{})
 		s.again[name] = s.watch(name)
-		s.servers[name] = &upstream{ctx: ctx, name: name, config: config, folder: options.Folder, errors: options.Errors, changed: s.again[name]}
+		s.servers[name] = &upstream{ctx: ctx, name: name, config: config, folder: options.Folder, errors: options.Errors, changed: s.again[name], wait: options.wait}
 	}
 	for name := range s.servers {
 		go func() { defer close(s.first[name]); s.look(name, 0) }()
