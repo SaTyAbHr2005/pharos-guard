@@ -38,6 +38,10 @@ def steps() -> list[tuple[str, list[str], Path]]:
         ]
     if (ROOT / "server/pyproject.toml").exists():
         found.append(("server test", [python, "-m", "pytest", "-q", "server/tests"], ROOT))
+    if (ROOT / "sdk/python/pyproject.toml").exists():
+        found.append(
+            ("python kit test", [python, "-m", "pytest", "-q", "tests"], ROOT / "sdk/python")
+        )
     return found
 
 
