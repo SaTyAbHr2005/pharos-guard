@@ -72,8 +72,14 @@ func TestEnrolledFiles(t *testing.T) {
 	}
 	signer, name := newKey(t)
 	server, fingerprint := newServer(t, name), bytes.Repeat([]byte{7}, 32)
+	if err := SaveNote(folder, LevelsNote, []byte(`{"codex":"partly_protected"}`)); err != nil {
+		t.Fatal(err)
+	}
 	if err := Enroll(folder, server, fingerprint); err != nil {
 		t.Fatal(err)
+	}
+	if levels, err := ReadNote(folder, LevelsNote); err != nil || levels != nil {
+		t.Errorf("the server would never hear of the connectors: %s, %v", levels, err)
 	}
 	files, err := Read(folder)
 	if err != nil {

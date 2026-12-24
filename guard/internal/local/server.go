@@ -55,6 +55,9 @@ func (f *Files) TenantID() string {
 	return f.Server.TenantID
 }
 
+// LevelsNote is the file that remembers the last known levels of the connectors.
+const LevelsNote = "levels"
+
 // Enroll keeps what the server answered. The keys go first, so that a device
 // never counts as enrolled without them.
 func Enroll(folder string, server Server, fingerprintKey []byte) error {
@@ -73,6 +76,11 @@ func Enroll(folder string, server Server, fingerprintKey []byte) error {
 		return err
 	}
 	if err := SaveNote(folder, serverKeysNote, data); err != nil {
+		return err
+	}
+	// The server does not know the connectors of this device yet, so the next start
+	// reports them again.
+	if err := RemoveNote(folder, LevelsNote); err != nil {
 		return err
 	}
 	// Policies that the new keys do not open would stop the next start. The server

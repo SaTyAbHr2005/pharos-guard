@@ -17,7 +17,6 @@ const (
 	watchTime   = 30 * time.Second
 	versionTime = 24 * time.Hour
 	maxVersions = 20
-	levelsNote  = "levels" // the file that remembers the last known levels
 )
 
 type change struct {
@@ -104,7 +103,7 @@ func (e *Edge) watchConnectors(ctx context.Context) {
 // noteConnectors is only used by one goroutine at a time.
 func (e *Edge) noteConnectors(ctx context.Context) error {
 	if e.levels == nil {
-		data, err := local.ReadNote(e.files.Folder, levelsNote)
+		data, err := local.ReadNote(e.files.Folder, local.LevelsNote)
 		if err != nil {
 			return err
 		}
@@ -143,7 +142,7 @@ func (e *Edge) noteConnectors(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := local.SaveNote(e.files.Folder, levelsNote, data); err != nil {
+		if err := local.SaveNote(e.files.Folder, local.LevelsNote, data); err != nil {
 			return err
 		}
 	}
