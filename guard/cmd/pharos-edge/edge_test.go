@@ -64,7 +64,7 @@ type machine struct {
 	files *local.Files
 }
 
-func newMachine(t *testing.T) machine {
+func newMachine(t testing.TB) machine {
 	t.Helper()
 	home := t.TempDir()
 	folder := filepath.Join(home, ".pharos")
@@ -100,7 +100,7 @@ func (m machine) command(ctx context.Context, args ...string) *exec.Cmd {
 }
 
 // run starts the edge and waits until it answers.
-func (m machine) run(t *testing.T, log io.Writer) *exec.Cmd {
+func (m machine) run(t testing.TB, log io.Writer) *exec.Cmd {
 	t.Helper()
 	edge := m.command(context.Background(), "run")
 	edge.Stderr = log

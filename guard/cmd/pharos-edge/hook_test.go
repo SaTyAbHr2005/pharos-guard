@@ -16,7 +16,7 @@ import (
 )
 
 // message returns a captured message of Claude Code with some fields changed.
-func message(t *testing.T, name string, changes map[string]any) []byte {
+func message(t testing.TB, name string, changes map[string]any) []byte {
 	t.Helper()
 	data, err := os.ReadFile("../../internal/connectors/claudecode/testdata/" + name + ".json")
 	if err != nil {
