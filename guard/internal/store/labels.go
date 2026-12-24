@@ -78,6 +78,10 @@ func (s *Store) ChildLabels(ctx context.Context, sessionID string) ([]string, er
 	if !validID(sessionID, "ses_") {
 		return nil, errors.New("store: the session ID is not valid")
 	}
+	return s.below(ctx, s.reader, sessionID)
+}
+
+func (s *Store) below(ctx context.Context, from querier, sessionID string) ([]string, error) {
 	// UNION drops rows that were already found, so sessions in a circle end.
 	// CROSS JOIN and the named index keep this fast. Without them SQLite reads
 	// all sessions again for each one that it found.
@@ -93,7 +97,7 @@ WITH RECURSIVE below (session_id, labels) AS (
 )
 SELECT count(*), coalesce(max(labels & 1) | max(labels & 2) | max(labels & 4) | max(labels & 8), 0) FROM below`
 	var count, bits int64
-	if err := s.reader.QueryRowContext(ctx, query, s.tenant, sessionID, maxBelow+1).Scan(&count, &bits); err != nil {
+	if err := from.QueryRowContext(ctx, query, s.tenant, sessionID, maxBelow+1).Scan(&count, &bits); err != nil {
 		return nil, fmt.Errorf("store: the sessions below cannot be read: %w", err)
 	}
 	if count > maxBelow {
@@ -117,16 +121,33 @@ func parentOf(session contracts.Session) (string, error) {
 	return *session.ParentSessionID, nil
 }
 
-// OriginKnown says whether Pharos has seen the parent that this session named.
-// It is false for a copy of a conversation that nobody can trace back yet.
+// OriginKnown says whether Pharos has seen the parent that this session named,
+// and the parents above it. It is false for a copy of a conversation that nobody
+// can trace back yet, and for the sub-agents of such a copy.
 func (s *Store) OriginKnown(ctx context.Context, sessionID string) (bool, error) {
 	const query = `
-SELECT NOT EXISTS (
-	SELECT 1 FROM sessions AS session WHERE tenant_id = ?1 AND session_id = ?2 AND parent_session_id IS NOT NULL
-	AND NOT EXISTS (SELECT 1 FROM sessions WHERE tenant_id = ?1 AND session_id = session.parent_session_id))`
+WITH RECURSIVE line (session_id) AS (
+	SELECT ?2
+	UNION
+	SELECT one.parent_session_id FROM line JOIN sessions AS one ON one.tenant_id = ?1 AND one.session_id = line.session_id
+	WHERE one.parent_session_id IS NOT NULL
+	LIMIT ?3
+)
+SELECT NOT EXISTS (SELECT 1 FROM line WHERE session_id <> ?2
+	AND NOT EXISTS (SELECT 1 FROM sessions WHERE tenant_id = ?1 AND session_id = line.session_id))`
 	var known bool
-	if err := s.reader.QueryRowContext(ctx, query, s.tenant, sessionID).Scan(&known); err != nil {
+	if err := s.reader.QueryRowContext(ctx, query, s.tenant, sessionID, maxBelow).Scan(&known); err != nil {
 		return false, fmt.Errorf("store: the parent of a session cannot be read: %w", err)
+	}
+	return known, nil
+}
+
+// Known says whether this session was seen before.
+func (s *Store) Known(ctx context.Context, sessionID string) (bool, error) {
+	var known bool
+	err := s.reader.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sessions WHERE tenant_id = ? AND session_id = ?)", s.tenant, sessionID).Scan(&known)
+	if err != nil {
+		return false, fmt.Errorf("store: the session cannot be read: %w", err)
 	}
 	return known, nil
 }
@@ -173,7 +194,17 @@ func (s *Store) addLabels(ctx context.Context, tx *sql.Tx, session contracts.Ses
 		if err != nil {
 			return 0, err
 		}
-		bits |= inherited
+		// What another sub-agent has read counts for the parent at once, so it
+		// also counts for the next sub-agent.
+		below, err := s.below(ctx, tx, parent)
+		if err != nil {
+			return 0, err
+		}
+		more, err := labelBits(below)
+		if err != nil {
+			return 0, err
+		}
+		bits |= inherited | more
 	}
 	_, err = tx.ExecContext(ctx, `
 INSERT INTO sessions (tenant_id, session_id, parent_session_id, labels) VALUES (?, ?, ?, ?)
