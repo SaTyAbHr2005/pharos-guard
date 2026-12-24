@@ -193,7 +193,7 @@ def test_places_count_code_points():
 
 def test_notes_and_programs_hold_no_values():
     word = "hunter" + "2"
-    report = analyse(f"COPY t TO PROGRAM 'curl -u {word} x'; DELETE FROM t WHERE '{word}'")
+    report = analyse("COPY t TO PROGRAM 'curl -u X x'; DELETE FROM t WHERE 'X'".replace("X", word))
     assert word not in str(report)
 
 
