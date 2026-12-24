@@ -1,6 +1,8 @@
 # Speed of the hook command
 
-How long Claude Code waits because of Pharos. It starts `pharos-edge hook claude_code` before each tool call and again after it. Each time, the command reads the message, checks that it talks to the real edge, asks for a decision and prints the answer.
+How long an agent waits because of Pharos. The first part is about Claude Code, the last about Codex.
+
+Claude Code starts `pharos-edge hook claude_code` before each tool call and again after it. Each time, the command reads the message, checks that it talks to the real edge, asks for a decision and prints the answer.
 
 **All numbers are measurements** from one run on 24 December 2026.
 
@@ -27,6 +29,18 @@ In milliseconds.
 So Pharos adds about 0.08 seconds to each tool call on this machine. For comparison: a whole test session with one tool call took between 3 and 8 seconds.
 
 Most of this time is Windows starting a program. The real program, without the test code, took 16.6 ms only to start and print its help, and 67.6 ms for both hooks of one call (half of 200 runs were faster, measured the same day with a script and the build before the check of the edge was added).
+
+## Codex
+
+Codex starts each hook through PowerShell, and that takes much longer than Pharos itself. Measured on the same machine on 24 December 2026 with a script, 60 times for each row, with a real message of Codex 0.180.0, PowerShell 7 and other programs running at the same time. In milliseconds.
+
+| For one hook | Half are faster than | 95% are faster than |
+|---|---:|---:|
+| Pharos alone | 36.4 | 52.1 |
+| PowerShell alone, with an empty command | 252.5 | 369.8 |
+| **Pharos started through PowerShell, as Codex does it** | **302.3** | **426.1** |
+
+A tool call has two hooks, so Codex waits about 0.6 seconds more for each one. Pharos cannot change that.
 
 ## Not measured
 

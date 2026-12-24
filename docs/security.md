@@ -58,6 +58,8 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-27 | A downloaded project brings settings that switch the hooks off, or an MCP server with the name of a trusted one | An admin install is meant to resist the first (F-12). A server counts as trusted only when the person or the company set it up | M5 |
 | T-28 | An agent starts another agent without the hooks | Commands that do this are stopped. A script can still hide it | M5 |
 | T-29 | A copied or continued conversation loses what it had read | IDs that follow from the vendor's, the labels of the original, and the worst case while it is unknown | M5 |
+| T-30 | One text means different things in different shells, and the agent chooses the shell | On Windows, a wrapper that only PowerShell accepts | M6 |
+| T-31 | An agent types commands into a program that already runs | A shell or interpreter that waits for input is stopped | M6 |
 
 When a module adds a new way in, add a row here.
 

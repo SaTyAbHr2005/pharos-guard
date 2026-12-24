@@ -225,13 +225,13 @@ These five connectors come first because they can be tested without a company co
 
 **Goal:** the same policies work in Codex without changing them.
 
-**Depends on:** M5. **Answer first:** F-7 and F-8. **Read first:** connectors sections 2 and 4.
+**Depends on:** M5. **Read first:** connectors sections 2 and 4.
 
 **Tasks**
 
 - [x] M6.1 Install Codex, read the source page again and update connectors section 4
 - [ ] M6.2 Capture and clean one real message for each event
-- [ ] M6.3 Test F-7 and F-8 and record the answers
+- [ ] M6.3 Test what happens when a hook fails, and if a changed input skips Codex's own approval
 - [ ] M6.4 Turn events into actions, including the files inside an `apply_patch` call
 - [ ] M6.5 Turn verdicts into Codex's answer. Never send `ask`
 - [ ] M6.6 Add install and uninstall, and explain the `/hooks` trust step to the person
@@ -240,7 +240,7 @@ These five connectors come first because they can be tested without a company co
 **Done when**
 
 - The marker test passes in a real Codex session. The model can be a stand-in, because the hooks are part of the program. The README says so, until somebody has repeated it with a model of OpenAI.
-- Every failure case in F-7 has a test that shows what happens.
+- Every failure case has a test that shows what happens.
 - No policy file was changed to make Codex work.
 
 ## M7: MCP gateway
@@ -362,7 +362,7 @@ These five connectors come first because they can be tested without a company co
 - [ ] M11.4 Change `schema_version` to `"1.0"`
 - [ ] M11.5 Write the real install steps and honest limits in `README.md`
 - [ ] M11.6 Record a short demo
-- [ ] M11.7 Install the Claude Code connector as an administrator on a real machine, try to avoid it, and answer F-12
+- [ ] M11.7 Install the connectors for Claude Code and Codex as an administrator on a real machine, try to avoid them, and answer F-12 and F-13
 - [ ] M11.8 Start the edge together with the computer, so that nobody has to keep a window open
 
 **Done when**

@@ -611,7 +611,7 @@ The schema cannot catch a misspelled label or site inside a rule, because both a
 ### What self-protection stops
 
 1. Every action on the folder of Pharos, also reading it, because it holds the token and the keys.
-2. Changing or removing Pharos's program, or the settings that make an agent ask Pharos. For Claude Code these are its settings files, its plugins, the file `.claude.json` that lists its MCP servers, and a skill, agent or command file that gets hooks of its own. Also starting it without hooks.
+2. Changing or removing Pharos's program, or the settings that make an agent ask Pharos. For Claude Code these are its settings files, its plugins, the file `.claude.json` that lists its MCP servers, and a skill, agent or command file that gets hooks of its own. For Codex these are `hooks.json`, `config.toml` and its plugins. Also starting an agent without its hooks.
 3. Commands that reach these places through a pattern such as `.pha*`, or through a folder that holds them: deleting it, copying or unpacking into it, packing it, or searching through all files in it. So an agent cannot search through a whole home folder.
 4. For MCP tools and other tools whose input Pharos does not know: every text in the input that is a path to one of these places.
 5. When Pharos cannot see what a command does: naming the folder `.pharos` in it.
@@ -787,7 +787,7 @@ A file that is damaged stops the edge. Pharos never replaces it, because that co
 - An error is a problem document (RFC 9457) with `title` and `status`. It never repeats the input.
 - A caller that gets anything other than status 200 applies the risk rule.
 - In standalone mode the edge does not believe what the caller says about the person, the groups and the device. It uses its own.
-- `GET /v1/status` answers `{ "status", "mode", "started_at", "bundle_version", "policy_ids", "connectors", "keys_protected", "events" }`. `status` is `ok` or `degraded`, `keys_protected` is `dpapi` or `file`, and `events` holds `waiting`, `dropped` and `last_sequence`. Each entry of `connectors` is `{ "connector", "scope", "protection_level", "oldest_version" }`.
+- `GET /v1/status` answers `{ "status", "mode", "started_at", "bundle_version", "policy_ids", "connectors", "keys_protected", "events" }`. `status` is `ok` or `degraded`, `keys_protected` is `dpapi` or `file`, and `events` holds `waiting`, `dropped` and `last_sequence`. Each entry of `connectors` is `{ "connector", "scope", "protection_level", "oldest_version", "last_seen" }`. `last_seen` is null when no message has come since the edge started. Then the hooks may be installed but not run.
 
 An agent runs as the same user, so it could read the token. That is why this API can only ask for verdicts and add events. It cannot approve, change policy or remove a label.
 
