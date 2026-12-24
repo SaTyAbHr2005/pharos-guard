@@ -22,13 +22,17 @@ func (r *reader) patch(text string) {
 			continue
 		}
 		found = true
+		if !drive.MatchString(place) && !strings.HasPrefix(place, "/") && !strings.HasPrefix(place, `\\`) {
+			// Codex takes ~ and $HOME for the names of folders here.
+			place = "./" + place
+		}
 		if len(types) == 0 {
 			if old != "" { // moving takes the old file away as well
 				r.path("delete", plain(old), exact, alone)
 			}
 			types = []string{"write"}
 		}
-		if strings.Contains(place, "://") || place == "" {
+		if strings.Contains(place, "://") || strings.HasPrefix(place, "./file:") || place == "./" {
 			r.unreadable = true
 			return
 		}
@@ -54,9 +58,13 @@ var patchMarkers = []struct {
 // applyPatch is the same tool as a command. Without the patch as an argument it
 // reads one that nobody can see here.
 func applyPatch(r *reader, c call) {
-	if len(c.args) != 1 || c.args[0].Dynamic || strings.Contains(c.args[0].Text, hidden) {
+	text := c.text
+	if len(c.args) == 1 {
+		text = &c.args[0]
+	}
+	if len(c.args) > 1 || text == nil || text.Dynamic || strings.Contains(text.Text, hidden) {
 		r.closed(c)
 		return
 	}
-	r.patch(c.args[0].Text)
+	r.patch(text.Text)
 }

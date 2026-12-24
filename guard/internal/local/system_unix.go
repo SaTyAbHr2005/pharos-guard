@@ -6,7 +6,9 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"syscall"
 )
 
@@ -48,6 +50,35 @@ func OnlyAdmins(program string) bool {
 		}
 		path = filepath.Dir(path)
 	}
+}
+
+// MakeAdminFolder makes a folder that everybody can read and only an
+// administrator can change. An older one has to be like that already.
+func MakeAdminFolder(path string) error {
+	err := os.Mkdir(path, 0o755)
+	if err == nil {
+		err = os.Chmod(path, 0o755)
+	}
+	if err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	return OnlyAdminsChange(path)
+}
+
+// OnlyAdminsChange returns nothing when only an administrator can change this folder.
+func OnlyAdminsChange(folder string) error {
+	if !OnlyAdmins(folder) {
+		return errNotAdmin
+	}
+	return nil
+}
+
+func systemHome() (string, error) {
+	person, err := user.LookupId(strconv.Itoa(os.Getuid()))
+	if err != nil {
+		return "", err
+	}
+	return person.HomeDir, nil
 }
 
 // rename never replaces anything. Renaming a file would, so a file gets a second

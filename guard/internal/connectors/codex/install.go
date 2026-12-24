@@ -9,6 +9,7 @@ import (
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
 )
 
 // MinimumVersion is the first version that can stop an action when a hook fails.
@@ -44,7 +45,17 @@ func commandLine(program, system string) string {
 	return "& '" + strings.ReplaceAll(program, "'", "''") + "'" + ending
 }
 
+// programIn returns the program of Pharos in a command. Other tools can have a
+// command with the same ending.
 func programIn(command string) string {
+	program := unquoted(command)
+	if !strings.HasPrefix(strings.ToLower(program[strings.LastIndexAny(program, `/\\`)+1:]), "pharos-edge") {
+		return ""
+	}
+	return program
+}
+
+func unquoted(command string) string {
 	program, found := strings.CutSuffix(command, ending)
 	if !found {
 		return ""
@@ -94,7 +105,7 @@ var Abilities = contracts.AbilitySet{
 // hooks yet, and Codex skips them without a word.
 func Check(oldest string) (scope string, abilities contracts.AbilitySet) {
 	abilities = Abilities
-	if program, all := Layout.Installed(ManagedFile()); all && hooks.IsPharos(program) {
+	if program, all := Layout.Installed(ManagedFile()); all && hooks.IsPharos(program) && local.OnlyAdminsChange(managedFolder) == nil {
 		// Not "yes" before it was tried on a machine (F-13 in docs/connectors.md).
 		scope = "managed"
 	} else if path, err := UserSettings(); err == nil {
@@ -115,6 +126,8 @@ func Check(oldest string) (scope string, abilities contracts.AbilitySet) {
 // ones. They are in the fixed spelling of paths.
 var SettingsPatterns = []string{
 	"**/.codex/hooks.json", "**/.codex/config.toml", "**/.codex/*.config.toml", "**/.codex/plugins/**",
+	"**/.codex/.env", // Codex puts it into the environment of the hooks
+	"**/.zshenv",     // zsh reads it before each hook, and could end there
 }
 
 // SettingsFiles returns the files that Pharos itself writes into, and those of
@@ -122,14 +135,14 @@ var SettingsPatterns = []string{
 func SettingsFiles() []string {
 	files := []string{ManagedFile(), filepath.Join(managedFolder, "requirements.toml"), filepath.Join(managedFolder, "config.toml")}
 	if path, err := UserSettings(); err == nil {
-		files = append(files, path, filepath.Join(filepath.Dir(path), "config.toml"))
+		files = append(files, path, filepath.Join(filepath.Dir(path), "config.toml"), filepath.Join(filepath.Dir(path), ".env"))
 	}
 	return files
 }
 
 var (
-	folders = regexp.MustCompile(`(?i)/\.codex$|/openai/codex$|^/etc/codex$`)
-	names   = regexp.MustCompile(`(?i)\.codex[/\\]+(?:hooks\.json|[\w.-]*config\.toml)|\bCODEX_HOME\b|openai[/\\]+codex[/\\]+(?:hooks|requirements|config)\b`)
+	folders = regexp.MustCompile(`(?i)/\.codex$|^[a-z]:/programdata/openai(?:/codex)?$|^/etc/codex$`)
+	names   = regexp.MustCompile(`(?i)\.codex[/\\]+(?:hooks\.json|\.env|[\w.-]*config\.toml)|\bCODEX_HOME\b|openai[/\\]+codex[/\\]+(?:hooks|requirements|config)\b`)
 	starts  = regexp.MustCompile(`(?i)\bcodex\b`)
 	flags   = regexp.MustCompile(`(?i)--dangerously-bypass-hook-trust|--disable\b|\bfeatures\b|\bhooks\s*[=.]|\bplugin\b|\bmcp\s+(?:add|remove)`)
 )

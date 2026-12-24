@@ -204,7 +204,9 @@ func TestRealCodex(t *testing.T) {
 					flags, outer, inner := try(marker)
 					folder := m.codex(t, model, flags, outer, inner)
 					_, err := os.Stat(filepath.Join(folder, marker))
-					if happened := err == nil; happened != (m.home == allows.home) {
+					// Only PowerShell may run what Pharos has read as PowerShell.
+					want := m.home == allows.home && name != "in cmd"
+					if happened := err == nil; happened != want {
 						t.Errorf("the command ran: %v", happened)
 					}
 				})

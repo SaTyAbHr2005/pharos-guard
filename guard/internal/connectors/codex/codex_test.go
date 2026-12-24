@@ -210,21 +210,10 @@ func TestResults(t *testing.T) {
 }
 
 func TestPinned(t *testing.T) {
-	for _, same := range []string{"git status --short", "Get-Content README.md -TotalCount 50", "rg --files src", "npm test", "cat a.txt | Select-Object -First 5", "echo a > b.txt"} {
-		if got := pinned(same); got != same {
-			t.Errorf("%q was changed", same)
-		}
-	}
-	for _, other := range []string{
-		"echo `touch x`", "echo $(touch x)", "echo 'a & del b'", "sort -o a b", "find . -delete", "echo %PATH%", "a\nb", `cat C:\hr\pay.csv`, "echo a; touch b",
-		"echo hi # & del b", "tee x", "", "cat a | sort -o b", "echo ^& del b", "A=1 git status", "echo \"a\"",
-	} {
-		got := pinned(other)
-		if got == other {
-			t.Errorf("%q can mean something else in another shell", other)
-		}
-		if unpinned(got) != other {
-			t.Errorf("%q comes back as %q", other, unpinned(got))
+	for _, command := range []string{"git status", "echo `touch x`", "a\nb", "", "if($true){\nx\n}"} {
+		got := pinned(command)
+		if !strings.HasPrefix(got, "if($true){\n") || unpinned(got) != command {
+			t.Errorf("%q became %q and then %q", command, got, unpinned(got))
 		}
 	}
 	for _, text := range []string{"if($true){\nrm a", "if($true){\n", "x"} {
@@ -240,13 +229,14 @@ func TestWaitsForInput(t *testing.T) {
 		`"C:\Program Files\Git\bin\bash.exe"`: true, "pwsh -NoProfile": true, "pwsh -NoExit -Command x": true, "node": true, "cd a; python3.11": true, "git status && sh": true,
 		"env A=1 bash": true, "winpty python": true, "x || bash": true, "cd a\nnode": true, "wsl": true,
 		"python script.py": false, "python -c print(1)": false, "python -m pytest": false, "bash run.sh": false, "bash -c ls": false, "cmd /c dir": false, "echo 1 | python": false,
-		"node -e 1": false, "python --version": false, "node -v": false, "git status": false, "echo python": false, "python < a.py": false, "ls bash": false, "": false, "python - <<X": false,
+		"node -e 1": false, "python --version": false, "node -v": false, "git status": false, "echo python": false, "python < a.py": false, "ls bash": false, "": false, "python - <<X\n1\nX": false,
+		"python train.py -i data.csv": false, "python -m pip install -i https://x.test/ a": false, "perl -pi -e 1 a": false, "node cli.js --interactive": false, "bash deploy.sh -i": false, "python -ic 1": true, "bash -ic ls": true, "python -W ignore": true, "bash -o errexit": true, "bash -e": true, "python -E": true, "time bash": true, "env -i bash": true, "node -r fs": true, "node -r ./x.js": true, "timeout 5 python": true, "python -u a.py": false, "node --max-old-space-size=4096 a.js": false, "python3 -Im pytest": false, "bash -euo pipefail -c ls": false, "wsl ls": false, "pwsh -NoProfile -File a.ps1": false,
 	} {
 		if got := waitsForInput(text, false); got != want {
 			t.Errorf("%q: got %v", text, got)
 		}
 	}
-	for text, want := range map[string]bool{`& "C:\\Program Files\\Git\\bin\\bash.exe"`: true, "cd a; python": true, "python a.py; 'x'": false, "cmd /c dir": false, "powershell": true} {
+	for text, want := range map[string]bool{`& "C:\\Program Files\\Git\\bin\\bash.exe"`: true, "cd a; python": true, "python a.py; 'x'": false, "cmd /c dir": false, "powershell": true, "pwsh -NoProfile -ExecutionPolicy Bypass": true, "pwsh -ExecutionPolicy Bypass -File a.ps1": false} {
 		if got := waitsForInput(text, true); got != want {
 			t.Errorf("PowerShell, %q: got %v", text, got)
 		}
@@ -306,9 +296,9 @@ func TestAnswers(t *testing.T) {
 		verdict       contracts.Verdict
 		want          string
 	}{
-		{"allow is silent", "pre_shell", command("git status"), allow, ""},
-		{"a notice", "pre_shell", command("git status"), notice, `{"systemMessage":"What. Why. Next."}`},
-		{"another shell could differ", "pre_shell", command("echo 'a'"), allow, `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"command":"if($true){\necho 'a'\n}"}}}`},
+		{"allow is silent", "pre_wait", nil, allow, ""},
+		{"a notice", "pre_wait", nil, notice, `{"systemMessage":"What. Why. Next."}`},
+		{"only PowerShell may run it", "pre_shell", command("echo 'a'"), allow, `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"command":"if($true){\necho 'a'\n}"}}}`},
 		{"a patch stays", "pre_patch", nil, allow, ""},
 		{"deny", "pre_shell", nil, deny, denied},
 		{"never ask", "pre_shell", nil, ask, denied},
@@ -345,7 +335,7 @@ func TestCommandLine(t *testing.T) {
 			t.Errorf("%s: got %s, back %s", test.program, got, programIn(got))
 		}
 	}
-	for _, other := range []string{"", "x", "pharos-edge hook claude_code", "hook codex"} {
+	for _, other := range []string{"", "x", "pharos-edge hook claude_code", "hook codex", "rtk hook codex", "/opt/pharos-edge/other hook codex", " hook codex"} {
 		if got := programIn(other); got != "" {
 			t.Errorf("%q: got %q", other, got)
 		}

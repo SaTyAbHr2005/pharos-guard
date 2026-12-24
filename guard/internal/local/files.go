@@ -17,8 +17,9 @@ const (
 )
 
 var (
-	errOwner  = errors.New("it belongs to another account")
-	errShared = errors.New("other accounts have rights to it, and only the current user may")
+	errNotAdmin = errors.New("somebody other than an administrator can change this folder. Remove it, or give it to the administrators, and try again")
+	errOwner    = errors.New("it belongs to another account")
+	errShared   = errors.New("other accounts have rights to it, and only the current user may")
 )
 
 // named adds the file's name to an error and drops the full path.

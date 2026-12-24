@@ -18,6 +18,7 @@ type call struct {
 	args  []shell.Word
 	input bool         // it can read something on standard input
 	given []shell.Word // the words on standard input, when the text says which they are
+	text  *shell.Word  // the text on standard input, as in a here-document
 	depth int
 }
 
@@ -143,7 +144,7 @@ func onlyAnd(text string) bool {
 }
 
 func (r *reader) command(one shell.Command, depth int) {
-	c := call{args: one.Words, input: one.Piped || one.Input != nil, depth: depth}
+	c := call{args: one.Words, input: one.Piped || one.Input != nil, text: one.Input, depth: depth}
 	for _, redirect := range one.Redirects {
 		if !redirect.Write {
 			c.input = true

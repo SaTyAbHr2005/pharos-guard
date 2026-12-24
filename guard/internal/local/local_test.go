@@ -69,6 +69,18 @@ func refused(t *testing.T, folder, want string) {
 }
 
 func TestFolder(t *testing.T) {
+	// An agent can change the environment of a hook, so it must not count.
+	system, err := Folder()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	if again, err := Folder(); err != nil || again != system {
+		t.Errorf("the environment changed the folder to %q, %v", again, err)
+	}
+	HomeFromEnvironment = true
+	t.Cleanup(func() { HomeFromEnvironment = false })
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -514,5 +526,15 @@ func TestMissed(t *testing.T) {
 		if err := AddMissed(folder, session); err == nil {
 			t.Errorf("%q was accepted", session)
 		}
+	}
+}
+
+// Tests do not run as an administrator, so this is somebody else's folder.
+func TestAdminFolder(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root is an administrator")
+	}
+	if err := MakeAdminFolder(t.TempDir()); !errors.Is(err, errNotAdmin) {
+		t.Errorf("a folder of the person: %v", err)
 	}
 }

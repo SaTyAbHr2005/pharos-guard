@@ -143,3 +143,65 @@ func OnlyAdmins(program string) bool {
 	path, err := filepath.EvalSymlinks(program)
 	return err == nil && strings.HasPrefix(strings.ToLower(path), `c:\program files\`)
 }
+
+// Full rights for SYSTEM and Administrators, reading for all others, and
+// nothing from the parent folder.
+const adminRights = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
+
+// MakeAdminFolder makes a folder that everybody can read and only an
+// administrator can change. An older one has to be like that already. In
+// C:\ProgramData everybody may make folders, so somebody could have been faster.
+func MakeAdminFolder(path string) error {
+	rights, err := windows.SecurityDescriptorFromString(adminRights)
+	if err != nil {
+		return err
+	}
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	err = windows.CreateDirectory(name, &windows.SecurityAttributes{
+		Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: rights,
+	})
+	if err != nil && !errors.Is(err, fs.ErrExist) {
+		return &fs.PathError{Op: "mkdir", Path: path, Err: err}
+	}
+	return OnlyAdminsChange(path)
+}
+
+// OnlyAdminsChange returns nothing when only an administrator can change this folder.
+func OnlyAdminsChange(path string) error {
+	installer, err := windows.StringToSid("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464") // TrustedInstaller
+	if err != nil {
+		return err
+	}
+	admin := func(account *windows.SID) bool {
+		return account.IsWellKnown(windows.WinLocalSystemSid) || account.IsWellKnown(windows.WinBuiltinAdministratorsSid) || account.Equals(installer)
+	}
+	rights, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	owner, _, err := rights.Owner()
+	if err != nil {
+		return err
+	}
+	list, _, err := rights.DACL()
+	if err != nil || list == nil || !admin(owner) {
+		return errNotAdmin
+	}
+	const reading = windows.FILE_GENERIC_READ | windows.FILE_GENERIC_EXECUTE | windows.GENERIC_READ | windows.GENERIC_EXECUTE
+	for i := range uint32(list.AceCount) {
+		var entry *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(list, i, &entry); err != nil {
+			return err
+		}
+		if entry.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE ||
+			uint32(entry.Mask)&^uint32(reading) != 0 && !admin((*windows.SID)(unsafe.Pointer(&entry.SidStart))) {
+			return errNotAdmin
+		}
+	}
+	return nil
+}
+
+func systemHome() (string, error) { return windows.GetCurrentProcessToken().GetUserProfileDirectory() }

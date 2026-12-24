@@ -61,9 +61,17 @@ var parts = []struct {
 	{"keys", maxFileSize, makeKeys, parseKeys},
 }
 
-// Folder returns the folder of the current user, ~/.pharos.
+// HomeFromEnvironment is only for tests, which need a pretend home folder.
+var HomeFromEnvironment = false
+
+// Folder returns the folder of the current user, ~/.pharos. It asks the system
+// for the home folder, because an agent can change the environment of a hook and
+// lead it to another folder with a false edge.
 func Folder() (string, error) {
-	home, err := os.UserHomeDir()
+	home, err := systemHome()
+	if HomeFromEnvironment {
+		home, err = os.UserHomeDir()
+	}
 	if err != nil {
 		return "", err
 	}

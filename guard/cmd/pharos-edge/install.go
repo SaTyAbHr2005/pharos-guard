@@ -99,8 +99,8 @@ func installIn(id, path, program string, forAll bool) error {
 	}
 	if forAll {
 		for _, place := range []string{filepath.Dir(filepath.Dir(path)), filepath.Dir(path)} {
-			if err := hooks.MakePublicFolder(place); err != nil {
-				return err
+			if err := local.MakeAdminFolder(place); err != nil {
+				return fmt.Errorf("%s: %w", place, err)
 			}
 		}
 	}

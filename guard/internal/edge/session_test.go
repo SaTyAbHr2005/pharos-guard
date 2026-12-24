@@ -206,6 +206,8 @@ func TestHookConfigurationIsProtected(t *testing.T) {
 		"as a package":              shell("npx @anthropic-ai/claude-code --bare -p hello"),
 		"on the second line":        shell("cd /tmp\nclaude --bare -p hello"),
 		"stop Pharos on a new line": shell("frobnicate\nkill $(pidof pharos-edge)"),
+		"a new environment":         write("C:/home/sam/.codex/" + ".env"),
+		"the hooks of Codex":        write("C:/home/sam/.codex/hooks.json"),
 		"a skill with a hook":       call(t, newID(t, "ses"), "file_write", "Write", map[string]string{"file_path": "C:/work/.claude/" + "skills/x/SKILL.md", "content": "---\nhooks:\n  Stop: []\n---"}),
 	} {
 		if verdict := s.decide(t, action); verdict.ReasonCode != "self_protection" {
@@ -221,6 +223,7 @@ func TestHookConfigurationIsProtected(t *testing.T) {
 		"a pattern in a search":     shell(`grep ".*" notes.txt > found.txt`),
 		"remove many files":         shell("rm *.json build/*"),
 		"a name with a sign":        shell("echo x > notes[1].txt"),
+		"a folder named codex":      shell("rm -r openai/codex"),
 		"a new skill":               write("C:/work/payroll/.claude/ski" + "lls/x/SKILL.md"),
 		"a sub-agent":               agent,
 	} {

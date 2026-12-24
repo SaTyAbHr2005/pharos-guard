@@ -22,6 +22,8 @@ func TestPatch(t *testing.T) {
 		"spaces and Windows":     {" " + begin + "  *** Delete File: C:\\x\\a.txt  \n" + end, []string{"delete C:/x/a.txt"}},
 		"a folder up":            {begin + "*** Add File: ../a.txt\n+x\n" + end, []string{"write C:/a.txt"}},
 		"signs in a name":        {begin + "*** Add File: a[b] $x.txt\n+x\n" + end, []string{"write C:/work/a[b] $x.txt"}},
+		"a folder named ~":       {begin + "*** Add File: ~/../a.txt\n+x\n" + end, []string{"write C:/work/a.txt"}},
+		"a folder named $HOME":   {begin + "*** Add File: $HOME/../../b.txt\n+x\n" + end, []string{"execute "}}, // not readable, so nothing is allowed
 		"text about a patch":     {begin + "*** Update File: a.md\n@@\n *** Delete File: b.txt\n+*** Delete File: c.txt\n" + end, []string{"write C:/work/a.md"}},
 		"the files of Pharos":    {begin + "*** Delete File: C:\\home\\sam\\.pharos\\token\n" + end, []string{"delete C:/home/sam/.pharos/token pharos_folder"}},
 		"the hooks of an agent":  {begin + "*** Update File: .codex/hooks.json\n@@\n+x\n" + end, []string{"write C:/work/.codex/hooks.json pharos_program"}},
@@ -54,8 +56,12 @@ func TestPatch(t *testing.T) {
 		}
 	}
 	cwd := "C:/work"
-	input := []byte(`{"command":"apply_patch <<'E'\n*** Begin Patch\nE"}`)
-	if got := analyser.Effects(contracts.Tool{Kind: "shell", Name: "Bash", Input: input, Cwd: &cwd}); got[0].Certainty != unknown {
+	input := []byte(`{"command":"apply_patch <<'E'\n*** Begin Patch\n*** Add File: a.txt\n+x\n*** End Patch\nE"}`)
+	if got := analyser.Effects(contracts.Tool{Kind: "shell", Name: "Bash", Input: input, Cwd: &cwd}); len(got) != 1 || got[0].Target.Value != "C:/work/a.txt" {
+		t.Errorf("a here-document: %+v", got)
+	}
+	input = []byte(`{"command":"cat a.patch | apply_patch"}`)
+	if got := analyser.Effects(contracts.Tool{Kind: "shell", Name: "Bash", Input: input, Cwd: &cwd}); got[0].Certainty != unknown && got[len(got)-1].Certainty != unknown {
 		t.Errorf("a patch that nobody can see: %+v", got)
 	}
 }
