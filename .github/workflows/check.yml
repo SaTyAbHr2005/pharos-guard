@@ -30,7 +30,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
       - run: python -m pip install -r server/requirements-dev.txt -r sdk/python/requirements-dev.txt
+      - run: npm ci --ignore-scripts
+        working-directory: dashboard
       - run: python scripts/get_cedar.py
       - run: python scripts/check.py
       - name: Go tests with the race detector
@@ -71,7 +76,45 @@ jobs:
           python scripts/try_images.py
       - name: What the services said
         if: failure()
-        run: docker compose -p pharos logs --tail 60 postgres nats clickhouse api worker decision
+        run: docker compose -p pharos logs --tail 60 postgres nats clickhouse api worker decision dashboard
+
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: guard/go.mod
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - run: python -m pip install -r server/requirements-dev.txt
+      - run: npm ci --ignore-scripts
+        working-directory: dashboard
+      - name: Packages with known faults
+        run: npm audit
+        working-directory: dashboard
+      - run: npm run build
+        working-directory: dashboard
+      - run: npx playwright install --with-deps chromium
+        working-directory: dashboard
+      - run: python scripts/dev.py up
+      - name: Tests in a browser
+        run: |
+          python scripts/dev.py serve > server.log 2>&1 &
+          timeout 60 sh -c 'until curl -sf http://127.0.0.1:47615/health/ready; do sleep 1; done'
+          python scripts/dev.py publish
+          npm run browser --prefix dashboard
+      - name: What the server said
+        if: failure()
+        run: tail -60 server.log
 
   security:
     runs-on: ubuntu-latest

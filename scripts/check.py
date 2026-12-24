@@ -45,6 +45,13 @@ def steps() -> list[tuple[str, list[str], Path]]:
             ("python kit test", [*test, "tests", f"--ignore={agents}"], kit),
             ("langchain test", [*test, agents], kit),
         ]
+    if (ROOT / "dashboard/package.json").exists():
+        dashboard = ROOT / "dashboard"
+        found += [
+            ("dashboard lint", ["npm", "run", "lint"], dashboard),
+            ("dashboard types", ["npm", "run", "types"], dashboard),
+            ("dashboard test", ["npm", "test"], dashboard),
+        ]
     return found
 
 

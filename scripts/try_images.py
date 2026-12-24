@@ -12,6 +12,7 @@ import urllib.request
 import dev
 
 API = "http://127.0.0.1:47617"
+DASHBOARD = "http://127.0.0.1:47620"
 
 
 def main() -> int:
@@ -34,6 +35,14 @@ def main() -> int:
     with urllib.request.urlopen(request, timeout=20) as answer:  # noqa: S310
         found = json.load(answer)
     print(f"signed in, {len(found['sessions'])} sessions on the first page")
+    # The dashboard has to reach the API, and the API knows the login service.
+    company = dev.companies()["acme"]
+    start = f"{DASHBOARD}/sign-in/start?company={company}"
+    with urllib.request.urlopen(start, timeout=20) as answer:  # noqa: S310
+        if "/realms/acme/" not in answer.url:
+            print("the dashboard did not lead to the login service, but to", answer.url)
+            return 1
+    print("the dashboard leads to the login service")
     return 0
 
 

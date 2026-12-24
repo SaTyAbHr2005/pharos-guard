@@ -6,5 +6,11 @@
 !guard/go.sum
 !guard/cmd
 !guard/internal
+!dashboard/package.json
+!dashboard/package-lock.json
+!dashboard/.npmrc
+!dashboard/next.config.ts
+!dashboard/tsconfig.json
+!dashboard/src
 **/__pycache__
 **/*.exe

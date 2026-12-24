@@ -83,6 +83,7 @@ services:
     ports:
       - "127.0.0.1:${PHAROS_KEYCLOAK_PORT:-47613}:${PHAROS_KEYCLOAK_PORT:-47613}"
       - "127.0.0.1:47617:47615" # the API below, which shares this network address
+      - "127.0.0.1:47620:47620" # and the dashboard
     volumes: ["./keycloak:/opt/keycloak/data/import:ro"]
     mem_limit: 1g
     healthcheck:
@@ -145,6 +146,27 @@ services:
     secrets: ["server_keys"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:47615/health/ready', timeout=4)"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  dashboard:
+    <<: *small
+    profiles: ["images"]
+    build: { context: .., dockerfile: deploy/dashboard.Dockerfile }
+    image: pharos-dashboard
+    environment:
+      PORT: "47620"
+      PHAROS_API_URL: http://127.0.0.1:47615
+      PHAROS_DASHBOARD_URL: http://127.0.0.1:47620
+      PHAROS_DASHBOARD_KEY: ${PHAROS_DASHBOARD_KEY:?run scripts/dev.py}
+    network_mode: "service:keycloak"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:47620/health').then((a) => process.exit(a.ok ? 0 : 1), () => process.exit(1))"]
       interval: 3s
       timeout: 5s
       retries: 30
