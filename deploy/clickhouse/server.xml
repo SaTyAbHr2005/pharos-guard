@@ -1,0 +1,8 @@
+<clickhouse>
+    <!-- Lets a query name its company. The row policy checks it. -->
+    <custom_settings_prefixes>pharos_</custom_settings_prefixes>
+    <!-- For a small machine -->
+    <max_server_memory_usage_to_ram_ratio>0.8</max_server_memory_usage_to_ram_ratio>
+    <mark_cache_size>134217728</mark_cache_size>
+    <logger><level>warning</level></logger>
+</clickhouse>

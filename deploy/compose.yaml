@@ -1,0 +1,93 @@
+# The services that Pharos needs, for development on one machine. Start them
+# with: py -3.11 scripts/dev.py up
+# Every port is open on this machine only. No password is written here.
+name: pharos
+
+x-small: &small
+  restart: "no"
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  postgres:
+    <<: *small
+    image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+    environment:
+      POSTGRES_USER: pharos_owner
+      POSTGRES_PASSWORD: ${PHAROS_POSTGRES_OWNER_PASSWORD:?run scripts/dev.py}
+      POSTGRES_DB: pharos
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    ports: ["127.0.0.1:${PHAROS_POSTGRES_PORT:-47610}:5432"]
+    volumes: ["postgres:/var/lib/postgresql"]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "pharos_owner", "-d", "pharos", "-h", "127.0.0.1"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  nats:
+    <<: *small
+    image: nats:2.15.4-alpine@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
+    command: ["-c", "/etc/nats/pharos.conf"]
+    environment:
+      PHAROS_NATS_API_PASSWORD: ${PHAROS_NATS_API_PASSWORD:?run scripts/dev.py}
+      PHAROS_NATS_WORKER_PASSWORD: ${PHAROS_NATS_WORKER_PASSWORD:?run scripts/dev.py}
+    ports: ["127.0.0.1:${PHAROS_NATS_PORT:-47611}:4222"]
+    volumes:
+      - ./nats/pharos.conf:/etc/nats/pharos.conf:ro
+      - nats:/data
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  clickhouse:
+    <<: *small
+    image: clickhouse/clickhouse-server:26.8.74.6@sha256:c6b206e985659854706fa3b3f2d2c65811f0992401e759b409c569f2ac01715a
+    environment:
+      CLICKHOUSE_USER: pharos_owner
+      CLICKHOUSE_PASSWORD: ${PHAROS_CLICKHOUSE_OWNER_PASSWORD:?run scripts/dev.py}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+      PHAROS_CLICKHOUSE_READER_PASSWORD: ${PHAROS_CLICKHOUSE_READER_PASSWORD:?run scripts/dev.py}
+      PHAROS_CLICKHOUSE_WRITER_PASSWORD: ${PHAROS_CLICKHOUSE_WRITER_PASSWORD:?run scripts/dev.py}
+    ports: ["127.0.0.1:${PHAROS_CLICKHOUSE_PORT:-47612}:8123"]
+    volumes:
+      - ./clickhouse/server.xml:/etc/clickhouse-server/config.d/pharos.xml:ro
+      - ./clickhouse/users.xml:/etc/clickhouse-server/users.d/pharos.xml:ro
+      - clickhouse:/var/lib/clickhouse
+    mem_limit: 2g
+    ulimits: { nofile: 65536 }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8123/ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 45
+
+  keycloak:
+    <<: *small
+    image: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+    # The development mode keeps its data in a file inside the container.
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${PHAROS_KEYCLOAK_ADMIN_PASSWORD:?run scripts/dev.py}
+      KC_HOSTNAME: http://127.0.0.1:${PHAROS_KEYCLOAK_PORT:-47613}
+      KC_HEALTH_ENABLED: "true"
+      PHAROS_DEV_PEOPLE_PASSWORD: ${PHAROS_DEV_PEOPLE_PASSWORD:?run scripts/dev.py}
+      JAVA_OPTS_KC_HEAP: -Xms64m -Xmx512m
+    ports: ["127.0.0.1:${PHAROS_KEYCLOAK_PORT:-47613}:8080"]
+    volumes: ["./keycloak:/opt/keycloak/data/import:ro"]
+    mem_limit: 1g
+    healthcheck:
+      # The image has no curl or wget.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+volumes:
+  postgres:
+  nats:
+  clickhouse:

@@ -1,0 +1,27 @@
+<clickhouse>
+    <profiles>
+        <!-- 2 means: read only, but a query may name its company. -->
+        <pharos_reader>
+            <readonly>2</readonly>
+            <pharos_tenant_id>''</pharos_tenant_id>
+            <max_execution_time>20</max_execution_time>
+            <max_memory_usage>1000000000</max_memory_usage>
+        </pharos_reader>
+    </profiles>
+    <users>
+        <pharos_reader>
+            <password from_env="PHAROS_CLICKHOUSE_READER_PASSWORD"/>
+            <networks><ip>::/0</ip></networks>
+            <profile>pharos_reader</profile>
+            <quota>default</quota>
+            <grants><query>GRANT SELECT ON pharos.events</query></grants>
+        </pharos_reader>
+        <pharos_writer>
+            <password from_env="PHAROS_CLICKHOUSE_WRITER_PASSWORD"/>
+            <networks><ip>::/0</ip></networks>
+            <profile>default</profile>
+            <quota>default</quota>
+            <grants><query>GRANT INSERT ON pharos.events</query></grants>
+        </pharos_writer>
+    </users>
+</clickhouse>

@@ -34,3 +34,6 @@ node_modules/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Passwords and keys of the development services
+/deploy/local/
