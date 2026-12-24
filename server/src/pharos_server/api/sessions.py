@@ -13,11 +13,10 @@ from ..history import Place
 from ..ids import is_valid_id
 from ..signin import Person
 from ..story import build
-from .callers import Services, SignedIn
+from .callers import SECURITY, Services, SignedIn, write_time
 
 router = APIRouter()
 
-SECURITY = "pharos-security"
 _COLUMNS = """session.session_id, session.parent_session_id, session.user_id, person.name,
     session.device_ids, session.agent, session.started_at, session.last_event_at, session.ended_at,
     session.stopped, session.labels"""
@@ -106,9 +105,21 @@ async def show_session(
             await _write_down(connection, person, "open_session", *opened)
     row = (own or rows)[0]
     found = await outside.history.session(person.tenant_id, session_id, row["user_id"], after)
+    steps = build(found.events)
+    async with outside.database.company(person.tenant_id) as connection:
+        words = await connection.fetch(
+            """SELECT policy_id, title, what, why, next FROM policy_words
+               WHERE tenant_id = $1 AND policy_id = ANY($2)""",
+            person.tenant_id,
+            sorted({one for step in steps for one in step["policy_ids"]}),
+        )
     return {
         "session": _session(row),
-        "steps": build(found.events),
+        "steps": steps,
+        "policies": {
+            one["policy_id"]: {name: one[name] for name in ("title", "what", "why", "next")}
+            for one in words
+        },
         "events_missing": found.missing,
         "truncated": found.next is not None,
         "next_cursor": _write_cursor(*found.next) if found.next else None,
@@ -150,17 +161,13 @@ def _session(row: Any) -> dict[str, Any]:
         "user": {"id": row["user_id"], "name": row["name"]},
         "device_ids": row["device_ids"],
         "agent": row["agent"],
-        "started_at": _time(row["started_at"]),
-        "last_event_at": _time(row["last_event_at"]),
+        "started_at": write_time(row["started_at"]),
+        "last_event_at": write_time(row["last_event_at"]),
         # A session can go on after it ended.
-        "ended_at": _time(ended) if ended and ended >= row["last_event_at"] else None,
+        "ended_at": write_time(ended) if ended and ended >= row["last_event_at"] else None,
         "stopped": row["stopped"],
         "labels": row["labels"],
     }
-
-
-def _time(moment: datetime) -> str:
-    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
 def _utc(moment: datetime | None) -> datetime | None:

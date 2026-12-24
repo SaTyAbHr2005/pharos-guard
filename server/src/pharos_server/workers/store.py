@@ -37,6 +37,13 @@ ON CONFLICT (tenant_id, session_id, user_id) DO UPDATE SET
     stopped = old.stopped OR excluded.stopped,
     labels = ARRAY(SELECT DISTINCT unnest(old.labels || excluded.labels) ORDER BY 1)"""
 
+_SAVE_LEVEL = """
+INSERT INTO connectors AS old (tenant_id, device_id, connector, protection_level, changed_at)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (tenant_id, device_id, connector) DO UPDATE SET
+    protection_level = excluded.protection_level, changed_at = excluded.changed_at
+WHERE old.changed_at <= excluded.changed_at"""
+
 
 class Worker:
     """Takes batches until it is told to stop."""
@@ -92,9 +99,11 @@ class Worker:
             by_company[batch.tenant_id] += batch.events
         for tenant_id, events in by_company.items():
             rows = [(tenant_id, *row) for row in summaries(events)]
-            if rows:
+            changes = [(tenant_id, *row) for row in levels(events)]
+            if rows or changes:
                 async with self._database.company(tenant_id) as connection:
                     await connection.executemany(_SAVE, rows)
+                    await connection.executemany(_SAVE_LEVEL, changes)
 
 
 def summaries(events: list[dict[str, Any]]) -> list[tuple]:
@@ -137,6 +146,21 @@ def summaries(events: list[dict[str, Any]]) -> list[tuple]:
         tuple(sorted(one) if isinstance(one, set) else one for one in found[name].values())
         for name in sorted(found)
     ]
+
+
+def levels(events: list[dict[str, Any]]) -> list[tuple]:
+    """Return the newest protection level of each connector in these events."""
+    found: dict[tuple[str, str], tuple] = {}
+    for event in events:
+        if event["event_type"] != "connector_changed":
+            continue
+        what, device_id = event["details"], event["actor"]["device_id"]
+        at = datetime.fromisoformat(event["occurred_at"])
+        level = None if what["change"] == "removed" else what["protection_level"]
+        name = (device_id, what["connector"])
+        if name not in found or found[name][3] <= at:
+            found[name] = (*name, level, at)
+    return [found[name] for name in sorted(found)]
 
 
 async def _sleep(stop: asyncio.Event, seconds: float) -> None:

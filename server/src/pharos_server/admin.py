@@ -110,12 +110,22 @@ async def publish(settings: Settings, tenant_id: str, folder: Path, rules: Path)
             )
             payload = encode(bundle)
             decode(Bundle, payload)
-            await check_bundle(settings, payload)
+            words = await check_bundle(settings, payload)
             await connection.execute(
                 "INSERT INTO bundles (tenant_id, bundle_version, envelope) VALUES ($1, $2, $3)",
                 tenant_id,
                 version,
                 keys.sign_bundle(payload).decode("ascii"),
+            )
+            await connection.executemany(
+                """INSERT INTO policy_words (tenant_id, policy_id, title, what, why, next)
+                   VALUES ($1, $2, $3, $4, $5, $6)
+                   ON CONFLICT (tenant_id, policy_id) DO UPDATE SET title = excluded.title,
+                       what = excluded.what, why = excluded.why, next = excluded.next""",
+                [
+                    (tenant_id, one["id"], one["title"], one["what"], one["why"], one["next"])
+                    for one in words
+                ],
             )
         return version
     finally:
@@ -133,8 +143,11 @@ def read_policies(folder: Path) -> list[dict[str, str]]:
     ]
 
 
-async def check_bundle(settings: Settings, payload: bytes) -> None:
-    """Ask pharos-decision. Only the engine that uses a policy can say that it is right."""
+async def check_bundle(settings: Settings, payload: bytes) -> list[dict[str, str | None]]:
+    """Ask pharos-decision, and return what the policies say to people.
+
+    Only the engine that uses a policy can say that it is right.
+    """
     async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
         try:
             answer = await client.post(
@@ -152,6 +165,7 @@ async def check_bundle(settings: Settings, payload: bytes) -> None:
         raise AdminError(f"pharos-decision answered {answer.status_code}")
     if found["problems"]:
         raise AdminError("these policies cannot be used:\n" + "\n".join(found["problems"]))
+    return found["policies"]
 
 
 async def revoke(settings: Settings, tenant_id: str, device_id: str) -> str:

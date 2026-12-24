@@ -863,6 +863,9 @@ All paths start with `/api/v1`. Errors use `application/problem+json` (RFC 9457)
 | `POST /event-batches` | Takes up to 500 events in one signed batch | Edge | M9 |
 | `GET /sessions` | Lists sessions with filters | A signed-in person | M9 |
 | `GET /sessions/{id}` | Returns one session story | A signed-in person | M9 |
+| `GET /me` | Says who is signed in | A signed-in person | M10 |
+| `GET /overview` | Counts sessions of the last days | A signed-in person | M10 |
+| `GET /agents` | Lists the connectors and their protection levels | A signed-in person | M10 |
 | `POST /detect` | Returns findings for a piece of content | Edge | M13 |
 | `POST /approvals` | Creates a request | Edge | M19 |
 | `POST /approvals/{id}/decision` | Approves or rejects | A signed-in person | M19 |
@@ -901,7 +904,7 @@ A person sends `Authorization: Bearer <access token>` from the company's own log
 |---|---|
 | Everybody | See their own sessions, enrol their own device |
 | `pharos-security` | Also list all sessions of the company, and open one with a reason |
-| `pharos-admin` | Manage policies and devices, from M22. **Not** see the sessions of others |
+| `pharos-admin` | See the protection levels of all devices. Manage policies and devices, from M22. **Not** see the sessions of others |
 
 To open a session of somebody else, the request needs the header `Pharos-Reason` with 10 to 300 characters. It is written to `access_log`, with whose session it is, before anything is returned. Without the role, the answer is the same 404 as for a session that does not exist.
 
@@ -929,7 +932,7 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
 
 ### `GET /sessions/{id}`
 
-`{ "session", "steps", "events_missing", "truncated", "next_cursor" }`. `session` is like in the list. With `user_id` in the address, it is the session of that person. Without it, one's own comes first. When several other people have this ID, the answer is 409. Steps are in the order of the device, and one device after the other:
+`{ "session", "steps", "policies", "events_missing", "truncated", "next_cursor" }`. `session` is like in the list. With `user_id` in the address, it is the session of that person. Without it, one's own comes first. When several other people have this ID, the answer is 409. Steps are in the order of the device, and one device after the other:
 
 ```json
 {
@@ -964,7 +967,31 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
 | `unknown` | It was allowed, and no result has come |
 | `null` | Not an action |
 
+`policies` holds the words of the policies in these steps: `{ "<policy ID>": { "title", "what", "why", "next" } }`. The last three are null for a policy without a message. The words are the newest published ones, so they can be newer than the action. A policy that was never published by this server is left out.
+
 `events_missing` counts the numbers that are missing between the first and the last event of the session on its device. Those events were lost, or are still on their way. One answer has at most 5,000 events and about 16 MB. When there are more, `truncated` is true, and `next_cursor` gets the next part with `cursor`. An action and its result can then be in two parts, as two steps. Previews are deleted after 30 days.
+
+### `GET /me`
+
+`{ "user": { "id", "name" }, "company": { "id", "name" }, "roles" }`. `roles` holds only names that Pharos knows.
+
+### `GET /overview`
+
+`days` is 1 to 90, and 7 when left out. The answer is `{ "scope", "from", "days", "agents", "labels" }`. `scope` is `company` for the role `pharos-security`, and `own` for everybody else. `from` is the start of the first day. A day is 24 hours, and the last one ends now, so no time zone is needed.
+
+| Field | Holds |
+|---|---|
+| `days` | One `{ "from", "sessions", "stopped" }` for each day, oldest first, also for days without a session. A session counts on the day of its last event |
+| `agents` | `{ "agent", "sessions", "stopped" }`, most sessions first, at most 20 |
+| `labels` | `{ "label", "sessions" }`, most sessions first, at most 20 |
+
+It holds no names of people, and nothing is counted for each person.
+
+### `GET /agents`
+
+`{ "scope", "connectors" }`. `scope` is `company` for `pharos-security` and `pharos-admin`, and `own` for everybody else. A connector is `{ "connector", "devices", "last_seen_at" }`, where `devices` is `{ "protected", "partly_protected", "monitor_only" }` with the number of devices at each level. `last_seen_at` is the last time that one of these devices called.
+
+The level is the newest one that the device reported with `connector_changed`. A device reports all of its connectors again when it enrols. Devices that were taken out do not count.
 
 ## 15. Python SDK
 

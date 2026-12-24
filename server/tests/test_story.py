@@ -1,5 +1,5 @@
 from pharos_server.story import build
-from pharos_server.workers.store import summaries
+from pharos_server.workers.store import levels, summaries
 
 
 def event(kind, action=None, decision=None, status=None, **parts):
@@ -105,3 +105,21 @@ def test_one_row_for_each_person_and_session():
         ("usr_1", ["dev_0", "dev_1"], False, []),
         ("usr_2", ["dev_2"], True, ["secret"]),
     ]
+
+
+def test_the_newest_level_counts():
+    def change(kind, level, at, device="dev_1"):
+        details = {"connector": "codex", "change": kind, "protection_level": level}
+        found = {**event("connector_changed"), "details": details}
+        found["occurred_at"], found["actor"] = at, {"user_id": "usr_1", "device_id": device}
+        return found
+
+    rows = levels(
+        [
+            change("level_changed", "protected", "2026-12-24T10:00:00.000Z"),
+            change("installed", "monitor_only", "2026-12-24T09:00:00.000Z"),
+            change("removed", "monitor_only", "2026-12-24T09:00:00.000Z", "dev_2"),
+            event("session_started"),
+        ]
+    )
+    assert [row[:3] for row in rows] == [("dev_1", "codex", "protected"), ("dev_2", "codex", None)]

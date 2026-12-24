@@ -1,6 +1,7 @@
 """Who is calling, for the endpoints."""
 
 import asyncio
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
@@ -8,6 +9,8 @@ from starlette.exceptions import HTTPException
 
 from ..signin import Device, NotSignedIn, Person
 
+SECURITY = "pharos-security"
+ADMIN = "pharos-admin"
 _BODY_TIME = 20.0  # seconds
 
 
@@ -37,6 +40,11 @@ async def _device(request: Request, outside: Services) -> Device:
 
 SignedIn = Annotated[Person, Depends(_person)]
 FromDevice = Annotated[Device, Depends(_device)]
+
+
+def write_time(moment: datetime) -> str:
+    """Write a time as every message of Pharos does."""
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
 async def read_body(request: Request, limit: int) -> bytes:

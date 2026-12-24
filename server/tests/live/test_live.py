@@ -289,9 +289,19 @@ def attempts(company, device, session):
         "POST /api/v1/event-batches": lambda p: device.send(
             [device.action(session, "forged")], token=p.enroll().token(iss=f"{company}/{device.id}")
         ),
+        "GET /api/v1/me": lambda p: p.get("/api/v1/me"),
+        "GET /api/v1/overview": lambda p: p.get("/api/v1/overview"),
+        "GET /api/v1/agents": lambda p: p.get("/api/v1/agents"),
         "GET /api/v1/sessions": lambda p: p.get("/api/v1/sessions", user_id=device.user_id),
         "GET /api/v1/sessions/{session_id}": lambda p: p.get(f"/api/v1/sessions/{session}", REASON),
     }
+
+
+OWN = {"GET /api/v1/me", "GET /api/v1/overview", "GET /api/v1/agents"}
+
+
+def company_of(person):
+    return person.get("/api/v1/me").json()["company"]["name"]
 
 
 def endpoints():
@@ -318,7 +328,9 @@ def endpoints():
 def test_no_endpoint_shows_another_company(server, people):
     device, session = people["priya"].enroll(), new_id("ses")
     mark = "only for acme"
-    device.send([device.action(session, mark)])
+    action = device.action(session, mark)
+    action["agent"] = {**action["agent"], "product": mark}
+    device.send([action])
     story(people["priya"], session, 1)
     tries = attempts(device.tenant_id, device, session)
     # A new endpoint without an entry above fails here.
@@ -328,6 +340,10 @@ def test_no_endpoint_shows_another_company(server, people):
             continue
         answer = attempt(people["gita"])
         assert mark not in answer.text and device.user_id not in answer.text, name
+        assert company_of(people["priya"]) not in answer.text, name
+        if name in OWN:  # an answer about the one who asks
+            assert answer.status_code == 200, name
+            continue
         assert answer.status_code in (401, 403, 404) or answer.json() == {
             "sessions": [],
             "next_cursor": None,
@@ -656,3 +672,108 @@ def history_of(session, column):
         timeout=30,
     )
     return answer.raise_for_status().text.split("\n")[:-1]
+
+
+# What the dashboard shows
+
+
+def test_who_is_signed_in(people):
+    found = {name: people[name].get("/api/v1/me").json() for name in ("priya", "sam", "ada")}
+    assert found["priya"]["user"]["name"] == "Priya Test"
+    assert found["priya"]["company"] == {"id": people["priya"].tenant_id, "name": "acme"}
+    assert {name: one["roles"] for name, one in found.items()} == {
+        "priya": [],
+        "sam": ["pharos-security"],
+        "ada": ["pharos-admin"],
+    }
+
+
+def test_the_overview_counts(people):
+    def ask(name, **query):
+        return people[name].get("/api/v1/overview", **query).json()
+
+    agent, label = "agent " + new_id("ses"), "secret"
+    before = {name: ask(name, days=2) for name in ("priya", "leo", "sam", "gita")}
+    device = people["priya"].enroll()
+    sessions = [new_id("ses") for _ in range(3)]
+    events = [
+        device.action(sessions[0], "stopped", "deny"),
+        device.action(sessions[1]),
+        {**device.action(sessions[2]), "occurred_at": now(-30 * 3600)},
+    ]
+    events[0]["labels"] = [label]
+    for one in events:
+        one["agent"] = {**one["agent"], "product": agent}
+    device.send(events)
+    for one in sessions:
+        story(people["priya"], one, 1)
+    after = {name: ask(name, days=2) for name in before}
+
+    def added(name):
+        days = zip(before[name]["days"], after[name]["days"], strict=True)
+        return [(b["sessions"] - a["sessions"], b["stopped"] - a["stopped"]) for a, b in days]
+
+    assert added("priya") == added("sam") == [(1, 0), (2, 1)]
+    assert added("leo") == added("gita") == [(0, 0), (0, 0)]
+    assert {name: one["scope"] for name, one in after.items()} == {
+        "priya": "own",
+        "leo": "own",
+        "sam": "company",
+        "gita": "company",
+    }
+    assert {"agent": agent, "sessions": 3, "stopped": 1} in after["priya"]["agents"]
+    assert label in {one["label"] for one in after["priya"]["labels"]}
+    assert device.user_id not in json.dumps(after["sam"])
+    assert "Priya" not in json.dumps(after["sam"])
+    assert len(ask("leo")["days"]) == 7 and len(ask("leo", days=90)["days"]) == 90
+    for wrong in (0, 91, "x"):
+        assert people["leo"].get("/api/v1/overview", days=wrong).status_code == 422
+
+
+def test_the_agents_and_their_levels(people):
+    def level(device, change, level, at=0, connector="cursor"):
+        details = {"connector": connector, "change": change, "protection_level": level}
+        return {**device.event("connector_changed", details=details), "occurred_at": now(at)}
+
+    def count(name):
+        answer = people[name].get("/api/v1/agents").json()
+        found = {one["connector"]: one["devices"] for one in answer["connectors"]}
+        return found.get("cursor", {"protected": 0, "partly_protected": 0, "monitor_only": 0})
+
+    def added(name):
+        return tuple(count(name)[one] - before[name][one] for one in before[name])
+
+    before = {name: count(name) for name in ("priya", "leo", "sam", "ada", "gita")}
+    device, other = people["priya"].enroll(), people["leo"].enroll()
+    device.send([level(device, "installed", "monitor_only", -60)])
+    device.send([level(device, "level_changed", "partly_protected", -30)])
+    # It comes late, and must not win.
+    device.send([level(device, "level_changed", "protected", -45)])
+    other.send([level(other, "installed", "protected", -60)])
+    wait_for(lambda: added("sam") == (1, 1, 0))
+    assert added("priya") == (0, 1, 0) and added("leo") == (1, 0, 0)
+    assert added("ada") == (1, 1, 0) and added("gita") == (0, 0, 0)
+    other.send([level(other, "removed", "monitor_only")])
+    wait_for(lambda: added("sam") == (0, 1, 0))
+    dev.admin("revoke-device", device.tenant_id, device.id)
+    assert added("sam") == (0, 0, 0)
+
+
+def test_a_story_has_the_words_of_its_policies(people, decision_program, tmp_path):
+    rules = ROOT / "deploy/settings.example.json"
+    device, session = people["priya"].enroll(), new_id("ses")
+    dev.admin("publish", device.tenant_id, str(ROOT / "policies/builtin"), str(rules))
+    event = device.action(session, "curl", "deny")
+    event["verdict"]["policy_ids"] = ["flow.private_data_out", "nobody.knows"]
+    device.send([event])
+    found = story(people["priya"], session, 1)
+    assert found["steps"][0]["policy_ids"] == ["flow.private_data_out", "nobody.knows"]
+    assert found["policies"] == {
+        "flow.private_data_out": {
+            "title": "Private data needs approval before it leaves",
+            "what": "Pharos stopped data from being sent outside the company.",
+            "why": "This task has used private or confidential data.",
+            "next": "Remove the private parts, or ask for approval.",
+        }
+    }
+    assert "flow.private" not in people["gita"].get(f"/api/v1/sessions/{session}", REASON).text

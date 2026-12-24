@@ -21,7 +21,7 @@ from ..history import History, HistoryError
 from ..queue import Queue, QueueError
 from ..settings import Settings, read_settings
 from ..signin import LoginServiceError, NotSignedIn, SignIn
-from . import devices, sessions
+from . import devices, overview, sessions
 
 _log = logging.getLogger("pharos.api")
 _CHECK_TIME = 3.0
@@ -67,6 +67,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.services = services
     app.include_router(devices.router, prefix="/api/v1")
     app.include_router(sessions.router, prefix="/api/v1")
+    app.include_router(overview.router, prefix="/api/v1")
 
     @app.get("/health/live")
     async def live() -> dict[str, str]:
