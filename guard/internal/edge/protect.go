@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"fmt"
 	"os"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -29,7 +30,7 @@ const (
 var (
 	namesFolder = regexp.MustCompile(`(?i)\.pharos(?:[^a-z0-9_-]|$)`)
 	stopsThings = regexp.MustCompile(`(?i)\b(?:stop|kill|pkill|killall|taskkill|tskill|fuser|spps|kill-port|terminate|wmic|systemctl|launchctl|sc)\b`)
-	// A pattern without a folder, such as *.json or ?pharos.
+	// A pattern without a folder that fits many names, such as *.json.
 	fitsNames  = regexp.MustCompile(`(?i)\A\S*(?:\*|pharos)\S*\z`)
 	inWords    = regexp.MustCompile(`[A-Za-z0-9_.*?-]+`)
 	startsEdge = regexp.MustCompile(`(?i)pharos-edge(?:\.exe)?["']?(?:\s+["']?([a-z-]+))?`)
@@ -151,7 +152,7 @@ func (own protection) named(tool contracts.Tool, changes bool) bool {
 			return
 		}
 		count++
-		if strings.ContainsAny(text, "*?[") && !strings.ContainsAny(text, `/\`) && !fitsNames.MatchString(text) {
+		if strings.ContainsAny(text, "*?[") && !strings.ContainsAny(text, `/\`) && !couldFit(text) {
 			return // "How are you?" is no pattern for files
 		}
 		// A pattern can fit everything in the folder before its first sign.
@@ -175,6 +176,12 @@ func (own protection) named(tool contracts.Tool, changes bool) bool {
 		return true // it was checked as strict JSON before, so expect the worst
 	}
 	return found
+}
+
+// couldFit says whether a pattern without a folder could mean Pharos.
+func couldFit(pattern string) bool {
+	fits, err := path.Match(strings.ToLower(pattern), ".pharos")
+	return fits || fitsNames.MatchString(pattern) || err != nil && !strings.ContainsAny(pattern, " \t\r\n")
 }
 
 // plain returns the texts of an input as somebody would read them. In JSON, a
