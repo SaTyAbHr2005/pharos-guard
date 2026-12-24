@@ -60,6 +60,7 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-29 | A copied or continued conversation loses what it had read | IDs that follow from the vendor's, the labels of the original, and the worst case while it is unknown | M5 |
 | T-30 | One text means different things in different shells, and the agent chooses the shell | On Windows, every command gets a wrapper that only PowerShell accepts | M6 |
 | T-31 | An agent types commands into a program that already runs | A shell or interpreter that waits for input is stopped | M6 |
+| T-32 | An agent changes the environment of a hook and leads it to a false edge | The hook asks the system for the home folder, and the file with Codex's environment is protected | M6 |
 
 When a module adds a new way in, add a row here.
 

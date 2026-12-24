@@ -47,7 +47,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M3 | [Policy engine](#m3-policy-engine) | M2 | Done 23 December 2026 |
 | M4 | [Decision engine and edge](#m4-decision-engine-and-edge) | M3 | Done 23 December 2026 |
 | M5 | [Claude Code connector](#m5-claude-code-connector) | M4 | Done 24 December 2026 |
-| M6 | [Codex connector](#m6-codex-connector) | M5 | In progress |
+| M6 | [Codex connector](#m6-codex-connector) | M5 | Done 24 December 2026 |
 | M7 | [MCP gateway](#m7-mcp-gateway) | M4 | Not started |
 | M8 | [Python SDK and LangChain](#m8-python-sdk-and-langchain) | M4 | Not started |
 | M9 | [Control plane](#m9-control-plane) | M5 | Not started |
@@ -230,12 +230,12 @@ These five connectors come first because they can be tested without a company co
 **Tasks**
 
 - [x] M6.1 Install Codex, read the source page again and update connectors section 4
-- [ ] M6.2 Capture and clean one real message for each event
-- [ ] M6.3 Test what happens when a hook fails, and if a changed input skips Codex's own approval
-- [ ] M6.4 Turn events into actions, including the files inside an `apply_patch` call
-- [ ] M6.5 Turn verdicts into Codex's answer. Never send `ask`
-- [ ] M6.6 Add install and uninstall, and explain the `/hooks` trust step to the person
-- [ ] M6.7 Move code shared with M5 into one place
+- [x] M6.2 Capture and clean one real message for each event
+- [x] M6.3 Test what happens when a hook fails, and if a changed input skips Codex's own approval
+- [x] M6.4 Turn events into actions, including the files inside an `apply_patch` call
+- [x] M6.5 Turn verdicts into Codex's answer. Never send `ask`
+- [x] M6.6 Add install and uninstall, and explain the `/hooks` trust step to the person
+- [x] M6.7 Move code shared with M5 into one place
 
 **Done when**
 

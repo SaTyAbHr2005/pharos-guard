@@ -68,7 +68,9 @@ This is the proof that blocking really works.
 
 Repeat it with the edge stopped, inside a sub-agent, and in every permission mode the agent has.
 
-**Result for Claude Code 2.1.357 on Windows 11, 24 December 2026:** 23 sessions, all as expected. They cover the six permission modes, Bash and PowerShell, a sub-agent and a stopped edge. **Result for Codex 0.180.0 on Windows 11, 24 December 2026:** 9 sessions with a stand-in for the model, all as expected: without approvals and sandbox, in `cmd` and in a sub-agent, each with the policy, without it and with a stopped edge. In three more sessions with OpenAI's `gpt-6-luna`, a command and a patch were stopped, and a command without the policy ran.
+**Result for Claude Code 2.1.357 on Windows 11, 24 December 2026:** 23 sessions, all as expected. They cover the six permission modes, Bash and PowerShell, a sub-agent and a stopped edge. **Result for Codex 0.180.0 on Windows 11, 24 December 2026:** 9 sessions with a stand-in for the model, all as expected: without approvals and sandbox, in `cmd` and in a sub-agent, each with the policy, without it and with a stopped edge. 14 more sessions showed what Codex does when a hook fails, and it matched the table in [connectors.md](connectors.md#4-openai-codex). In three more sessions with OpenAI's `gpt-6-luna`, a command and a patch were stopped, and a command without the policy ran.
+
+Only the test build accepts a pretend home folder. A normal build asks the system for the real one, so never use it for these tests.
 
 The automatic checks on GitHub only compile these tests, because no agent is installed there.
 
