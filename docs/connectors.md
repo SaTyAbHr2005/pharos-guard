@@ -224,7 +224,11 @@ It holds the same hooks and three more settings:
 
 **Sources:** [hooks](https://learn.chatgpt.com/docs/hooks.md), [managed configuration](https://learn.chatgpt.com/docs/enterprise/managed-configuration.md), [configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference.md), and the [source code of version 0.180.0](https://github.com/openai/codex/tree/rust-v0.180.0/codex-rs/hooks). All read on 24 December 2026.
 
-**Read in the source** in this section means: OpenAI's page does not say it, but the code of 0.180.0 does. It counts as Verified for that version only. No real session was run yet, so nothing in this section is Tested.
+**Read in the source** in this section means: OpenAI's page does not say it, but the code of 0.180.0 does. It counts as Verified for that version only.
+
+**Tested** in this section means: seen with the real program, version 0.180.0 on Windows 11, on 24 December 2026, but with a stand-in for the model. The stand-in is a small local server that asks for one fixed command. Codex, its hooks and the command are real. OpenAI's own models were not used, because they need a paid account in the terminal ([pricing](https://learn.chatgpt.com/docs/pricing.md), read the same day).
+
+**Tested so far:** all five events below arrive, and a `deny` in `PreToolUse` stops a shell command that does run without it, with approvals and the sandbox switched off.
 
 ### Events Pharos uses
 
@@ -295,7 +299,8 @@ The default time limit is 600 seconds.
 
 - For one person: `hooks.json` in `CODEX_HOME`, or in the folder `.codex` of the home folder.
 - **The person must trust it.** A new or changed hook does not run until the person has reviewed it with `/hooks`. The installer has to say so clearly, because without that step nothing is protected.
-- Codex starts the command through a shell. Read in the source: `cmd.exe /C` on Windows unless another shell is set, and the person's own shell with `-lc` on Linux and macOS. `commandWindows` replaces `command` on Windows.
+- Codex starts the command through a shell. On Windows this can be PowerShell (Tested) or `cmd.exe` (read in the source). On Linux and macOS it is the person's own shell with `-lc` (read in the source). `commandWindows` replaces `command` on Windows.
+- **A quoted path alone does nothing in PowerShell (Tested).** `"C:\...\pharos-edge.exe" hook codex` never starts the program there, the tool runs, and `codex exec` shows no error. With `& ` in front it works. The installer needs a form that works in both shells, and a test in each.
 - `hooks = false` under `[features]` in `config.toml` switches all of them off.
 
 For a company, hooks go into `requirements.toml`. A system-wide `hooks.json` in the same folder is trusted as well.
@@ -321,7 +326,7 @@ matcher = "*"
 [[hooks.PreToolUse.hooks]]
 type = "command"
 command = "/opt/pharos/pharos-edge hook codex"
-command_windows = '"C:\Program Files\Pharos\pharos-edge.exe" hook codex'
+command_windows = '& "C:\Program Files\Pharos\pharos-edge.exe" hook codex' # for PowerShell, see above
 timeout = 10
 ```
 

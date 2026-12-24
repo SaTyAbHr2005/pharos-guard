@@ -239,7 +239,7 @@ These five connectors come first because they can be tested without a company co
 
 **Done when**
 
-- The marker test passes in a real Codex session.
+- The marker test passes in a real Codex session. The model can be a stand-in, because the hooks are part of the program. The README says so, until somebody has repeated it with a model of OpenAI.
 - Every failure case in F-7 has a test that shows what happens.
 - No policy file was changed to make Codex work.
 
