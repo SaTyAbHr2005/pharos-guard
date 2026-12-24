@@ -127,5 +127,6 @@ class Pharos:
         for name, data in self._before.items():
             if data is not None and self._now(name) != data:
                 (self.folder / name).write_bytes(data)
+                (self.folder / name).chmod(0o600)  # elsewhere Pharos refuses a file for all
             elif data is None:
                 (self.folder / name).unlink(missing_ok=True)

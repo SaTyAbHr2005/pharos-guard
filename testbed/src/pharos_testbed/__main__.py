@@ -40,6 +40,13 @@ def _arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def _reset(args: argparse.Namespace) -> int:
+    from .company import Company
+
+    print(Company(args.folder).reset())
+    return 0
+
+
 def _run(args: argparse.Namespace) -> int:
     from . import tasks
     from .company import Company
@@ -104,12 +111,11 @@ def main() -> int:
     from .loopback import only_loopback
 
     only_loopback()
-    if args.command == "reset":
-        from .company import Company
-
-        print(Company(args.folder).reset())
-        return 0
-    return _serve(args) if args.command == "serve" else _run(args)
+    try:
+        return {"reset": _reset, "serve": _serve, "run": _run}[args.command](args)
+    except (RuntimeError, ValueError) as problem:  # these are for the person
+        print(f"It did not work: {problem}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
