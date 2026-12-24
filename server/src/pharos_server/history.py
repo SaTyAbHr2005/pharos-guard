@@ -6,6 +6,8 @@ from typing import Any
 
 import httpx
 
+from .queue import Batch
+
 _MAX_ANSWER = 64 << 20
 _FIRST_WINS = 2**62
 
@@ -45,6 +47,10 @@ class HistoryError(RuntimeError):
     """ClickHouse did not do it. The text holds no data."""
 
 
+class HistoryRefused(HistoryError):  # noqa: N818 - it says what happened
+    """ClickHouse is there, but it does not take this."""
+
+
 class History:
     """The event history as one user of ClickHouse sees it."""
 
@@ -65,14 +71,18 @@ class History:
         for command in _SETUP:
             await self._send({}, command.encode())
 
-    async def add(self, tenant_id: str, received_at: str, events: Iterable[dict[str, Any]]) -> None:
-        """Store events. When this returns, they are on the disk. Doing it again changes nothing."""
-        rows = [_row(tenant_id, received_at, event) for event in events]
+    async def add(self, batches: Iterable[Batch]) -> None:
+        """Store batches of any companies. When this returns, they are on the disk. Doing it
+        again changes nothing."""
+        rows = [
+            json.dumps(_row(batch.tenant_id, batch.received_at, event), ensure_ascii=False)
+            for batch in batches
+            for event in batch.events
+        ]
         if rows:
-            body = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows)
             await self._send(
                 {"query": "INSERT INTO pharos.events FORMAT JSONEachRow", "async_insert": "0"},
-                body.encode(),
+                "\n".join(rows).encode(),
             )
 
     async def find(self, tenant_id: str, query: str, **values: str | int) -> list[dict[str, Any]]:
@@ -97,7 +107,7 @@ class History:
             raise HistoryError(f"ClickHouse does not answer: {type(problem).__name__}") from None
         if answer.status_code != httpx.codes.OK or len(answer.content) > _MAX_ANSWER:
             code = answer.headers.get("X-ClickHouse-Exception-Code", "")
-            raise HistoryError(f"ClickHouse refused it: status {answer.status_code}, code {code}")
+            raise HistoryRefused(f"ClickHouse: status {answer.status_code}, code {code}")
         return answer.content
 
 

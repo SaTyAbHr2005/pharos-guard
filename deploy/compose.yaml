@@ -75,9 +75,14 @@ services:
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${PHAROS_KEYCLOAK_ADMIN_PASSWORD:?run scripts/dev.py}
       KC_HOSTNAME: http://127.0.0.1:${PHAROS_KEYCLOAK_PORT:-47613}
       KC_HEALTH_ENABLED: "true"
+      # The same port inside and outside. A token names this address, and the API
+      # container has to reach the login service under the same one.
+      KC_HTTP_PORT: ${PHAROS_KEYCLOAK_PORT:-47613}
       PHAROS_DEV_PEOPLE_PASSWORD: ${PHAROS_DEV_PEOPLE_PASSWORD:?run scripts/dev.py}
       JAVA_OPTS_KC_HEAP: -Xms64m -Xmx512m
-    ports: ["127.0.0.1:${PHAROS_KEYCLOAK_PORT:-47613}:8080"]
+    ports:
+      - "127.0.0.1:${PHAROS_KEYCLOAK_PORT:-47613}:${PHAROS_KEYCLOAK_PORT:-47613}"
+      - "127.0.0.1:47617:47615" # the API below, which shares this network address
     volumes: ["./keycloak:/opt/keycloak/data/import:ro"]
     mem_limit: 1g
     healthcheck:
@@ -86,6 +91,66 @@ services:
       interval: 3s
       timeout: 5s
       retries: 60
+
+  # The programs of Pharos itself, only with: py -3.11 scripts/dev.py images
+  decision:
+    <<: *small
+    profiles: ["images"]
+    build: { context: .., dockerfile: deploy/decision.Dockerfile }
+    image: pharos-decision
+    environment:
+      PHAROS_DECISION_TOKEN: ${PHAROS_DECISION_TOKEN:?run scripts/dev.py}
+    read_only: true
+    cap_drop: ["ALL"]
+    mem_limit: 256m
+
+  worker: &server
+    <<: *small
+    profiles: ["images"]
+    build: { context: .., dockerfile: deploy/server.Dockerfile }
+    image: pharos-server
+    command: ["python", "-m", "pharos_server.workers.store"]
+    environment:
+      PHAROS_DATABASE_URL: postgresql://pharos_app:${PHAROS_POSTGRES_APP_PASSWORD:?run scripts/dev.py}@postgres:5432/pharos
+      PHAROS_NATS_URL: nats://nats:4222
+      PHAROS_NATS_USER: pharos_worker
+      PHAROS_NATS_PASSWORD: ${PHAROS_NATS_WORKER_PASSWORD:?run scripts/dev.py}
+      PHAROS_CLICKHOUSE_URL: http://clickhouse:8123
+      PHAROS_CLICKHOUSE_USER: pharos_writer
+      PHAROS_CLICKHOUSE_PASSWORD: ${PHAROS_CLICKHOUSE_WRITER_PASSWORD:?run scripts/dev.py}
+    depends_on:
+      postgres: { condition: service_healthy }
+      nats: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+    read_only: true
+    cap_drop: ["ALL"]
+    mem_limit: 512m
+
+  api:
+    <<: *server
+    command: ["python", "-m", "uvicorn", "pharos_server.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "47615", "--no-access-log"]
+    environment:
+      PHAROS_DATABASE_URL: postgresql://pharos_app:${PHAROS_POSTGRES_APP_PASSWORD:?run scripts/dev.py}@postgres:5432/pharos
+      PHAROS_NATS_URL: nats://nats:4222
+      PHAROS_NATS_USER: pharos_api
+      PHAROS_NATS_PASSWORD: ${PHAROS_NATS_API_PASSWORD:?run scripts/dev.py}
+      PHAROS_CLICKHOUSE_URL: http://clickhouse:8123
+      PHAROS_CLICKHOUSE_USER: pharos_reader
+      PHAROS_CLICKHOUSE_PASSWORD: ${PHAROS_CLICKHOUSE_READER_PASSWORD:?run scripts/dev.py}
+      PHAROS_KEYS_FILE: /run/secrets/server_keys
+    network_mode: "service:keycloak"
+    # On Linux, only the person who made the key file can read it.
+    user: ${PHAROS_USER:-10001}
+    secrets: ["server_keys"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:47615/health/ready', timeout=4)"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+secrets:
+  server_keys:
+    file: ./local/server-keys.json
 
 volumes:
   postgres:

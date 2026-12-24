@@ -1,0 +1,10 @@
+# Only what the images need goes to Docker. Local files can hold passwords.
+*
+!server/requirements.txt
+!server/src
+!guard/go.mod
+!guard/go.sum
+!guard/cmd
+!guard/internal
+**/__pycache__
+**/*.exe

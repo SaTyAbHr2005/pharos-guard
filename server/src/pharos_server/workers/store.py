@@ -15,12 +15,12 @@ from typing import Any
 import asyncpg
 
 from ..database import Database
-from ..history import History, HistoryError
+from ..history import History, HistoryError, HistoryRefused
 from ..queue import Batch, Delivery, Queue, QueueError
 from ..settings import read_settings
 
 _log = logging.getLogger("pharos.worker")
-_AT_ONCE = 20  # batches
+_AT_ONCE = 200  # batches
 _PAUSE = 5.0  # seconds after a problem
 
 _SAVE = """
@@ -55,37 +55,40 @@ class Worker:
     async def once(self, wait: float = 1.0) -> int:
         """Store what is waiting, and return the number of batches."""
         deliveries = await self._queue.take(_AT_ONCE, wait)
-        by_company: dict[tuple[str, str], list[Delivery]] = defaultdict(list)
-        for one in deliveries:
-            by_company[one.batch.tenant_id, one.batch.received_at].append(one)
-        done = 0
-        for together in by_company.values():
-            try:
-                await self._store([one.batch for one in together])
-            except (
-                HistoryError,
-                asyncpg.PostgresError,
-                asyncpg.InterfaceError,
-                OSError,
-            ) as problem:
-                # Never thrown away: an accepted event has to arrive.
-                _log.warning("%d batches wait: %s", len(together), type(problem).__name__)
-                for one in together:
-                    await one.later(_PAUSE)
-                continue
-            for one in together:
-                await one.confirm()
-            done += len(together)
-        return done
+        return await self._keep(deliveries)
 
-    async def _store(self, batches: list[Batch]) -> None:
-        tenant_id, received_at = batches[0].tenant_id, batches[0].received_at
-        events = [event for batch in batches for event in batch.events]
-        await self._history.add(tenant_id, received_at, events)
-        rows = summaries(events)
-        if rows:
-            async with self._database.company(tenant_id) as connection:
-                await connection.executemany(_SAVE, [(tenant_id, *row) for row in rows])
+    async def _keep(self, deliveries: list[Delivery]) -> int:
+        if not deliveries:
+            return 0
+        try:
+            await self._history.add([one.batch for one in deliveries])
+            await self._summarize([one.batch for one in deliveries])
+        except HistoryRefused as problem:
+            if len(deliveries) > 1:  # one of them is the reason, and the others must go on
+                return sum([await self._keep([one]) for one in deliveries])
+            await self._later(deliveries, problem)
+            return 0
+        except (HistoryError, asyncpg.PostgresError, asyncpg.InterfaceError, OSError) as problem:
+            await self._later(deliveries, problem)
+            return 0
+        await asyncio.gather(*(one.confirm() for one in deliveries))
+        return len(deliveries)
+
+    async def _later(self, deliveries: list[Delivery], problem: Exception) -> None:
+        # Never thrown away: an accepted event has to arrive.
+        _log.warning("%d batches wait: %s", len(deliveries), type(problem).__name__)
+        for one in deliveries:
+            await one.later(_PAUSE)
+
+    async def _summarize(self, batches: list[Batch]) -> None:
+        by_company: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for batch in batches:
+            by_company[batch.tenant_id] += batch.events
+        for tenant_id, events in by_company.items():
+            rows = [(tenant_id, *row) for row in summaries(events)]
+            if rows:
+                async with self._database.company(tenant_id) as connection:
+                    await connection.executemany(_SAVE, rows)
 
 
 def summaries(events: list[dict[str, Any]]) -> list[tuple]:
@@ -159,4 +162,5 @@ async def _main() -> None:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # it would write down every request
     asyncio.run(_main())

@@ -21,5 +21,8 @@ pharos_server = ["migrations/*.sql"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
-addopts = "--strict-markers --strict-config -m 'not live'"
-markers = ["live: needs the services of scripts/dev.py"]
+addopts = "--strict-markers --strict-config -m 'not live and not failures'"
+markers = [
+    "live: needs the services of scripts/dev.py",
+    "failures: also stops these services on purpose",
+]

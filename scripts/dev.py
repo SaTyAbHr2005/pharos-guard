@@ -2,6 +2,7 @@
 
 py -3.11 scripts/dev.py up      starts PostgreSQL, NATS, ClickHouse and Keycloak, and sets them up
 py -3.11 scripts/dev.py serve   runs the API, the worker and pharos-decision until Ctrl+C
+py -3.11 scripts/dev.py images  builds images of those three programs and runs them in Docker
 py -3.11 scripts/dev.py down    stops the services and keeps their data
 py -3.11 scripts/dev.py reset   stops them and deletes their data
 
@@ -151,8 +152,9 @@ def compose(*words: str) -> int:
         print("Docker is not installed or not on PATH")
         return 1
     command = [docker, "compose", "-f", str(ROOT / "deploy/compose.yaml"), *words]
+    user = {} if sys.platform == "win32" else {"PHAROS_USER": str(os.getuid())}
     done = subprocess.run(  # noqa: S603 - fixed commands, no shell
-        command, env={**os.environ, **values()}, timeout=TIME_LIMIT, check=False
+        command, env={**os.environ, **values(), **user}, timeout=TIME_LIMIT, check=False
     )
     return done.returncode
 
@@ -161,8 +163,9 @@ def main() -> int:
     """Run one command."""
     commands = {
         "up": ("up", "--detach", "--wait"),
-        "down": ("down",),
-        "reset": ("down", "--volumes"),
+        "images": ("--profile", "images", "up", "--build", "--detach", "--wait"),
+        "down": ("--profile", "images", "down"),
+        "reset": ("--profile", "images", "down", "--volumes"),
     }
     if sys.argv[1:] == ["serve"]:
         return serve()
@@ -172,6 +175,8 @@ def main() -> int:
     code = compose(*commands[sys.argv[1]])
     if code == 0 and sys.argv[1] == "up":
         set_up()
+    if code == 0 and sys.argv[1] == "images":
+        print("The API is on http://127.0.0.1:47617")
     return code
 
 

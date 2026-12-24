@@ -43,6 +43,36 @@ jobs:
           python -m pip list
           python -m pytest -q -o pythonpath= sdk/python/tests
 
+  server:
+    # The server with its real databases, queue and sign-in service. Only the
+    # Linux machines of GitHub can run these containers.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: guard/go.mod
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r server/requirements-dev.txt
+      - run: python scripts/dev.py up
+      - name: Live tests
+        run: python -m pytest server/tests/live -m live
+      - name: Live tests that stop parts of the server
+        run: python -m pytest -s server/tests/live/test_failures.py -m failures
+      - name: The images
+        run: |
+          python scripts/dev.py images
+          python scripts/try_images.py
+      - name: What the services said
+        if: failure()
+        run: docker compose -p pharos logs --tail 60 postgres nats clickhouse api worker decision
+
   security:
     runs-on: ubuntu-latest
     timeout-minutes: 15

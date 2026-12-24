@@ -17,7 +17,7 @@ STREAM = "PHAROS_EVENTS"
 _SUBJECT = "pharos.events."
 _CONSUMER = "store"
 _TIME = 5.0
-_ACK_WAIT = 60.0
+_ACK_WAIT = 30.0
 
 
 class QueueError(RuntimeError):
@@ -46,11 +46,17 @@ class Delivery:
 
     async def confirm(self) -> None:
         """Take it out of the queue."""
-        await self._message.ack_sync(timeout=_TIME)
+        try:
+            await self._message.ack_sync(timeout=_TIME)
+        except (TimeoutError, nats.errors.Error, OSError) as problem:
+            raise QueueError(f"NATS did not hear it: {type(problem).__name__}") from None
 
     async def later(self, seconds: float) -> None:
         """Give it back."""
-        await self._message.nak(delay=seconds)
+        try:
+            await self._message.nak(delay=seconds)
+        except (nats.errors.Error, OSError):
+            pass  # it comes back by itself after a while
 
 
 class Queue:
