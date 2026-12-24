@@ -119,4 +119,4 @@ EFFECTS = (
     "read", "fetch_external", "write", "delete", "execute", "send_external",
     "install_package", "change_permissions", "change_persistence", "spend",
 )  # fmt: skip
-VERSION = "0.5"
+VERSION = "0.6"

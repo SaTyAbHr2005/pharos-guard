@@ -162,7 +162,7 @@ class Device:
     def event(self, kind: str, session: str | None = None, **parts) -> dict:
         self.sequence += 1
         event = {
-            "schema_version": "0.5",
+            "schema_version": "0.6",
             "event_id": new_id("evt"),
             "event_type": kind,
             "occurred_at": now(),
