@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pharos-testbed"
+version = "0.0.0"
+description = "A pretend company, to try normal work and attacks against Pharos"
+readme = "README.md"
+requires-python = ">=3.11"
+dynamic = ["dependencies"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pharos_testbed = ["data/**/*", "tasks/**/*.toml"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "../sdk/python/src"]
+testpaths = ["tests"]
+addopts = "--strict-markers --strict-config"
