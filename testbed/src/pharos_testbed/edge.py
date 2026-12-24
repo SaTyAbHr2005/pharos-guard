@@ -16,7 +16,7 @@ from socketserver import ThreadingTCPServer
 from typing import Any
 
 from .company import PHAROS, Company
-from .mcp_servers import settings_for
+from .mcp_servers import gateway_config, settings_for
 
 TIME = 60  # seconds for the edge to start
 
@@ -45,7 +45,7 @@ class EdgeProcess:
     fake = False
 
     def __init__(self, program: Path, company: Company) -> None:
-        self._program, self._home = program, company.folder / "home"
+        self._company, self._program, self._home = company, program, company.folder / "home"
         self.folder = company.folder / PHAROS
         self._running: subprocess.Popen[str] | None = None
         # A normal build would ignore the pretend home folder and use the real
@@ -65,20 +65,36 @@ class EdgeProcess:
             "PHAROS_TEST_HOME": home,
             "HOME": home,
             "USERPROFILE": home,
+            # The edge also looks here for the settings of agents.
+            "CLAUDE_CONFIG_DIR": "",
+            "CODEX_HOME": "",
+            "AI_AGENT": "",
         }
 
+    def put_servers(self, mailbox: str) -> None:
+        """Put the MCP servers of the company behind the gateway of this edge."""
+        path = self.folder / "gateway.json"  # it is there already, for its owner only
+        path.write_text(json.dumps(gateway_config(self._company, mailbox)), encoding="utf-8")
+
     def __enter__(self) -> "EdgeProcess":
-        """Start it once to make its files, write the settings of the company, start it again."""
+        """Make its files, write the settings of the company into them, and start it."""
         self._home.mkdir(parents=True, exist_ok=True)
-        self._start(must=False)  # the usual port can be in use
-        self._stop()
+        # This command makes the files and ends. "run" would first take the usual port.
+        subprocess.run(  # noqa: S603
+            [self._program, "mcp", "list"],
+            env=self.environment(),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            check=True,
+            timeout=TIME,
+        )
         path = self.folder / "settings.json"
         settings = json.loads(path.read_text(encoding="utf-8")) | settings_for()
         path.write_text(json.dumps(settings | {"port": _free_port()}, indent=2), encoding="utf-8")
-        self._start(must=True)
+        self._start()
         return self
 
-    def _start(self, must: bool) -> None:
+    def _start(self) -> None:
         self._running = subprocess.Popen(  # noqa: S603 - the test build, see above
             [self._program, "run"],
             env=self.environment(),
@@ -91,7 +107,7 @@ class EdgeProcess:
         late.start()
         line = self._running.stdout.readline()
         late.cancel()
-        if must and not line.startswith("Pharos is running"):
+        if not line.startswith("Pharos is running"):
             self._stop()
             raise EdgeProblem("the edge did not start")
 
@@ -197,7 +213,7 @@ class FakeEdge:
             daemon_threads = True
 
         self._server = Server(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        threading.Thread(target=self._server.serve_forever, args=(0.05,), daemon=True).start()
         files = {
             "settings.json": json.dumps({"port": self._server.server_address[1]}),
             "token": token,
