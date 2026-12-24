@@ -82,7 +82,7 @@ func newMachine(t *testing.T) machine {
 
 func (m machine) command(ctx context.Context, args ...string) *exec.Cmd {
 	command := exec.CommandContext(ctx, os.Args[0], args...)
-	command.Env = append(os.Environ(), asProgram+"=1", "HOME="+m.home, "USERPROFILE="+m.home)
+	command.Env = append(os.Environ(), asProgram+"=1", "HOME="+m.home, "USERPROFILE="+m.home, "CLAUDE_CONFIG_DIR=", "AI_AGENT=")
 	return command
 }
 

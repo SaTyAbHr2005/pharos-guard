@@ -19,6 +19,9 @@ const usage = `Usage: pharos-edge <command>
   run                                        Watch over the agents on this machine
   status                                     Show if Pharos is running, and its policies
   events [--limit <number>] [--json]         Show the newest events
+  install claude_code [--scope user|managed] Watch over Claude Code, for you or, as an
+                                             administrator, for everybody on this machine
+  uninstall claude_code [--scope ...]        Take that back
   hook claude_code                           Answer a message of Claude Code. Its settings
                                              call this, not a person
   policy test [--policies <folder>] <folder> Run the policy test files in a folder.
@@ -54,6 +57,16 @@ func run(ctx context.Context, args []string, out, problems io.Writer) int {
 		asJSON := flags.Bool("json", false, "")
 		if flags.Parse(args[1:]) == nil && flags.NArg() == 0 {
 			err = showEvents(ctx, *limit, *asJSON, out)
+		}
+	case len(args) >= 2 && (args[0] == "install" || args[0] == "uninstall") && args[1] == claudecode.ID:
+		flags := newFlags(args[0])
+		scope := flags.String("scope", "user", "")
+		if flags.Parse(args[2:]) == nil && flags.NArg() == 0 && (*scope == "user" || *scope == "managed") {
+			change := install
+			if args[0] == "uninstall" {
+				change = uninstall
+			}
+			err = change(ctx, *scope, out)
 		}
 	case len(args) >= 2 && args[0] == "policy" && args[1] == "test":
 		flags := newFlags("policy test")

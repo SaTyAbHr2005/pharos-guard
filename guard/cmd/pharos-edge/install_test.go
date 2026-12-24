@@ -1,0 +1,102 @@
+package main
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestInstallCommand(t *testing.T) {
+	m := newMachine(t)
+	t.Setenv("PATH", t.TempDir()) // no Claude Code to ask for its version
+	settings := filepath.Join(m.home, ".claude", "settings.json")
+	const before = "{\n\t\"model\": \"opus\"\n}"
+	if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	says := func(want string, args ...string) {
+		t.Helper()
+		if out := m.output(t, 0, args...); !strings.Contains(out, want) {
+			t.Errorf("%q: %s", args, out)
+		}
+	}
+	text := func() string {
+		t.Helper()
+		data, err := os.ReadFile(settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	says("does not ask Pharos", "uninstall", "claude_code")
+	says("can only read", "install", "claude_code") // Pharos is not running
+	installed := text()
+	says("Nothing was changed", "install", "claude_code", "--scope", "user")
+	if text() != installed {
+		t.Error("the second time changed the settings")
+	}
+	// Somebody weakens a hook, and installing again repairs it.
+	if err := os.WriteFile(settings, []byte(strings.Replace(installed, `"onFailure": "block"`, `"onFailure": "continue"`, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	says("now asks Pharos", "install", "claude_code")
+	if text() != installed {
+		t.Errorf("it was not repaired:\n%s", text())
+	}
+	m.run(t, io.Discard)
+	says("claude_code: partly protected, installed for user", "status")
+	if out := m.output(t, 0, "install", "claude_code"); strings.Contains(out, "can only read") {
+		t.Errorf("Pharos is running, but: %s", out)
+	}
+	says("no longer asks", "uninstall", "claude_code")
+	says("none installed", "status")
+	if err := os.WriteFile(settings, []byte("{ // marker"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.output(t, 2, "install", "claude_code")
+	if text() != "{ // marker" {
+		t.Error("damaged settings were changed")
+	}
+	for _, args := range [][]string{{"install"}, {"install", "codex"}, {"install", "claude_code", "--scope", "world"}, {"uninstall", "claude_code", "x"}} {
+		m.output(t, 2, args...)
+	}
+}
+
+func TestInstallBringsTheExactFileBack(t *testing.T) {
+	m := newMachine(t)
+	t.Setenv("PATH", t.TempDir())
+	settings := filepath.Join(m.home, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const before = "{ \"a\":1 ,\r\n\t\"hooks\" : {\"Stop\":[]} }"
+	if err := os.WriteFile(settings, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.output(t, 0, "install", "claude_code")
+	m.output(t, 0, "uninstall", "claude_code")
+	if after, err := os.ReadFile(settings); err != nil || string(after) != before {
+		t.Errorf("got %q, %v", after, err)
+	}
+	if files, err := filepath.Glob(filepath.Join(m.home, ".pharos", "install-*")); err != nil || len(files) > 0 {
+		t.Errorf("the record is still there: %v, %v", files, err)
+	}
+}
+
+func TestGoRunIsNotInstalled(t *testing.T) {
+	for path, want := range map[string]bool{
+		`C:\Users\sam\AppData\Local\Temp\go-build123\b001\exe\pharos-edge.exe`: true,
+		"/tmp/go-build9/b001/exe/pharos-edge":                                  true,
+		`C:\Program Files\Pharos\pharos-edge.exe`:                              false,
+		"/home/sam/go/bin/pharos-edge":                                         false,
+	} {
+		if got := fromGoRun.MatchString(path); got != want {
+			t.Errorf("%s: got %v", path, got)
+		}
+	}
+}

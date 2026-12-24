@@ -100,11 +100,19 @@ func showStatus(ctx context.Context, out io.Writer) error {
 		fmt.Fprintf(table, "%s\t%s\n", name, oneLine(id))
 		name = ""
 	}
-	connectors := "none installed"
-	if len(status.Connectors) > 0 {
-		connectors = strings.Join(status.Connectors, ", ")
+	name = "Connectors"
+	for _, connector := range status.Connectors {
+		version := ""
+		if connector.OldestVersion != nil {
+			version = ", oldest version seen today " + *connector.OldestVersion
+		}
+		fmt.Fprintf(table, "%s\t%s\n", name, oneLine(fmt.Sprintf("%s: %s, installed for %s%s", connector.Connector,
+			strings.ReplaceAll(connector.ProtectionLevel, "_", " "), connector.Scope, version)))
+		name = ""
 	}
-	fmt.Fprintf(table, "Connectors\t%s\n", oneLine(connectors))
+	if len(status.Connectors) == 0 {
+		fmt.Fprintf(table, "%s\tnone installed\n", name)
+	}
 	fmt.Fprintf(table, "Events\t%d stored, %d dropped\n", status.Events.Waiting, status.Events.Dropped)
 	protection := map[string]string{
 		"dpapi": "protected by Windows for this user",
