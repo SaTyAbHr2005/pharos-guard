@@ -443,3 +443,18 @@ func TestTooManyPolicies(t *testing.T) {
 		}
 	}
 }
+
+func TestReadForCaller(t *testing.T) {
+	full := open(t)
+	files, err := ReadForCaller(full.Folder)
+	if err != nil || files.Token != full.Token || files.DeviceID != full.DeviceID || files.Port != full.Port {
+		t.Fatalf("got %+v, %v", files, err)
+	}
+	if files.BufferKey != nil || files.FingerprintKey != nil || files.Policies != nil {
+		t.Error("the caller got the keys or the policies")
+	}
+	write(t, filepath.Join(full.Folder, "token"), "damaged")
+	if _, err := ReadForCaller(full.Folder); err == nil {
+		t.Error("a damaged token was accepted")
+	}
+}

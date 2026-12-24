@@ -100,6 +100,26 @@ func Open(folder string) (*Files, error) {
 
 // Read reads everything and never makes or changes a file.
 func Read(folder string) (*Files, error) {
+	files, err := readParts(folder, "")
+	if err != nil {
+		return nil, err
+	}
+	policies := filepath.Join(files.Folder, "policies")
+	if err := checkPrivate(policies, fs.ModeDir); err != nil {
+		return nil, named(policies, err)
+	}
+	files.Policies, err = readPolicies(policies, maxPolicies, readPrivate)
+	if err != nil {
+		return nil, err
+	}
+	return files, nil
+}
+
+// ReadForCaller reads what a program needs to call the edge: the settings, the
+// token and the device. It leaves the keys alone.
+func ReadForCaller(folder string) (*Files, error) { return readParts(folder, "keys") }
+
+func readParts(folder, except string) (*Files, error) {
 	if !filepath.IsAbs(folder) {
 		return nil, errRelative
 	}
@@ -108,6 +128,9 @@ func Read(folder string) (*Files, error) {
 		return nil, named(files.Folder, err)
 	}
 	for _, part := range parts {
+		if part.name == except {
+			continue
+		}
 		path := filepath.Join(files.Folder, part.name)
 		data, err := readPrivate(path, part.limit)
 		if err == nil {
@@ -116,15 +139,6 @@ func Read(folder string) (*Files, error) {
 		if err != nil {
 			return nil, named(path, err)
 		}
-	}
-	policies := filepath.Join(files.Folder, "policies")
-	if err := checkPrivate(policies, fs.ModeDir); err != nil {
-		return nil, named(policies, err)
-	}
-	var err error
-	files.Policies, err = readPolicies(policies, maxPolicies, readPrivate)
-	if err != nil {
-		return nil, err
 	}
 	return files, nil
 }
