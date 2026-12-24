@@ -760,6 +760,8 @@ They live in `%USERPROFILE%\.pharos\` on Windows and `~/.pharos/` elsewhere. Onl
 | `levels.json` | The protection levels that were recorded last |
 | `missed/` | One empty file for each session that read something while the edge did not answer |
 
+Until version `1.0`, `edge.db` does not keep events over a change of `schema_version`: `pharos-edge events` then fails until the file is deleted. That also deletes the labels of open sessions.
+
 A file that is damaged stops the edge. Pharos never replaces it, because that could lose events or quietly change what is protected. On Linux and macOS, a file that other users can read stops it as well. After editing a policy or the settings there, `chmod 600` puts that right.
 
 ### What `pharos-edge hook` does when something fails

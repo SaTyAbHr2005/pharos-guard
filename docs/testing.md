@@ -41,7 +41,7 @@ The last column says which module adds each command. A command exists only when 
 | Strange policies | `go test -run=NONE -fuzz=FuzzPolicies -fuzztime=1m -fuzzminimizetime=10x ./internal/decision` in `guard/` | M3 |
 | The edge as a real program, stopped 100 times | `go test ./cmd/pharos-edge` in `guard/` | M4 |
 | Strange commands, paths and texts | `go test -run=NONE -fuzz=FuzzEffects -fuzztime=1m -fuzzminimizetime=10x ./internal/analyse` in `guard/`. The packages `shell`, `paths`, `leaks` and `local` have their own | M4 |
-| The marker test with real sessions of Claude Code | `go test -tags=real -run=RealSession -parallel=6 ./cmd/pharos-edge` in `guard/`. It needs a signed-in Claude Code and uses a little of its limit. Your own settings stay as they are | M5 |
+| The marker test with real sessions of Claude Code | `go test -tags=real -run=RealSession -parallel=6 ./cmd/pharos-edge` in `guard/`. It needs a signed-in Claude Code and uses a little of its limit. Your own settings stay as they are. The sub-agent sessions leave small folders with `TestRealSession` in their name in `projects` in your `.claude` folder | M5 |
 | Strange hook messages | `go test -run=NONE -fuzz=FuzzRead -fuzztime=1m -fuzzminimizetime=10x ./internal/connectors/claudecode` in `guard/` | M5 |
 | Speed of the hook command | `go test -run=NONE -bench=Hook -benchtime=200x ./cmd/pharos-edge` in `guard/` | M5 |
 | Speed of a whole decision | `go test -run=NONE -bench=Decide -benchtime=1000x ./internal/edge` in `guard/` | M4 |
