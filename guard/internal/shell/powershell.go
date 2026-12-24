@@ -16,7 +16,7 @@ func PowerShell(text string) ([]Command, error) {
 	if strings.ContainsAny(text, "\r\u2018\u2019\u201a\u201b\u201c\u201d\u201e") {
 		return nil, errCharacter
 	}
-	p := &pwsh{source{s: text}}
+	p := &pwsh{source{s: text, env: start}}
 	out, err := p.list(0)
 	if err != nil {
 		return nil, err
@@ -295,7 +295,7 @@ func (p *pwsh) arguments(out *Command, values bool) (bool, error) {
 			return false, err
 		}
 		if p.ends() && p.peek() != ',' {
-			if err := p.count(); err != nil {
+			if err := p.step(); err != nil {
 				return false, err
 			}
 			return redirects, nil
