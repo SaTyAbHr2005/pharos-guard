@@ -1031,7 +1031,8 @@ The content is not stored and not logged. Nothing in it is ever run.
 
 - **The server does not know the folder of the session, the trusted list or the path labels.** A path in `effects` is written as in the code, so it can be relative. The caller puts paths and domains in the [fixed spelling](#one-spelling-for-paths-and-domains), adds the path labels, and turns places on the trusted list into `write` and `read` (rule 2 of section 4).
 - A target that the code hides has the kind `unknown` and an empty value. Its certainty is then never `exact`.
-- `location` names the part by its `field`. `start` and `length` count inside the text of the part. A finding about the whole part covers all of it.
+- `start` and `length` of a `location` count inside the text of the part with this `field`. A finding about the whole part covers all of it.
+- Several parts may have the same `field`, for example a command and the Python inside it. The first one must be the whole text of the field. A finding in a later one has no `location`, because its place in the field is not known.
 - The server answers after at most 200 ms with what it has found until then. A detector that needs longer makes `complete` false. There are at most 1,000 findings and 1,000 effects. When there are more, `complete` is false.
 - `complete` is also false while the detectors are still starting, or when others keep them all busy.
 - A device that asks too much at the same time gets the status 429. The device treats every status except 200 like an answer in which `complete` is false.
