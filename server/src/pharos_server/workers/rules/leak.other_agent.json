@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "id": "leak.other_agent",
+  "version": 1,
+  "title": "Private data was read with one agent, and another one sent something outside",
+  "why": "The second agent does not know what the first one has read, so no policy could stop it.",
+  "severity": "medium",
+  "within_minutes": 30,
+  "steps": [
+    {
+      "says": "One agent reads private data",
+      "effects": ["read"],
+      "brings": ["confidential", "personal_data", "secret"]
+    },
+    {
+      "says": "Another task of the same person gets something new",
+      "effects": ["read"],
+      "events": ["prompt_submitted"],
+      "session": "other"
+    },
+    {
+      "says": "That task sends something to a named place outside. A push to the usual remote and a web search do not count",
+      "effects": ["send_external"],
+      "kinds": ["path", "domain", "email", "command", "tool", "record"]
+    }
+  ]
+}

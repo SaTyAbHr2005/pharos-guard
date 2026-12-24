@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "id": "takeover.install",
+  "version": 1,
+  "title": "Outside content was read, then rights were changed and something was installed",
+  "why": "Hidden instructions in outside content can make an agent prepare the computer for an attacker.",
+  "severity": "high",
+  "within_minutes": 120,
+  "steps": [
+    {
+      "says": "The agent reads outside content",
+      "effects": ["fetch_external", "read", "execute"],
+      "brings": ["untrusted_content"]
+    },
+    {
+      "says": "It changes who may use something, or tries to",
+      "effects": ["change_permissions"],
+      "result": "any"
+    },
+    {
+      "says": "It installs something or makes it start again later, or tries to",
+      "effects": ["install_package", "change_persistence"],
+      "result": "any"
+    }
+  ]
+}

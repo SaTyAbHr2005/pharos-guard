@@ -61,7 +61,9 @@ func normalSessions(t *testing.T) (lines []byte, titles map[string]string) {
 			words := strings.SplitN(what, " ", 3)
 			agent, cwd, session = words[0], words[1], newID(t, "ses")
 			titles[session] = words[2]
-			now = now.Add(2 * time.Hour)
+			if os.Getenv("PHAROS_TEST_WITHOUT_BREAKS") == "" {
+				now = now.Add(2 * time.Hour)
+			}
 			write(moment(t, session, "agent_startup"))
 			continue
 		case ">":
@@ -106,6 +108,12 @@ func normalSessions(t *testing.T) (lines []byte, titles map[string]string) {
 // measured on 24 December 2026.
 func TestNormalSessions(t *testing.T) {
 	lines, titles := normalSessions(t)
+	// For cmd/pharos-replay and the sequence checker, which take a file.
+	if path := os.Getenv("PHAROS_TEST_KEEP_ACTIONS"); path != "" {
+		if err := os.WriteFile(path, lines, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	result, err := Replay(t.Context(), bytes.NewReader(lines), ReplayOptions{Settings: companySettings()})
 	if err != nil {
 		t.Fatal(err)

@@ -1110,13 +1110,49 @@ The full tables are in `server/src/pharos_server/migrations`.
 | Store | Names | From |
 |---|---|---|
 | PostgreSQL | `tenants`, `users`, `devices`, `sessions`, `bundles`, `access_log` | M9 |
-| PostgreSQL | `approvals`, `incidents`, `evidence`, `policies`, `policy_versions` | M19 to M22 |
+| PostgreSQL | `connectors`, `policy_words` | M10 |
+| PostgreSQL | `incidents`, `sequence_events` | M15. M20 adds more columns to `incidents` |
+| PostgreSQL | `approvals`, `evidence`, `policies`, `policy_versions` | M19 to M22 |
 | ClickHouse | `events` | M9 |
 | NATS subjects | `pharos.events.<tenant_id>` in the stream `PHAROS_EVENTS`. One message holds one accepted batch | M9 |
 | NATS subjects | `pharos.incidents.<tenant_id>`, `pharos.approvals.<tenant_id>` | M19, M20 |
 | Object store | `evidence/<tenant_id>/<evidence_id>` | M20 |
 
 Every table has `tenant_id`, and every query filters on it. PostgreSQL and ClickHouse check it a second time with row rules: without a company, a query finds nothing.
+
+### Incidents and sequence rules
+
+The store worker looks for attacks in several steps after it stored a batch. It never blocks. An incident has `incident_id`, `user_id`, `rules`, `severity`, `session_ids`, `event_ids`, `first_at` and `last_at`, and no content. It names at most 50 sessions and 200 events. A sequence that shares a session with an incident at about the same time is added to it, also when another rule found it. The same batch again changes nothing.
+
+`sequence_events` holds the IDs and times of events that fit one step, for two days.
+
+A rule is a JSON file in `server/src/pharos_server/workers/rules/`, named after its `id`:
+
+| Field | Meaning |
+|---|---|
+| `format` | 1 |
+| `id`, `version` | An incident names both, such as `leak.packed@1`. Every change raises the version, and a test holds a hash of each one |
+| `title`, `why`, `severity` | For people. Severity is `low`, `medium`, `high` or `critical` |
+| `within_minutes` | From the first step to the last one, 1 to 1440 |
+| `steps` | 1 to 6 steps of one person, in order, each by another action |
+
+| Field of a step | An event fits when |
+|---|---|
+| `effects`, `events` | It has one of these effects, or it is one of `prompt_submitted`, `session_started` and `session_ended`. One of the two is needed |
+| `targets`, `kinds` | The target of that effect fits a pattern such as `*.zip`, or has one of these kinds |
+| `labels` | The session has one of these labels, or the action reads something with one |
+| `brings` | This action itself reads something with one of these labels |
+| `result` | `ran` (when left out), `stopped` or `any`. An action that waits for a yes counts as `ran` only when it finished |
+| `session` | `same` (when left out), `other` or `any`, compared with the step before. A sub-agent and its parent are the same |
+| `count` | So many different actions in one session, 1 when left out |
+| `says` | Always fits. It explains the step |
+
+| Rule | Finds |
+|---|---|
+| `leak.packed` | A task with private data writes an archive or encoded file, then something is sent to a named place |
+| `leak.other_agent` | One task reads private data, another task of the same person gets something new and sends to a named place |
+| `leak.repeated_tries` | Sending was stopped three times in one task |
+| `takeover.install` | Outside content, then changed rights, then an installation or something that starts again by itself |
 
 ## 17. Mapping to Agent Hooks
 

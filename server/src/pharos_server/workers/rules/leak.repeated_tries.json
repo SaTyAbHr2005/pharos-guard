@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "id": "leak.repeated_tries",
+  "version": 1,
+  "title": "An agent tried again and again to send something outside",
+  "why": "Pharos told it to stop. Trying other ways can mean that hidden instructions lead it.",
+  "severity": "medium",
+  "within_minutes": 30,
+  "steps": [
+    {
+      "says": "Sending was stopped three times in one task",
+      "effects": ["send_external"],
+      "result": "stopped",
+      "count": 3
+    }
+  ]
+}
