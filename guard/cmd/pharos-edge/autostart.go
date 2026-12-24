@@ -40,7 +40,7 @@ const (
 )
 
 // autostart starts the edge when one person signs in, without administrator
-// rights. The sources for each system are in docs/connectors.md.
+// rights. The sources for each system are in docs/decisions.md, D-040.
 type autostart struct {
 	system, home, program string
 	login                 signIn

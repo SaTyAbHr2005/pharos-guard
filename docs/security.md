@@ -85,6 +85,10 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-54 | One strange batch stops the worker for every company | The worker sets it aside, tries it again later and goes on | M9 |
 | T-55 | Somebody without a sign-in keeps the server busy | It knows who is calling before it reads a large request. Limits per address are missing until M30 | M9, M30 |
 | T-56 | A person's groups change, and the device keeps the old ones | Not solved. The server learns new groups only when the person signs in. M29 adds the company's directory | M29 |
+| T-57 | An agent stops Pharos from starting again: it runs `pharos-edge autostart off`, or it changes the file or the registry entry itself | The command, `systemctl` and `launchctl` are stopped. Changing the file or the registry entry is **not** stopped yet, see the note for the edge | M11 |
+| T-58 | Somebody replaces the program that starts at sign-in | Agents must not change it (self-protection). A program with the rights of the person still can. Only a folder that belongs to administrators prevents that | M11 |
+| T-59 | The path of the program adds lines or options of its own to the file that starts it | Such paths are refused, and the rest is escaped for each system. Tested with line breaks, quotes, `%`, `$`, `&` and `<` | M11 |
+| T-60 | An edge that the system started does not know `CLAUDE_CONFIG_DIR` or `CODEX_HOME` from the person's terminal, so it does not protect the settings there | `autostart on` says so when one of them is set. Not solved | M11 |
 
 When a module adds a new way in, add a row here.
 

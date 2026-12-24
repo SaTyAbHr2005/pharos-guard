@@ -183,7 +183,7 @@ The exact rule is in [contracts.md](contracts.md) section 10, and the facts are 
 
 | Failure | What happens |
 |---|---|
-| `pharos-edge` is not running | The hook command applies the risk rule below by itself, and marks the session when it reads something, so that this still counts later. If even that command cannot start, the agent's own failure setting applies, so connectors install with the strict setting wherever one exists |
+| `pharos-edge` is not running | The hook command applies the risk rule below by itself, and marks the session when it reads something, so that this still counts later. If even that command cannot start, the agent's own failure setting applies, so connectors install with the strict setting wherever one exists. `pharos-edge autostart on` starts it at each sign-in, and systemd and launchd start it again after an error. Windows does not |
 | Server unreachable | Edge keeps deciding with its last signed policies and buffers events, encrypted |
 | Remote detector slow or down | Decide without it, set `degraded: true`, and use the risk rule below |
 | A policy fails while running | Deny without approval, and raise an alert. Cedar skips a failing policy and carries on, so the engine must check for errors itself |

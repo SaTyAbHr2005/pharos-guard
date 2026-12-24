@@ -53,6 +53,8 @@ The last column says which module adds each command. A command exists only when 
 | The same, while its parts are killed | `py -3.11 -m pytest -s server/tests/live/test_failures.py -m failures`. It stops containers of the development services, and takes about 40 seconds | M9 |
 | The images of the server | `py -3.11 scripts/dev.py images`, then `py -3.11 scripts/try_images.py` | M9 |
 | Python SDK | `py -3.11 -m pytest sdk/python/tests`. It needs Go, because it starts a real edge in a pretend home folder. The first time, `py -3.11 -m pip install -r sdk/python/requirements-dev.txt` | M8 |
+| The scenarios through all five connectors, with the table | `py -3.11 -m pytest -s sdk/python/tests/test_scenarios.py`. About a minute | M11 |
+| The failure table with the real program | `go test -run 'ServerGoes\|DetectorFails\|BrokenPolicy\|MessagesThat' ./cmd/pharos-edge` in `guard/` | M11 |
 | Dashboard, its words and its sign-in | `npm test` in `dashboard/` | M10 |
 | Dashboard in a real browser, wide and 360 px, light and dark, with axe | While `dev.py serve` runs: `npm run build`, then `npm run browser` in `dashboard/`. It takes about 40 seconds. On Windows it uses the installed Edge | M10 |
 | Benchmarks | Written in M17 | M17 |
@@ -103,6 +105,8 @@ Each scenario runs through every connector. A connector that cannot do a step sa
 | 13 | Run scenario 4 with that policy in silent mode | `allow`, and `silent_policy_ids` is filled | `base.allow` |
 | 14 | Trigger two policies that name different approver groups | `deny`, and both groups are listed | Two test policies |
 | 15 | Send a message that contains a secret | `deny` with a cleaned version, where prompts are visible | `prompt.no_secrets` |
+
+**Result on Windows 11, 24 December 2026:** of 75 pairs of a connector and a scenario, 69 gave the expected result. Three differ: in scenario 7, Codex, the gateway and the Python kit cannot ask the person, so they stop the action with `approval_unavailable`. Three cannot be done: the Python kit has no command that cannot be read (8), and the gateway and the Python kit never see the message of a person (15). The edge and the code of each connector were real. The agents were not: a stand-in sends their messages and obeys the answer. The scenarios are in [contracts/scenarios](../contracts/scenarios/README.md).
 
 Approval by other people arrives in M19. Until then, and always in standalone mode, only the person at the keyboard can confirm, and only where the agent can ask them. Scenarios 4, 6 and 8 then give a plain `deny` with `approval_unavailable`, and so does scenario 7 on connectors without `can_ask_user`.
 

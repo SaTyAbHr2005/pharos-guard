@@ -752,12 +752,14 @@ One file for each policy, named after it. It holds a list of tests.
 | Command | Does | Module |
 |---|---|---|
 | `pharos-edge run` | Runs the edge in the foreground | M4 |
+| `pharos-edge run --background` | The same as `run`, without a window and without text. It ends without an error when Pharos already runs. The system starts it at sign-in | M11 |
+| `pharos-edge autostart on\|off\|status` | Starts Pharos at sign-in, for this person only and without administrator rights. `on` also starts it now, and repairs an entry for another copy of the program. `off` takes the entry away, and an edge that runs goes on until the person signs out. `status` shows both | M11 |
 | `pharos-edge status` | Shows health, policies and the protection level of each connector | M4 |
 | `pharos-edge events` | Lists local events | M4 |
 | `pharos-edge policy test [--policies <folder>] <folder>` | Runs policy test files against the built-in policies, or against the policies in a folder | M3 |
 | `pharos-edge hook <connector>` | Called by an agent's hook. Vendor JSON in on stdin, vendor JSON out on stdout | M5 |
 | `pharos-edge install <connector>` | Adds the hook to the agent's settings. `--scope user` is the default, `--scope managed` is for everybody on the machine and needs an administrator. Doing it again repairs hooks that somebody changed | M5 |
-| `pharos-edge uninstall <connector>` | Removes the hook. A file that nobody changed since then becomes exactly what it was. Otherwise only the hooks of Pharos disappear | M5 |
+| `pharos-edge uninstall <connector>` | Removes the hook. A file that nobody changed since then becomes exactly what it was. Otherwise only the hooks of Pharos disappear. When no agent has hooks any more and the gateway has no server, it also takes the entry of `autostart` away and says so | M5, M11 |
 | `pharos-edge mcp` | Runs the MCP gateway over stdio. With `--http` it listens on the local machine instead | M7 |
 | `pharos-edge mcp list` | Starts every server and shows its tools: which are shown, which are hidden and why, and which have no settings yet | M7 |
 | `pharos-edge mcp accept <server> [<tool>]` | Shows what a server changed or added, asks, and then accepts exactly that | M7 |
@@ -1032,7 +1034,7 @@ with guard.session(user="priya"):
 
 1. The function body never starts when the verdict is `deny`.
 2. It works the same for normal and `async` functions.
-3. If the edge cannot be reached, the call is stopped. A developer can choose the risk rule instead with `Guard(on_failure="risk_rule")`: a function that only has the effects `read` and `fetch_external` then runs, and the session is marked like a missed one. This is only for an edge that cannot be reached. A message that the edge refuses, such as one above 1 MiB, always stops the call.
+3. If the edge cannot be reached, the call is stopped. A developer can choose the risk rule instead with `Guard(on_failure="risk_rule")`: a function that only has the effects `read` and `fetch_external` then runs, and the session is marked like a missed one. This is only for an edge that cannot be reached. A message that the edge refuses, such as one above 1 MiB, always stops the call. Each call that goes on this way writes a warning to the logger `pharos_guard`, with the text for "Pharos is not running, allowed" from section 11. The kit cannot show it to a person.
 4. The developer states the effects. Policies still decide.
 5. `labels` say what kind of data the function reads or fetches. So they need one of the effects `read` and `fetch_external`. A wrong name, or no effect at all, is an error when the program starts.
 6. The arguments go to the edge as JSON. Dates, paths, sets, bytes with text and similar values are sent as text or lists, and a dataclass or a Pydantic model with its fields. Of any other value only its type is sent, never its text. Arguments that are nested more than 50 levels deep, or have more than 200,000 parts, stop the call. So do arguments that change during the check.
