@@ -1,6 +1,6 @@
 target-version = "py311"
 line-length = 100
-src = ["server/src"]
+src = ["server/src", "sdk/python/src"]
 extend-exclude = ["*.md"]
 
 [lint]

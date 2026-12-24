@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pharos-guard"
+version = "0.0.0"
+description = "Protect functions and LangChain agents with Pharos"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = []
+
+[project.optional-dependencies]
+# The oldest version that was tested. See docs/connectors.md, section 11.
+langchain = ["langchain>=1.5.2"]
+
+[project.urls]
+Source = "https://github.com/SaTyAbHr2005/pharos-guard"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pharos_guard = ["py.typed"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "--strict-markers --strict-config"
