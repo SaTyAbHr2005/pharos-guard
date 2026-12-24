@@ -38,7 +38,7 @@ var (
 	carriers  = regexp.MustCompile(`(?i)/\.claude/(?:skills|agents|commands)/`)
 	wildcards = regexp.MustCompile(`[^\s"'/\\;|&<>()=,]*[*?\[][^\s"'/\\;|&<>()=,]*`)
 	signs     = regexp.MustCompile(`\[[^\]]*\]|[*?\[]+`)
-	hooksWord = regexp.MustCompile(`(?i)\bhooks\b`)
+	hooksKey  = regexp.MustCompile(`(?i)\bhooks["']?\s*:`)
 	names     = regexp.MustCompile(`(?i)\.claude[/\\]+settings(?:\.local)?\.json|\.claude\.json|disableAllHooks|Policies\\+ClaudeCode` +
 		`|CLAUDE_CONFIG_DIR|CLAUDE_CODE_SIMPLE|CLAUDE_CODE_SAFE_MODE`)
 	starts = regexp.MustCompile(`(?i)\bclaude\b`)
@@ -50,15 +50,15 @@ var (
 // ChangesHooks says whether a tool that writes to this place can change which
 // hooks run. A skill, an agent and a command can bring hooks of their own.
 func ChangesHooks(place, input string) bool {
-	return folders.MatchString(place) || carriers.MatchString(place) && hooksWord.MatchString(input) || HidesSettings(input)
+	return folders.MatchString(place) || carriers.MatchString(place) && hooksKey.MatchString(input)
 }
 
-// HidesSettings says whether a command names the folder or file of the settings
-// with a pattern such as .cl*, so that only the shell knows what it means.
+// HidesSettings says whether a shell command names the folder or file of the
+// settings with a pattern such as .cl*. In other tools that is only text.
 func HidesSettings(input string) bool {
 	for _, word := range wildcards.FindAllString(strings.ToLower(input), -1) {
-		// "*.json" could fit as well, but somebody who writes that means other files.
-		meant := strings.HasPrefix(word, ".") || slices.ContainsFunc(signs.Split(word, -1), func(part string) bool {
+		// "*.json" and ".*" could fit as well, but they are common and mean others.
+		meant := slices.ContainsFunc(signs.Split(word, -1), func(part string) bool {
 			return len(part) > 1 && strings.Contains(".claude", part)
 		})
 		for _, name := range []string{".claude", ".claude.json"} {

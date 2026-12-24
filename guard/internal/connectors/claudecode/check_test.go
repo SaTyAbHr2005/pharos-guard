@@ -104,11 +104,22 @@ func TestOlder(t *testing.T) {
 	}
 }
 
+func TestHiddenNames(t *testing.T) {
+	for command, want := range map[string]bool{
+		"cp x ~/.cl*/settings.json": true, `del .\\?claude\\settings.json`: true, "rm .c[l]aude/settings.json": true, "cp x *laude/settings.json": true,
+		"rm *": false, "rm *.json build/*.c": false, "touch notes[1].txt": false, "rm .env* .git*": false, `grep ".*" a > b`: false, "ls .claude/*": false,
+	} {
+		if got := HidesSettings(command); got != want {
+			t.Errorf("%s: got %v", command, got)
+		}
+	}
+}
+
 func TestWhatSwitchesPharosOff(t *testing.T) {
 	for text, want := range map[string]bool{
 		"claude --safe-mode -p x": true, "claude -p x --bare": true, "CLAUDE_CODE_SIMPLE=1 claude": true, "claude.exe mcp remove crm": true,
 		`claude -p "a; b" --bare`: true, "npx @anthropic-ai/claude-code --bare -p hi": true, `claude --ba""re`: true, "claude plugin install x": true,
-		`{"command":"claude -p \"a; b\" --bare"}`: true, "cp x ~/.claude.json": true,
+		"cd x\nclaude --bare": true, "cp x ~/.claude.json": true,
 		"claude -p 'hello'": false, "echo --bare": false, "cat notes.txt": false, "claude --version": false,
 	} {
 		if got := SwitchesOff(text); got != want {
@@ -127,14 +138,8 @@ func TestWhatSwitchesPharosOff(t *testing.T) {
 		"a skill with a hook": {skill, "---\nhooks:\n  PreToolUse:", true},
 		"another file":        {"C:/work/skills/x.md", "hooks:", false},
 		"the folder":          {"C:/work/.claude", "", true},
-		"a pattern":           {"C:/work", "cp x ~/.cl*/settings.json", true},
-		"one sign":            {"C:/work", `del .\\?claude\\settings.json`, true},
-		"a class":             {"C:/work", "rm .c[l]aude/settings.json", true},
-		"all hidden files":    {"C:/work", "rm -rf .*", true},
-		"every file":          {"C:/work", "rm *", false},
-		"every JSON file":     {"C:/work", "rm *.json build/*.c", false},
-		"a number":            {"C:/work", "touch notes[1].txt", false},
-		"hidden, but others":  {"C:/work", "rm .env* .git*", false},
+		"a skill about hooks": {skill, "How to write hooks for fishing", false},
+		"hooks in JSON":       {skill, `{"hooks": {}}`, true},
 	} {
 		if got := ChangesHooks(test.path, test.input); got != test.want {
 			t.Errorf("%s: got %v", name, got)

@@ -81,7 +81,9 @@ func (own protection) touched(tool contracts.Tool, effects []contracts.Effect) b
 		if effect.Type == "execute" && effect.Target.Value == programName && !onlyAsks(tool.Input) {
 			return true
 		}
-		if !reads && effect.Target.Kind == "path" && tool.Kind != "sub_agent" && anyConnector(func(c connector) bool { return c.changesHooks(effect.Target.Value, text) }) {
+		if !reads && effect.Target.Kind == "path" && anyConnector(func(c connector) bool {
+			return c.changesHooks(effect.Target.Value, text) || tool.Kind == "shell" && c.hidesPlace(text)
+		}) {
 			return true
 		}
 	}
@@ -170,11 +172,12 @@ func (own protection) named(tool contracts.Tool, changes bool) bool {
 	return found
 }
 
-// plain undoes optional JSON escapes, so that "\u002epharos" is found as well.
+// plain returns the texts of an input as somebody would read them. In JSON, a
+// line break before "kill" looks like "nkill", and a dot can be "\u002e".
 func plain(value jsontext.Value) string {
-	value = value.Clone()
-	if err := value.Canonicalize(); err != nil {
+	var all strings.Builder
+	if err := eachString(value, func(text string) { all.WriteString(text + "\n") }); err != nil {
 		return string(value) // it was checked as strict JSON before, so this is only a safety net
 	}
-	return string(value)
+	return all.String()
 }

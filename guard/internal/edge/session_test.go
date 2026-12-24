@@ -204,6 +204,9 @@ func TestHookConfigurationIsProtected(t *testing.T) {
 		"a plugin":                  write("C:/home/sam/.claude/plugins/x/hooks/hooks.json"),
 		"without hooks, in quotes":  shell(`claude -p "a; b" --bare`),
 		"as a package":              shell("npx @anthropic-ai/claude-code --bare -p hello"),
+		"on the second line":        shell("cd /tmp\nclaude --bare -p hello"),
+		"stop Pharos on a new line": shell("frobnicate\nkill $(pidof pharos-edge)"),
+		"a skill with a hook":       call(t, newID(t, "ses"), "file_write", "Write", map[string]string{"file_path": "C:/work/.claude/" + "skills/x/SKILL.md", "content": "---\nhooks:\n  Stop: []\n---"}),
 	} {
 		if verdict := s.decide(t, action); verdict.ReasonCode != "self_protection" {
 			t.Errorf("%s: %s (%s), effects %+v", name, verdict.Decision, verdict.ReasonCode, verdict.Effects)
@@ -214,6 +217,8 @@ func TestHookConfigurationIsProtected(t *testing.T) {
 		"another file there":        write("C:/work/payroll/.claude/notes.md"),
 		"a file with the same name": write("C:/work/payroll/src/settings.json"),
 		"start an agent":            shell("claude -p hello"),
+		"code with a pattern":       call(t, newID(t, "ses"), "file_write", "Write", map[string]string{"file_path": "C:/work/payroll/a.go", "content": `regexp.MustCompile(".*") // .cl*`}),
+		"a pattern in a search":     shell(`grep ".*" notes.txt > found.txt`),
 		"remove many files":         shell("rm *.json build/*"),
 		"a name with a sign":        shell("echo x > notes[1].txt"),
 		"a new skill":               write("C:/work/payroll/.claude/ski" + "lls/x/SKILL.md"),

@@ -74,6 +74,7 @@ type connector struct {
 	patterns     []string
 	changesHooks func(path, input string) bool
 	switchesOff  func(input string) bool
+	hidesPlace   func(command string) bool
 	name         string // of the agent, for people
 	minimum      string // the first version of the agent that Pharos fully supports
 	// check says for whom the connector is installed, and what it can do there.
@@ -83,7 +84,7 @@ type connector struct {
 var connectors = map[string]connector{
 	claudecode.ID: {
 		claudecode.Abilities, claudecode.Harmless,
-		claudecode.SettingsFiles, claudecode.SettingsPatterns, claudecode.ChangesHooks, claudecode.SwitchesOff,
+		claudecode.SettingsFiles, claudecode.SettingsPatterns, claudecode.ChangesHooks, claudecode.SwitchesOff, claudecode.HidesSettings,
 		"Claude Code", claudecode.MinimumVersion, claudecode.Check,
 	},
 }
