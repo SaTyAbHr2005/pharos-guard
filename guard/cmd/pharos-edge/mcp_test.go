@@ -27,6 +27,10 @@ const (
 )
 
 func runTestServer(name string) {
+	if name == officeServer {
+		_ = runOffice()
+		return
+	}
 	log, err := os.OpenFile(os.Getenv(serverLog), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		panic(err)

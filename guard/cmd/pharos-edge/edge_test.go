@@ -51,6 +51,12 @@ func TestMain(m *testing.M) {
 			os.Setenv("HOME", home)
 			os.Setenv("USERPROFILE", home)
 		}
+		if names := os.Getenv(silentPolicies); names != "" {
+			if err := enrollWithSilent(names); err != nil {
+				panic(err)
+			}
+			return
+		}
 		main()
 	}
 	realHome, _ = os.UserHomeDir()
