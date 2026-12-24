@@ -27,7 +27,7 @@ def steps() -> list[tuple[str, list[str], Path]]:
         guard = ROOT / "guard"
         found += [
             ("go format", ["gofmt", "-l", "."], guard),
-            ("go vet", ["go", "vet", "-tags=official", "./..."], guard),
+            ("go vet", ["go", "vet", "-tags=official,real", "./..."], guard),
             ("go test", ["go", "test", "./..."], guard),
             # This one needs Cedar's own tool. Get it with scripts/get_cedar.py
             (

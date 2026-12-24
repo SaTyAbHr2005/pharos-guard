@@ -25,14 +25,27 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
 )
 
-const asProgram = "PHAROS_TEST_RUN_AS_PROGRAM"
+const (
+	asProgram = "PHAROS_TEST_RUN_AS_PROGRAM"
+	// inHome is the pretend home folder of a hook in a real session. The agent
+	// itself needs the real one, because the person is signed in there.
+	inHome = "PHAROS_TEST_HOME"
+)
+
+// realHome is only for the agent in a test with real sessions.
+var realHome string
 
 // TestMain lets a test start this file as the real program. Everything else
 // gets an empty home folder, so that no test can touch the real one.
 func TestMain(m *testing.M) {
 	if os.Getenv(asProgram) != "" {
+		if home := os.Getenv(inHome); home != "" {
+			os.Setenv("HOME", home)
+			os.Setenv("USERPROFILE", home)
+		}
 		main()
 	}
+	realHome, _ = os.UserHomeDir()
 	os.Exit(func() int {
 		home, err := os.MkdirTemp("", "pharos-home-")
 		if err != nil {
