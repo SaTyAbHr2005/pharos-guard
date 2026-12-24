@@ -47,7 +47,7 @@ func (s *Store) Labels(ctx context.Context, session contracts.Session) ([]string
 		return nil, err
 	}
 	// Most sessions are known, and reading does not wait for a writer.
-	bits, complete, err := s.lookUp(ctx, s.reader, session.ID, parent)
+	bits, _, complete, err := s.lookUp(ctx, s.reader, session.ID, parent)
 	if err != nil {
 		return nil, err
 	}
@@ -117,29 +117,44 @@ func parentOf(session contracts.Session) (string, error) {
 	return *session.ParentSessionID, nil
 }
 
+// OriginKnown says whether Pharos has seen the parent that this session named.
+// It is false for a copy of a conversation that nobody can trace back yet.
+func (s *Store) OriginKnown(ctx context.Context, sessionID string) (bool, error) {
+	const query = `
+SELECT NOT EXISTS (
+	SELECT 1 FROM sessions AS session WHERE tenant_id = ?1 AND session_id = ?2 AND parent_session_id IS NOT NULL
+	AND NOT EXISTS (SELECT 1 FROM sessions WHERE tenant_id = ?1 AND session_id = session.parent_session_id))`
+	var known bool
+	if err := s.reader.QueryRowContext(ctx, query, s.tenant, sessionID).Scan(&known); err != nil {
+		return false, fmt.Errorf("store: the parent of a session cannot be read: %w", err)
+	}
+	return known, nil
+}
+
 // lookUp reads a session. It is complete when it is stored and no parent has
-// to be added to it.
-func (s *Store) lookUp(ctx context.Context, from querier, id, parent string) (bits int64, complete bool, err error) {
+// to be added to it. old is the parent that it had until now.
+func (s *Store) lookUp(ctx context.Context, from querier, id, parent string) (bits int64, old string, complete bool, err error) {
 	var stored sql.NullString
 	err = from.QueryRowContext(ctx, "SELECT labels, parent_session_id FROM sessions WHERE tenant_id = ? AND session_id = ?", s.tenant, id).
 		Scan(&bits, &stored)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, false, nil
+		return 0, "", false, nil
 	}
 	if err != nil {
-		return 0, false, fmt.Errorf("store: the session cannot be read: %w", err)
+		return 0, "", false, fmt.Errorf("store: the session cannot be read: %w", err)
 	}
-	return bits, stored.Valid || parent == "", nil
+	return bits, stored.String, parent == "" || stored.String == parent, nil
 }
 
 // addLabels makes the session if needed, adds labels and returns all of them.
-// A session takes the labels of the first parent it names, once.
+// A session takes the labels of every parent it names, once. It can name
+// another one later, when its origin was not known before.
 func (s *Store) addLabels(ctx context.Context, tx *sql.Tx, session contracts.Session, added int64) (int64, error) {
 	parent, err := parentOf(session)
 	if err != nil {
 		return 0, err
 	}
-	bits, complete, err := s.lookUp(ctx, tx, session.ID, parent)
+	bits, old, complete, err := s.lookUp(ctx, tx, session.ID, parent)
 	if err != nil {
 		return 0, err
 	}
@@ -147,8 +162,14 @@ func (s *Store) addLabels(ctx context.Context, tx *sql.Tx, session contracts.Ses
 		return bits, nil
 	}
 	bits |= added
+	if !complete && old != "" {
+		// The old parent must not forget what it learned from this session.
+		if _, err := tx.ExecContext(ctx, "UPDATE sessions SET labels = labels | ? WHERE tenant_id = ? AND session_id = ?", bits, s.tenant, old); err != nil {
+			return 0, fmt.Errorf("store: the parent session cannot be stored: %w", err)
+		}
+	}
 	if !complete && parent != "" {
-		inherited, _, err := s.lookUp(ctx, tx, parent, "")
+		inherited, _, _, err := s.lookUp(ctx, tx, parent, "")
 		if err != nil {
 			return 0, err
 		}
@@ -158,7 +179,7 @@ func (s *Store) addLabels(ctx context.Context, tx *sql.Tx, session contracts.Ses
 INSERT INTO sessions (tenant_id, session_id, parent_session_id, labels) VALUES (?, ?, ?, ?)
 ON CONFLICT (tenant_id, session_id) DO UPDATE SET
 	labels = labels | excluded.labels,
-	parent_session_id = coalesce(parent_session_id, excluded.parent_session_id)`,
+	parent_session_id = coalesce(excluded.parent_session_id, parent_session_id)`,
 		s.tenant, session.ID, sql.NullString{String: parent, Valid: parent != ""}, bits)
 	if err != nil {
 		return 0, fmt.Errorf("store: the session cannot be stored: %w", err)

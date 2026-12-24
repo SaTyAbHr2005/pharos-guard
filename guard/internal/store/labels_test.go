@@ -56,18 +56,38 @@ func TestParents(t *testing.T) {
 		record(t, s, decided(t, child, "allow"), "confidential")
 		wantBelow(t, s, parent, "confidential")
 	})
-	t.Run("the first parent stays", func(t *testing.T) {
+	t.Run("another parent adds its labels and the old one forgets nothing", func(t *testing.T) {
 		s := fresh(t)
 		first, second := session(t), session(t)
+		record(t, s, decided(t, first, "allow"))
 		record(t, s, decided(t, second, "allow"), "secret")
 		child := childOf(t, first)
-		wantLabels(t, s, child)
-		child.ParentSessionID = &second.ID
-		wantLabels(t, s, child)
 		record(t, s, decided(t, child, "allow"), "confidential")
-		wantLabels(t, s, child, "confidential")
-		wantBelow(t, s, first, "confidential")
-		wantBelow(t, s, second)
+		child.ParentSessionID = &second.ID
+		wantLabels(t, s, child, "confidential", "secret")
+		wantBelow(t, s, second, "confidential", "secret")
+		wantLabels(t, s, first, "confidential")
+	})
+	t.Run("an origin that nobody has seen", func(t *testing.T) {
+		s := fresh(t)
+		origin, unseen := session(t), session(t)
+		copied := childOf(t, unseen)
+		known := func(want bool, when string) {
+			t.Helper()
+			if got, err := s.OriginKnown(t.Context(), copied.ID); err != nil || got != want {
+				t.Errorf("%s: known is %v, %v", when, got, err)
+			}
+		}
+		known(true, "before the first message")
+		wantLabels(t, s, copied)
+		known(false, "with an unseen parent")
+		copied.ParentSessionID = nil // most messages do not name it again
+		record(t, s, decided(t, copied, "allow"))
+		known(false, "later")
+		record(t, s, decided(t, origin, "allow"), "secret")
+		copied.ParentSessionID = &origin.ID
+		wantLabels(t, s, copied, "secret")
+		known(true, "with the real origin")
 	})
 	t.Run("a parent that is named later counts", func(t *testing.T) {
 		s := fresh(t)
