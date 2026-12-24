@@ -54,6 +54,9 @@ type Edge struct {
 
 	// The last contact with the server, on an enrolled device.
 	contact atomic.Pointer[contact]
+	// The detectors of the server. Nil without them.
+	detectors Detectors
+	clock     func() time.Time
 
 	// One action at a time, so that no decision misses a label that another
 	// action is adding.
@@ -68,6 +71,8 @@ type Edge struct {
 	seen map[string]time.Time
 	// The level of each installed connector, as the last event about it said.
 	levels map[string]string
+	// Agents that a command starts just now.
+	starting []starting
 }
 
 const maxChecked = 10_000
@@ -78,7 +83,9 @@ type rules struct {
 	engine   *decision.Engine
 	analyser *analyse.Analyser
 	policies []contracts.Policy
-	version  int64 // of the bundle, 0 without one
+	version  int64              // of the bundle, 0 without one
+	files    contracts.Settings // with only the label rules for files
+	places   places             // the other label rules
 }
 
 func (e *Edge) makeRules(policies []contracts.Policy, settings contracts.Settings, version int64) (*rules, error) {
@@ -86,7 +93,8 @@ func (e *Edge) makeRules(policies []contracts.Policy, settings contracts.Setting
 	if err != nil {
 		return nil, err
 	}
-	return &rules{engine, analyse.New(settings, e.own.Own), policies, version}, nil
+	settings, others := splitRules(settings)
+	return &rules{engine, analyse.New(settings, e.own.Own), policies, version, settings, others}, nil
 }
 
 // connector is what the edge needs to know about one connector.
@@ -168,7 +176,7 @@ func New(files *local.Files, events *store.Store, program string, log *slog.Logg
 	e := &Edge{
 		files: files, store: events,
 		own: own, log: log, started: time.Now(), missed: map[string][]string{}, checked: map[string]string{},
-		versions: map[string]map[string]time.Time{}, seen: map[string]time.Time{},
+		versions: map[string]map[string]time.Time{}, seen: map[string]time.Time{}, clock: time.Now,
 	}
 	actor := files.Actor()
 	e.who.Store(&actor)
@@ -184,6 +192,7 @@ func New(files *local.Files, events *store.Store, program string, log *slog.Logg
 // verdict, and the caller applies the risk rule.
 func (e *Edge) Decide(ctx context.Context, action contracts.Action) (contracts.Verdict, error) {
 	now := e.rules.Load()
+	e.adopt(ctx, &action)
 	verdict, err := e.decide(ctx, now, action)
 	verdict.BundleVersion = now.version
 	return verdict, err
@@ -224,13 +233,23 @@ func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) 
 	if err != nil {
 		e.log.Error("the secret detector failed", "action_id", action.ActionID, "error", err)
 	}
-	inInput := labelsOf(findings)
+	// Nobody else waits while the server looks at it.
+	seen := e.ask(ctx, now, action, partsOf(*action.Tool, effects))
+	degraded = degraded || !seen.Complete
 
 	e.turn.Lock()
 	defer e.turn.Unlock()
+	more := e.fromServer(now, *action.Tool, seen.Effects)
+	if action.Tool.Kind == "file_write" {
+		more = nil // writing a program does not run it
+	}
+	effects = e.withSources(now, action.Agent.Connector, *action.Tool, append(effects, more...))
 	known, guessed, err := e.labels(ctx, action)
-	degraded = degraded || err != nil
-	answer, transform := e.answer(now, action, effects, findings, union(known, guessed), degraded)
+	recent, recentErr := e.store.RecentEffects(ctx, action.Session.ID, e.clock())
+	degraded = degraded || err != nil || recentErr != nil
+	answer, transform := e.answer(now, action, effects, findings, situation{union(known, guessed), recent, seen.Findings, more, degraded})
+	findings = append(findings, seen.Findings...)
+	inInput := labelsOf(findings)
 	e.reportPolicyError(action, answer)
 	enforcement := "enforced"
 	if answer.Decision == "transform" && connectors[action.Agent.Connector].abilities.CanRewriteToolCall != "yes" {
@@ -262,7 +281,12 @@ func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) 
 	if !mayRun {
 		event.Outcome = &contracts.Outcome{Status: "not_run"}
 	}
-	if err := e.record(ctx, event, union(known, labels)); err != nil {
+	var kept store.Kept
+	if mayRun {
+		kept = store.Kept{Marks: e.marksFor(now, *action.Tool, effects, union(known, labels), false), Effects: decision.Count(effects)}
+		e.startsAgents(action, effects)
+	}
+	if err := e.record(ctx, event, union(known, labels), kept); err != nil {
 		// An action without a record gets the stricter rule.
 		answer = decision.Stricter(answer, decision.RiskRule(effects, answer.Labels))
 		if answer.Decision != "transform" {
@@ -297,13 +321,23 @@ func eventVerdict(verdict contracts.Verdict, now *rules) *contracts.EventVerdict
 	}
 }
 
+// situation is what counts for a decision besides the action itself.
+type situation struct {
+	known  []string         // labels of the session
+	recent map[string]int64 // effects of the session just now
+	// What the server found. Removing secrets does not change it.
+	findings []contracts.Finding
+	effects  []contracts.Effect
+	degraded bool
+}
+
 // answer asks self-protection first, then the policies, and the risk rule when
 // something does not work.
-func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.Effect, findings []contracts.Finding,
-	known []string, degraded bool,
-) (decision.Answer, *contracts.Transform) {
+func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.Effect, findings []contracts.Finding, with situation) (decision.Answer, *contracts.Transform) {
+	degraded := with.degraded
 	ask := func(tool contracts.Tool, effects []contracts.Effect, findings []contracts.Finding) decision.Answer {
-		labels := union(known, labelsOf(findings))
+		findings = slices.Concat(findings, with.findings)
+		labels := union(with.known, labelsOf(findings))
 		if e.own.touched(tool, effects) {
 			return decision.SelfProtection(labels)
 		}
@@ -313,7 +347,7 @@ func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.E
 		}
 		answer := now.engine.Decide(decision.Question{
 			UserID: e.who.Load().UserID, Groups: e.who.Load().Groups, Connector: action.Agent.Connector, AgentProduct: action.Agent.Product,
-			Labels: labels, FindingCategories: categories(findings), Degraded: degraded,
+			Labels: labels, FindingCategories: categories(findings), Degraded: degraded, Recent: with.recent,
 			Tool: eventTool(tool), Effects: effects,
 		})
 		if degraded {
@@ -338,7 +372,8 @@ func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.E
 	if err != nil || len(left) > 0 {
 		return refused, nil
 	}
-	second := ask(tool, effectsOf(now.analyser, action.Agent.Connector, tool), nil)
+	again := append(effectsOf(now.analyser, action.Agent.Connector, tool), with.effects...)
+	second := ask(tool, e.withSources(now, action.Agent.Connector, tool, again), nil)
 	switch second.Decision {
 	case "deny":
 		return second, nil
@@ -354,7 +389,8 @@ func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.E
 func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (contracts.Verdict, error) {
 	start := time.Now()
 	effects := effectsOf(now.analyser, action.Agent.Connector, *action.Tool)
-	labels := readLabels(effects)
+	var labels []string
+	seen := Seen{Complete: true}
 	var findings []contracts.Finding
 	outcome := contracts.Outcome{Status: "unknown"}
 	content := jsontext.Value("null")
@@ -380,12 +416,20 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 				labels = union(labels, []string{"secret"}) // it was not checked, so expect the worst
 			}
 		}
+		// The decision below reads the labels again. Here they only save a question.
+		if has, err := e.store.Labels(ctx, action.Session); err == nil {
+			seen = e.ask(ctx, now, action, textIn(content, effects, has))
+		}
+		if !seen.Complete {
+			// The secrets were looked for here. Only the server knows the rest.
+			labels = union(labels, []string{"personal_data"})
+		}
 	}
 	if !holds {
 		labels = union(labels, labelsOf(findings))
 	}
+	var shown strings.Builder
 	if showsFiles(*action.Tool) {
-		var shown strings.Builder
 		if err := eachString(content, func(text string) { shown.WriteString(text + "\n") }); err != nil {
 			e.log.Error("the result of a search cannot be read", "action_id", action.ActionID)
 			labels = union(labels, []string{"secret"})
@@ -399,8 +443,13 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 
 	e.turn.Lock()
 	defer e.turn.Unlock()
+	effects = e.withSources(now, action.Agent.Connector, *action.Tool, effects)
+	labels = union(labels, readLabels(effects))
+	if shown.Len() > 0 {
+		labels = union(labels, e.marksIn(now, shown.String(), folderOf(*action.Tool)))
+	}
 	known, guessed, err := e.labels(ctx, action)
-	degraded := err != nil
+	degraded := err != nil || !seen.Complete
 	event, err := e.event(action, "action_finished", content)
 	if err != nil {
 		return contracts.Verdict{}, err
@@ -409,6 +458,7 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 	answer, transform := decision.Answer{Decision: "allow", ReasonCode: "policy"}, (*contracts.Transform)(nil)
 	if holds {
 		answer, transform = resultFor(content, checked, findings, func(found []contracts.Finding) decision.Answer {
+			found = slices.Concat(found, seen.Findings) // cleaning removes only secrets
 			return now.engine.Decide(decision.Question{
 				UserID: e.who.Load().UserID, Groups: e.who.Load().Groups, Connector: action.Agent.Connector, AgentProduct: action.Agent.Product,
 				Labels: union(union(known, guessed), labels), FindingCategories: categories(found), Degraded: degraded,
@@ -420,6 +470,10 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 			labels = union(labels, labelsOf(findings))
 		}
 	}
+	if !holds || answer.Decision != "deny" {
+		labels = union(labels, labelsOf(seen.Findings))
+	}
+	findings = append(findings, seen.Findings...)
 	event.Effects, event.Findings, event.Outcome = redacted(effects), findings, &outcome
 	event.Labels, event.LabelsAdded = union(union(known, guessed), labels), without(labels, known)
 	answer.Labels = event.Labels
@@ -437,7 +491,9 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 		enforcement := "enforced"
 		event.Verdict, event.Enforcement = eventVerdict(verdict, now), &enforcement
 	}
-	if err := e.record(ctx, event, union(known, labels)); err != nil {
+	e.startEnded(action)
+	kept := store.Kept{Marks: e.marksFor(now, *action.Tool, effects, union(known, labels), true)}
+	if err := e.record(ctx, event, union(known, labels), kept); err != nil {
 		verdict.Degraded = true
 	}
 	return verdict, nil
@@ -510,9 +566,13 @@ func (e *Edge) labels(ctx context.Context, action contracts.Action) (known, gues
 }
 
 // record stores an event. When that fails, it keeps the labels in memory.
-func (e *Edge) record(ctx context.Context, event contracts.Event, labels []string) error {
+func (e *Edge) record(ctx context.Context, event contracts.Event, labels []string, kept store.Kept) error {
 	session := event.Session
-	if _, err := e.store.Record(ctx, event, labels); err != nil {
+	_, lost, err := e.store.RecordWith(ctx, event, labels, kept)
+	if lost > 0 {
+		e.log.Warn("there are too many marked files, so the oldest are not marked any more", "count", lost)
+	}
+	if err != nil {
 		e.log.Error("an event cannot be stored", "action_id", *event.ActionID, "error", err)
 		if len(labels) > 0 {
 			e.missed[session.ID] = union(e.missed[session.ID], labels)
@@ -594,7 +654,7 @@ func (e *Edge) event(action contracts.Action, kind string, content jsontext.Valu
 	}
 	return contracts.Event{
 		SchemaVersion: contracts.Version, EventID: id, EventType: kind,
-		OccurredAt: time.Now().UTC().Format(timeFormat), TenantID: e.files.TenantID(),
+		OccurredAt: e.clock().UTC().Format(timeFormat), TenantID: e.files.TenantID(),
 		Session: &session, Actor: *e.who.Load(),
 		Agent: &action.Agent, Checkpoint: &action.Checkpoint, ActionID: &action.ActionID,
 		Tool: tool, Content: described,

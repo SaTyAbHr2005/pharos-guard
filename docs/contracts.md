@@ -209,6 +209,33 @@ The set used for a decision is **the session's labels plus the labels of everyth
 
 **A copy of a conversation** holds everything that the original has read. It starts with the labels of the original. While nobody knows the original, the copy counts as `confidential` and `untrusted_content`. That is a guess, so it is not stored, and it ends when the original is found.
 
+**A sub-agent** gets the labels of its parent when it starts, and those of all sub-agents that the parent had before. A sub-agent of a copy with an unknown origin gets the same guess as the copy.
+
+**An agent that starts another agent** with a command, such as `codex exec` or `claude -p`, is its parent. The vendor does not say so. So the edge takes the next new session of that agent as the sub-agent, while the command runs and for 10 seconds after it. It then writes the parent into `parent_session_id`. A script that hides the start is not seen.
+
+**Labels stick to files.** The edge marks a file on its computer when private or outside data goes into it. The mark counts for every later action and session on this computer that reads the file.
+
+| What happens | Labels of the new file |
+|---|---|
+| One command reads something and writes a file, such as `cp`, `cat a > b` or `curl -o` | Everything that the command reads, also `untrusted_content` |
+| A session with `confidential`, `personal_data` or `secret` writes a file | These labels, but not `untrusted_content` |
+| A copy into a folder that exists | The names that the files get there. When they are not known, the whole folder |
+
+- A mark holds the path, encrypted, and never the content. It ends 90 days after the last time that it was set. There are at most 10,000. With more, the oldest ones go, and the log says so.
+- A mark is only added. Deleting the file or writing it again does not take it away.
+- A program that writes a file without saying so in its command, and a change outside of an agent, are not seen.
+
+**Rules for places that are not files** are in `path_labels` of the settings as well:
+
+| Pattern | Means |
+|---|---|
+| `table:hr.salaries`, `table:hr.*` | A database table. The label counts when a command or a tool input speaks SQL and holds this name. The name without `hr.` counts as well |
+| `site:wiki.example.com`, `site:*.hr.example.com` | A website. The label counts when the agent reads from it |
+
+A path in the input of an MCP tool or a function counts as read when the tool reads, or when it sends something outside.
+
+**The server can find more** with [`POST /detect`](#post-detect). An enrolled device with a bundle asks it about code that the edge cannot judge itself, SQL, the text of a person's message, and results that could still add `confidential` or `personal_data`. Secrets are taken out first. Without an answer in time the decision is `degraded`, and an unchecked result adds `personal_data`. While the device knows that the server is away, it does not ask and decides alone.
+
 **While the edge does not answer**, nobody writes down what an agent reads. The hook command marks such a session, and from then on the session counts as having all four labels. A new session is free of them.
 
 ## 6. Finding

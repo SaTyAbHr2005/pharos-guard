@@ -3,12 +3,14 @@ package edge
 import (
 	"context"
 	"encoding/json/v2"
+	"slices"
 	"time"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/analyse"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/decision"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/leaks"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/store"
 )
 
 // mentionTime is how long the edge looks at the files that a message names. A
@@ -27,7 +29,7 @@ func (e *Edge) session(ctx context.Context, action contracts.Action, kind string
 		return contracts.Verdict{}, err
 	}
 	event.Labels = union(known, guessed)
-	if err := e.record(ctx, event, known); err != nil {
+	if err := e.record(ctx, event, known, store.Kept{}); err != nil {
 		degraded = true
 	}
 	answer := decision.Answer{Decision: "allow", ReasonCode: "policy", Labels: event.Labels}
@@ -49,13 +51,20 @@ func (e *Edge) prompt(ctx context.Context, now *rules, action contracts.Action) 
 	if err != nil {
 		e.log.Error("the secret detector failed", "action_id", action.ActionID, "error", err)
 	}
+	seen := Seen{Complete: true}
+	if !slices.Contains(labelsOf(findings), "secret") { // otherwise it stops here anyway
+		seen = e.ask(ctx, now, action, []Part{{"/content/text", "text", action.Content.Text}})
+	}
 	effects, named, own := mentioned(now.analyser, e.own, action.Content.Mentions, start)
 
 	e.turn.Lock()
 	defer e.turn.Unlock()
+	effects = e.withMarks(now, "", contracts.Tool{Kind: "file_read"}, effects)
+	named = union(named, readLabels(effects))
 	known, guessed, err := e.labels(ctx, action)
-	degraded := err != nil || !checked
+	degraded := err != nil || !checked || !seen.Complete
 	ask := func(findings []contracts.Finding) decision.Answer {
+		findings = slices.Concat(findings, seen.Findings)
 		all := union(union(known, guessed), named)
 		if own {
 			return decision.SelfProtection(union(all, labelsOf(findings)))
@@ -83,6 +92,7 @@ func (e *Edge) prompt(ctx context.Context, now *rules, action contracts.Action) 
 			transform, answer.Approvers = nil, []string{"security"} // cleaning does not help
 		}
 	}
+	findings = append(findings, seen.Findings...)
 	verdict, err := newVerdict(action, answer, effects, findings, transform, degraded, start)
 	if err != nil {
 		return contracts.Verdict{}, err
@@ -98,7 +108,7 @@ func (e *Edge) prompt(ctx context.Context, now *rules, action contracts.Action) 
 	event.Effects, event.Findings, event.Labels = verdict.Effects, findings, verdict.Labels
 	event.LabelsAdded = without(labels, known)
 	event.Verdict, event.Enforcement = eventVerdict(verdict, now), &enforcement
-	if err := e.record(ctx, event, union(known, labels)); err != nil {
+	if err := e.record(ctx, event, union(known, labels), store.Kept{}); err != nil {
 		answer = decision.Stricter(answer, decision.PromptRiskRule(checked, answer.Labels))
 		return newVerdict(action, answer, effects, findings, transform, true, start)
 	}
