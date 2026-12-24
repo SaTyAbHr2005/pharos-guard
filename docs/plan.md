@@ -47,7 +47,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M3 | [Policy engine](#m3-policy-engine) | M2 | Done 23 December 2026 |
 | M4 | [Decision engine and edge](#m4-decision-engine-and-edge) | M3 | Done 23 December 2026 |
 | M5 | [Claude Code connector](#m5-claude-code-connector) | M4 | Done 24 December 2026 |
-| M6 | [Codex connector](#m6-codex-connector) | M5 | Not started |
+| M6 | [Codex connector](#m6-codex-connector) | M5 | In progress |
 | M7 | [MCP gateway](#m7-mcp-gateway) | M4 | Not started |
 | M8 | [Python SDK and LangChain](#m8-python-sdk-and-langchain) | M4 | Not started |
 | M9 | [Control plane](#m9-control-plane) | M5 | Not started |
@@ -225,13 +225,13 @@ These five connectors come first because they can be tested without a company co
 
 **Goal:** the same policies work in Codex without changing them.
 
-**Depends on:** M5. **Answer first:** F-7 to F-10. **Read first:** connectors sections 2 and 4.
+**Depends on:** M5. **Answer first:** F-7 and F-8. **Read first:** connectors sections 2 and 4.
 
 **Tasks**
 
-- [ ] M6.1 Install Codex, read the source page again and update connectors section 4
+- [x] M6.1 Install Codex, read the source page again and update connectors section 4
 - [ ] M6.2 Capture and clean one real message for each event
-- [ ] M6.3 Test F-7 to F-10 and record the answers
+- [ ] M6.3 Test F-7 and F-8 and record the answers
 - [ ] M6.4 Turn events into actions, including the files inside an `apply_patch` call
 - [ ] M6.5 Turn verdicts into Codex's answer. Never send `ask`
 - [ ] M6.6 Add install and uninstall, and explain the `/hooks` trust step to the person

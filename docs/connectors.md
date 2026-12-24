@@ -11,7 +11,7 @@ What each agent really lets an outside program see and stop. **Vendor field name
 | **Summary** | Seen only in a shortened copy of the page | No. Open the page first, then change the mark |
 | **Unknown** | The page does not say | No. Test it, then record the result |
 
-Everything below was read on **23 December 2026** and is **Verified** unless a line says otherwise. Section 3 was read again on 24 December 2026. Tested facts are only in section 3 and in the LangChain part of section 11.
+Everything below was read on **23 December 2026** and is **Verified** unless a line says otherwise. Sections 3 and 4 were read again on 24 December 2026. Tested facts are only in section 3 and in the LangChain part of section 11.
 
 Vendors change these formats often. Before starting a connector module, open its source page again and update this file first.
 
@@ -48,7 +48,7 @@ Every `yes` for `claude_code` is Tested. The other columns come from the vendors
 | `sees_tool_result` | yes | yes | yes | yes | yes |
 | `can_rewrite_tool_result` | yes | no | yes | yes | yes |
 | `covers_all_tools` | yes, from v2.1.332 | no | no, only MCP tools | no, only wrapped functions | no, see section 11 |
-| `strict_on_failure` | yes, with `onFailure`, from v2.1.295 | unknown (F-7) | yes | yes | yes |
+| `strict_on_failure` | yes, with `onFailure`, from v2.1.295 | with `onFailure`, not tested (F-7) | yes | yes | yes |
 | `user_cannot_disable` | no. Unknown when installed by an admin (F-12) | only when installed by an admin | no | no | no |
 
 ## 2. Rules for every connector
@@ -222,36 +222,53 @@ It holds the same hooks and three more settings:
 
 ## 4. OpenAI Codex
 
-**Source:** [hooks](https://learn.chatgpt.com/docs/hooks)
+**Sources:** [hooks](https://learn.chatgpt.com/docs/hooks.md), [managed configuration](https://learn.chatgpt.com/docs/enterprise/managed-configuration.md), [configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference.md), and the [source code of version 0.180.0](https://github.com/openai/codex/tree/rust-v0.180.0/codex-rs/hooks). All read on 24 December 2026.
+
+**Read in the source** in this section means: OpenAI's page does not say it, but the code of 0.180.0 does. It counts as Verified for that version only. No real session was run yet, so nothing in this section is Tested.
 
 ### Events Pharos uses
 
-`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse` and `SessionEnd`, mapped to the same checkpoints as Claude Code. Only `command` and `mcp_tool` hooks run. `SessionEnd` has a 1 second limit by default and 3 at most, and does not fire for sub-agents.
+`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse` and `SessionEnd`, mapped to the same checkpoints as Claude Code. Only `command` and `mcp_tool` hooks run. `SessionEnd` has a 1 second limit by default and 3 at most, and does not fire for sub-agents. It can come late: up to 30 minutes after a conversation was last used.
+
+There is no separate event for a failed tool. `PostToolUse` also runs after a command that failed.
 
 ### Input
 
 | Event | Fields |
 |---|---|
-| Every event | `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `model` |
-| Every event except `SessionEnd` | Also `permission_mode` |
+| Every event | `session_id`, `transcript_path` (can be null), `cwd`, `hook_event_name`, `model` |
+| `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse` | Also `permission_mode`: `default`, `acceptEdits`, `plan`, `dontAsk` or `bypassPermissions` |
 | `UserPromptSubmit`, `PreToolUse`, `PostToolUse` | Also `turn_id` |
 | `UserPromptSubmit` | `prompt` |
-| `PreToolUse` | `tool_name`, `tool_use_id`, `tool_input` |
-| `PostToolUse` | The same, plus `tool_response` |
-| `SessionStart` | `source` |
+| `PreToolUse` | `tool_name`, `tool_use_id`, `tool_input`. Read in the source: sometimes also `agent_id`, `agent_type`, `workspace_cwd`, `workspace_roots`, `parent_tool_use_id`, `tool_target_is_remote` and `review_only` |
+| `PostToolUse` | `tool_name`, `tool_use_id`, `tool_input`, `tool_response` |
+| `SessionStart` | `source`: `startup`, `resume`, `clear`, `compact` or `fork` |
 | `SessionEnd` | `reason`, always `other` |
 
-Hooks inside a sub-agent carry the parent's `session_id`, so labels are shared without extra work.
+- Hooks inside a sub-agent carry the parent's `session_id`, so labels are shared without extra work.
+- `parent_tool_use_id` is set when a shell command contains a patch and Codex handles that patch by itself.
+- With `review_only`, nothing runs and no `PostToolUse` follows.
+- The format of the conversation file is not a stable interface, says the page.
 
 ### Tools
 
 | Codex tool | `tool.kind` | Input |
 |---|---|---|
-| `Bash` | `shell` | `command` |
-| `apply_patch` | `file_write` | `command` holds the patch. Its format is not described (F-9) |
+| `Bash` | `shell` | `command`. This is also the name for `exec_command` |
+| `apply_patch` | `file_write` | `command` holds the patch, see below |
 | `mcp__<server>__<tool>` | `mcp_tool` | The tool's arguments |
 | `spawn_agent` | `sub_agent` | Its arguments |
 | `update_plan` | `other`, harmless | Its arguments |
+
+**The patch** starts with `*** Begin Patch` and ends with `*** End Patch`. Each file has one of these lines, with the path after the colon (read in the source):
+
+| Line | Effect |
+|---|---|
+| `*** Add File: ` | `write` |
+| `*** Update File: ` | `write`. A line `*** Move to: ` can follow, which is a `delete` of the old path and a `write` to the new one |
+| `*** Delete File: ` | `delete` |
+
+A line `*** Environment ID: ` can follow the start. Codex accepts extra spaces around these lines, so the reader has to accept them too.
 
 ### Output
 
@@ -259,19 +276,34 @@ Hooks inside a sub-agent carry the parent's `session_id`, so labels are shared w
 |---|---|
 | `allow` | Nothing |
 | `allow` with a notice | `systemMessage` |
-| `transform` | `updatedInput` is accepted only together with `permissionDecision` set to `allow`. Whether that skips Codex's own approval is not stated (F-8). **Until it is known, deny and offer a cleaned version** |
+| `transform` | `updatedInput` together with `permissionDecision` set to `allow`. Codex refuses any other form. Read in the source: this `allow` is not passed on, only the new input is, so it does not look like an approval. **Test that before using it** (F-8). Until then, deny and offer a cleaned version |
 | `deny`, approver `self` | Deny with instructions. **Never send `ask`: Codex does not support it, marks the hook as failed and lets the tool run** |
-| `deny` | The same `hookSpecificOutput` shape as Claude Code |
+| `deny` | The same `hookSpecificOutput` shape as Claude Code. The reason must not be empty |
 
-- Exit code 2 blocks, and stderr becomes the reason.
+- Exit code 2 blocks, and stderr becomes the reason. Read in the source: with an empty stderr it counts as a failure and does not block.
 - To block a prompt, send `decision` as `block` with a `reason`.
 - After a tool ran, `decision` as `block` replaces the result with the reason. A partial rewrite of a result is not supported.
+- When several hooks answer, one `deny` is enough. When several change the input, the last one to finish wins (read in the source). So T-4 applies here too.
 
 ### When the hook fails
 
-**Unknown** (F-7). The page does not say what happens to the action when a local hook crashes, runs out of time or prints bad JSON. The default time limit is 600 seconds. `pharos-edge hook` therefore handles its own errors and exits with code 2.
+**Read in the source, not in the documentation, and to be tested (F-7):** a crash, a timeout, an exit code other than 0 and 2, and broken JSON all count as a failed hook. The action then goes ahead, unless the hook has `onFailure` set to `block`. That setting is in the code since version 0.173.0. It is refused for `SessionEnd` and for hooks in the background.
 
-### Installing for a company
+The default time limit is 600 seconds.
+
+### Installing
+
+- For one person: `hooks.json` in `CODEX_HOME`, or in the folder `.codex` of the home folder.
+- **The person must trust it.** A new or changed hook does not run until the person has reviewed it with `/hooks`. The installer has to say so clearly, because without that step nothing is protected.
+- Codex starts the command through a shell. Read in the source: `cmd.exe /C` on Windows unless another shell is set, and the person's own shell with `-lc` on Linux and macOS. `commandWindows` replaces `command` on Windows.
+- `hooks = false` under `[features]` in `config.toml` switches all of them off.
+
+For a company, hooks go into `requirements.toml`. A system-wide `hooks.json` in the same folder is trusted as well.
+
+| System | File |
+|---|---|
+| Windows | `%ProgramData%\OpenAI\Codex\requirements.toml` |
+| Linux and macOS | `/etc/codex/requirements.toml` |
 
 ```toml
 allow_managed_hooks_only = true
@@ -293,9 +325,9 @@ command_windows = '"C:\Program Files\Pharos\pharos-edge.exe" hook codex'
 timeout = 10
 ```
 
-- This goes in `requirements.toml`. Its location was not on the page (F-10).
-- Hooks set by an admin are trusted and cannot be switched off by the person. Any other hook must first be reviewed and trusted with `/hooks`, and again after every change.
-- For one person's machine, use `~/.codex/hooks.json`, or `%USERPROFILE%\.codex\hooks.json` on Windows.
+- Hooks set by an admin are trusted, and the person cannot switch them off.
+- The managed folder must exist, or Codex does not load these hooks.
+- Tasks that run in OpenAI's cloud ignore all `command` hooks.
 
 ### Known gaps
 
@@ -447,9 +479,7 @@ Answer each one before the code that needs it. Then update the section above, ch
 
 | ID | Question | How to find out | Needed by |
 |---|---|---|---|
-| F-7 | Codex: what happens to the action when a local hook crashes, times out, exits with another code or prints bad JSON? | Test each case with a marker command | M6 |
-| F-8 | Codex: does `permissionDecision` set to `allow` skip Codex's own approval? | Test with approvals switched on | M6 |
-| F-9 | Codex: the patch format inside `apply_patch`, and how several hook answers combine | Read the schemas in the `openai/codex` repository | M6 |
-| F-10 | Codex: where `requirements.toml` lives on each system, and which shell runs `command_windows` | Read the managed configuration page, then test | M6 |
+| F-7 | Codex: what happens to the action when a local hook crashes, times out, exits with another code or prints bad JSON, with and without `onFailure`? | Test each case with a marker command | M6 |
+| F-8 | Codex: does `permissionDecision` set to `allow` skip Codex's own approval? The source says no | Test with approvals switched on | M6 |
 | F-11 | Copilot Studio: `previousToolsOutputs` or `previousToolOutputs`? | Read the sample code or capture a real request | M24 |
 | F-12 | Claude Code: do managed hooks also run with `--bare` and `--safe-mode`, in the desktop app and in VS Code? Can a person without admin rights avoid them? | Install once as an administrator and try each | A level of `protected` |
