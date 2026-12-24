@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/decision"
@@ -144,8 +145,8 @@ func TestManyFirstStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 5 {
-		t.Errorf("%d things in the folder, want 5: %v", len(entries), entries)
+	if len(entries) != 6 {
+		t.Errorf("%d things in the folder, want 6: %v", len(entries), entries)
 	}
 }
 
@@ -204,8 +205,8 @@ func TestStartAfterAKilledStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 7 {
-		t.Errorf("%d things in the folder, want 5 and the 2 old ones: %v", len(entries), entries)
+	if len(entries) != 8 {
+		t.Errorf("%d things in the folder, want 6 and the 2 old ones: %v", len(entries), entries)
 	}
 }
 
@@ -537,4 +538,62 @@ func TestAdminFolder(t *testing.T) {
 	if err := MakeAdminFolder(t.TempDir()); !errors.Is(err, errNotAdmin) {
 		t.Errorf("a folder of the person: %v", err)
 	}
+}
+
+func TestNewPoliciesReachAnOldFolder(t *testing.T) {
+	t.Parallel()
+	folder := filepath.Join(t.TempDir(), ".pharos")
+	if _, err := Open(folder); err != nil {
+		t.Fatal(err)
+	}
+	policy := func(id string) string { return filepath.Join(folder, "policies", id+".cedar") }
+	// As it was before result.no_secrets existed, with one policy deleted.
+	for _, path := range []string{policy("result.no_secrets"), policy("flow.risky_after_untrusted"), filepath.Join(folder, "policies-known.json")} {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, step := range []string{"an old folder", "the person deletes the new one"} {
+		if _, err := Open(folder); err != nil {
+			t.Fatal(err)
+		}
+		_, err := os.Stat(policy("result.no_secrets"))
+		if is := err == nil; is != (step == "an old folder") {
+			t.Errorf("%s: the new policy is there: %v", step, is)
+		}
+		if _, err := os.Stat(policy("flow.risky_after_untrusted")); err == nil {
+			t.Errorf("%s: a deleted policy came back", step)
+		}
+		_ = os.Remove(policy("result.no_secrets"))
+	}
+}
+
+// Several programs use the same notes.
+func TestNotesAtTheSameTime(t *testing.T) {
+	t.Parallel()
+	folder := filepath.Join(t.TempDir(), ".pharos")
+	if _, err := Open(folder); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveNote(folder, "x", []byte("a")); err != nil {
+		t.Fatal(err)
+	}
+	var all sync.WaitGroup
+	for range 3 {
+		all.Go(func() {
+			for range 60 {
+				if data, err := ReadNote(folder, "x"); err != nil || len(data) != 1 {
+					t.Errorf("read %q, %v", data, err)
+				}
+				time.Sleep(time.Millisecond)
+			}
+		})
+	}
+	for range 60 {
+		if err := SaveNote(folder, "x", []byte("b")); err != nil {
+			t.Error(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	all.Wait()
 }

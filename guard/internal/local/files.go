@@ -61,10 +61,11 @@ func create(path string, make func(temporary string) error) error {
 	return nil
 }
 
-// retry is for Windows, where a virus scanner can hold a new file for a moment.
+// retry is for Windows, where a virus scanner or another reader can hold a file
+// for a moment.
 func retry(try func() error) (err error) {
 	for range 20 {
-		if err = try(); err == nil {
+		if err = try(); err == nil || errors.Is(err, fs.ErrNotExist) || errors.Is(err, errOwner) || errors.Is(err, errShared) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)

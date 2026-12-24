@@ -68,14 +68,19 @@ var HomeFromEnvironment = false
 // for the home folder, because an agent can change the environment of a hook and
 // lead it to another folder with a false edge.
 func Folder() (string, error) {
-	home, err := systemHome()
-	if HomeFromEnvironment {
-		home, err = os.UserHomeDir()
-	}
+	home, err := Home()
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(home, ".pharos"), nil
+}
+
+// Home returns the home folder of the current user, as the system knows it.
+func Home() (string, error) {
+	if HomeFromEnvironment {
+		return os.UserHomeDir()
+	}
+	return systemHome()
 }
 
 // Open makes what is missing and reads everything. A file that exists is never
@@ -101,6 +106,9 @@ func Open(folder string) (*Files, error) {
 		}
 	}
 	if err := create(filepath.Join(folder, "policies"), makePolicies); err != nil {
+		return nil, err
+	}
+	if err := addPolicies(folder); err != nil {
 		return nil, err
 	}
 	return Read(folder)
@@ -242,7 +250,11 @@ func Describe(data []byte, err error) error { return describe(data, err) }
 // ReadNote returns what SaveNote kept, or nothing.
 func ReadNote(folder, name string) ([]byte, error) {
 	path := notePath(folder, name)
-	data, err := readPrivate(path, maxFileSize)
+	var data []byte
+	err := retry(func() (err error) {
+		data, err = readPrivate(path, maxFileSize)
+		return err
+	})
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
