@@ -48,3 +48,11 @@ export function byDay(sessions: SessionSummary[], zone: string): [string, Sessio
   }
   return found;
 }
+
+/** The days between two moments, such as "24 December" or "30 November to 2 December". */
+export function span(from: string, to: string, zone: string): string {
+  const [first, last] = [day(from, zone), day(to, zone)];
+  if (first === last) return last;
+  const [number, month] = first.split(" ");
+  return `${last.endsWith(` ${month}`) ? number : first} to ${last}`;
+}

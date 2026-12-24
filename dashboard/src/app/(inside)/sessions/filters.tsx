@@ -9,6 +9,8 @@ interface Values {
   stopped: boolean;
   agent: string;
   days: string;
+  from: string;
+  to: string;
 }
 
 const PERIODS = [
@@ -20,18 +22,20 @@ const PERIODS = [
 
 export function Filters({
   agents,
-  day,
+  name,
   ...values
-}: Values & { agents: { value: string; label: string }[]; day: string | null }) {
+}: Values & { agents: { value: string; label: string }[]; name: string | null }) {
   const router = useRouter();
   const [busy, start] = useTransition();
 
   function change(what: Partial<Values>) {
-    const { stopped, agent, days } = { ...values, ...what };
+    const { stopped, agent, days, from, to } = { ...values, ...what };
     const query = new URLSearchParams();
     if (stopped) query.set("stopped", "true");
     if (agent) query.set("agent", agent);
     if (days) query.set("days", days);
+    if (from) query.set("from", from);
+    if (to) query.set("to", to);
     start(() => router.push(query.size ? `/sessions?${query}` : "/sessions"));
   }
 
@@ -49,8 +53,11 @@ export function Filters({
         options={[{ value: "", label: "All agents" }, ...agents]}
         onChange={(agent) => change({ agent: agent ?? "" })}
       />
-      {day ? (
-        <Button label={`Only ${day}. Show any time`} onClick={() => change({ days: "" })} />
+      {name ? (
+        <Button
+          label={`Only ${name}. Show any time`}
+          onClick={() => change({ days: "", from: "", to: "" })}
+        />
       ) : (
         <Selector
           label="Time"

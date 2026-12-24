@@ -20,6 +20,10 @@
   color: var(--asked);
   background: linear-gradient(transparent 58%, var(--asked-bg) 58% 94%, transparent 94%);
 }
+.sentence mark[data-state="confirmed"] {
+  color: var(--good);
+  background: linear-gradient(transparent 58%, var(--good-bg) 58% 94%, transparent 94%);
+}
 .facts {
   padding: 1rem;
   border-radius: 10px;

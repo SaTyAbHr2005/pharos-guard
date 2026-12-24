@@ -12,11 +12,25 @@ export interface Piece {
   hidden: boolean;
 }
 
-// Control characters except tab and new line, everything of the kind "format"
-// (direction, zero width, tags), other line ends, fillers that look empty, half
-// letters and private ones.
+/** Say whether a text holds letters that nobody can see. */
+export const hasHidden = (text: string): boolean => pieces(text).some((one) => one.hidden);
+
+/** The first letters of a text. An emoji is never cut in half. */
+export function start(text: string, letters: number): string {
+  let found = "";
+  let number = 0;
+  for (const letter of text) {
+    if (number++ === letters) break;
+    found += letter;
+  }
+  return found;
+}
+
+// Control characters except tab and new line, everything that Unicode calls ignorable
+// or a format (direction, zero width, fillers, tags), other line ends, half letters,
+// private ones, ones without a meaning, and an empty Braille letter.
 const HIDDEN =
-  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Co}\u115F\u1160\u3164\uFFA0\u2800\u034F\u17B4\u17B5\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u;
+  /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\p{Cs}\p{Co}\p{Cn}\u2800]/u;
 const SEEN = new Set(["\n", "\t"]);
 
 // Joiners belong to emoji and to the writing of some languages, but not to an address.
@@ -25,22 +39,39 @@ const JOINED =
   /[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\p{Script=Arabic}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}]/u;
 const EMOJI = /\p{Extended_Pictographic}/u;
 
+/** So many signs stand out in one text. Later ones are plain text, in brackets. */
+const MOST_SIGNS = 20;
+
 export function pieces(text: string): Piece[] {
   const found: Piece[] = [];
   let plain = "";
   let before = "";
+  let signs = 0;
+  // Hidden letters in a row are one sign. Otherwise somebody could make a page of
+  // some thousand letters so large that nobody can open it.
+  let row: string[] = [];
+  const endRow = () => {
+    const [first] = row;
+    if (!first) return;
+    const same = row.every((one) => one === first);
+    const more = row.length === 1 ? "" : same ? ` ×${row.length}` : ` and ${row.length - 1} more`;
+    if (signs++ < MOST_SIGNS) {
+      if (plain) found.push({ text: plain, hidden: false });
+      plain = "";
+      found.push({ text: first + more, hidden: true });
+    } else plain += `[${first}${more}]`;
+    row = [];
+  };
   for (const letter of text.replaceAll("\r\n", "\n")) {
     const belongs =
       (JOINERS.has(letter) && JOINED.test(before)) || (letter === "\uFE0F" && EMOJI.test(before));
     before = letter;
     if (SEEN.has(letter) || belongs || !HIDDEN.test(letter)) {
+      endRow();
       plain += letter;
-      continue;
-    }
-    if (plain) found.push({ text: plain, hidden: false });
-    plain = "";
-    found.push({ text: codeOf(letter), hidden: true });
+    } else row.push(codeOf(letter));
   }
+  endRow();
   if (plain) found.push({ text: plain, hidden: false });
   return found;
 }

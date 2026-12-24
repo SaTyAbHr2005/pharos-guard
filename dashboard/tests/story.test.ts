@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { entries, manyWords, reasonsOf, sentence } from "@/story";
-import { agentName, REASONS, stateOf, titleOf, toolWords } from "@/words";
+import { byType, byWeight, entries, manyWords, reasonsOf, sentence } from "@/story";
+import { agentName, FEWER_CHECKS, HELD_BACK, REASONS, stateOf, titleOf, toolWords } from "@/words";
 import { POLICIES, step, stopped, story } from "./make";
 
 const say = (...args: Parameters<typeof sentence>) =>
@@ -21,7 +21,7 @@ describe("the sentence", () => {
     [
       "nothing stopped",
       [step("prompt"), step("prompt"), step("action"), step("action")],
-      "Priya asked Claude Code 2 times. It did 2 things. Pharos stopped nothing.",
+      "Priya asked Claude Code 2 times. It did 2 things. No stop is recorded.",
     ],
     [
       "only an answer",
@@ -40,25 +40,62 @@ describe("the sentence", () => {
     ],
     [
       "an agreement",
-      [step("prompt"), step("action"), step("action", { decision: "deny", result: "confirmed" })],
+      [
+        step("prompt"),
+        step("action"),
+        step("action", { decision: "deny", result: "confirmed", asked: true }),
+      ],
       "Priya asked Claude Code for something. It did 2 things. Pharos asked before 1 action, and the person agreed.",
     ],
     [
       "no request",
       [step("action")],
-      "Claude Code worked for Priya. It did 1 thing. Pharos stopped nothing.",
+      "Claude Code worked for Priya. It did 1 thing. No stop is recorded.",
     ],
-    ["nothing at all", [], "Claude Code worked for Priya. It answered and did nothing else."],
+    ["nothing at all", [], "Claude Code worked for Priya. Nothing says that it did anything."],
   ])("%s", (_, steps, want) => expect(say(story(steps), "Priya")).toBe(want));
 
-  it("does not claim to know everything when the story is cut", () => {
-    const found = say(
-      story([step("prompt"), step("action"), stopped()], { truncated: true }),
-      "You",
+  it.each([
+    [
+      "an action without a result is not told as done",
+      [step("prompt"), step("action"), step("action", { result: "unknown" })],
+      "It did 1 thing. Pharos allowed 1 more action, and nothing says how it went. No stop is recorded.",
+    ],
+    [
+      "an answer that was held back is a stop",
+      [step("prompt"), step("action", { answer: "held_back" })],
+      "It did 1 thing. Pharos held back 1 answer of a tool.",
+    ],
+    [
+      "an answer that was cleaned",
+      [
+        step("prompt"),
+        step("action", { answer: "cleaned" }),
+        step("action", { answer: "cleaned" }),
+      ],
+      "It did 2 things. Pharos cleaned 2 answers of a tool.",
+    ],
+    [
+      "a question is not forgotten when the action failed",
+      [step("prompt"), step("action", { decision: "deny", result: "failed", asked: true })],
+      "It did 1 thing. Pharos asked before 1 action, and the person agreed.",
+    ],
+  ])("%s", (_, steps, want) =>
+    expect(say(story(steps), "Priya")).toBe(`Priya asked Claude Code for something. ${want}`),
+  );
+
+  it("never says that there was no stop when there is one somewhere else", () => {
+    const cut = story([step("action")], { truncated: true });
+    expect(say(cut, "Priya")).toBe(
+      "This is a part of a long session of Priya with Claude Code. Here the agent did 1 thing. No stop is recorded.",
     );
-    expect(found).toBe(
-      "You asked Claude Code for something. It did at least 1 thing. Pharos stopped at least 1 action.",
-    );
+    cut.session.stopped = true;
+    for (const found of [say(cut, "You"), say({ ...cut, truncated: false }, "You", true)]) {
+      expect(found).toBe(
+        "This is a part of a long session of yours with Claude Code. Here the agent did 1 thing. Something was stopped in another part.",
+      );
+    }
+    expect(say({ ...cut, truncated: false }, "You")).toContain("its event is missing");
   });
 
   it("marks only what was stopped", () => {
@@ -94,6 +131,10 @@ describe("the entries", () => {
     ["stopped", stopped()],
     ["failed", step("action", { result: "failed" })],
     ["without a result", step("action", { result: "unknown" })],
+    ["asked before", step("action", { asked: true })],
+    ["answer cleaned", step("action", { answer: "cleaned" })],
+    ["answer held back", step("action", { answer: "held_back" })],
+    ["fewer checks", step("action", { degraded: true })],
     ["touched private data", step("action", { labels_added: ["confidential"] })],
     ["a policy said something", step("action", { policy_ids: ["flow.private_data_out"] })],
   ])("never hides an action in a group: %s", (_, special) => {
@@ -102,7 +143,48 @@ describe("the entries", () => {
   });
 });
 
+describe("groups of tools", () => {
+  const use = (name: string, mcp_server: string | null, kind = "mcp_tool") =>
+    step("action", { tool: { kind, name, mcp_server } });
+
+  it("hold only one tool when its name says what was done", () => {
+    const steps = ["find", "find", "find", "delete", "delete", "delete"].map((n) => use(n, "crm"));
+    expect(entries(steps, POLICIES).map((one) => one.steps.length)).toEqual([3, 3]);
+    const servers = ["crm", "crm", "crm", "shop"].map((server) => use("find", server));
+    expect(entries(servers, POLICIES).map((one) => one.steps.length)).toEqual([3, 1]);
+  });
+});
+
+describe("the effects", () => {
+  it("start with what changes or sends something", () => {
+    const effect = (type: string) => ({
+      type,
+      target: { kind: "path", value: type, labels: [] },
+      certainty: "exact" as const,
+    });
+    const all = [...Array.from({ length: 14 }, () => effect("read")), effect("send_external")];
+    expect(byWeight(all)[0]?.type).toBe("send_external");
+    expect(byWeight(all)).toHaveLength(15);
+    expect(byType(all).map(([one, number]) => [one.type, number])).toEqual([
+      ["read", 14],
+      ["send_external", 1],
+    ]);
+  });
+});
+
 describe("the reasons", () => {
+  it("explain an answer that was held back, and checks that were not complete", () => {
+    expect(reasonsOf(step("action", { answer: "held_back" }), POLICIES)[0]?.what).toBe(
+      "Pharos held back the answer of a tool.",
+    );
+    expect(reasonsOf(step("action", { degraded: true }), POLICIES)[0]?.what).toContain(
+      "fewer checks",
+    );
+    expect(
+      reasonsOf(stopped({ degraded: true, reason_code: "degraded", policy_ids: [] }), POLICIES),
+    ).toHaveLength(1);
+  });
+
   it("come from the policy", () => {
     expect(reasonsOf(stopped(), POLICIES)[0]?.why).toBe(
       "This task has used private or confidential data.",
@@ -129,6 +211,9 @@ describe("the reasons", () => {
       const name = code === "degraded" ? "`degraded`, denied" : `\`${code}\``;
       expect(contract).toContain(`| ${name} | ${words.what} | ${words.why} | ${words.next} |`);
     }
+    for (const words of [HELD_BACK, FEWER_CHECKS]) {
+      expect(contract).toContain(`| ${words.what} | ${words.why} | ${words.next} |`);
+    }
   });
 });
 
@@ -137,6 +222,7 @@ describe("the words", () => {
     expect(titleOf(stopped(), "You")).toBe("Wanted to run a command");
     expect(titleOf(step("action", { result: "confirmed" }), "You")).toBe("Ran a command");
     expect(titleOf(step("prompt"), "You")).toBe("You asked");
+    expect(titleOf(step("action", { result: "unknown" }), "You")).toBe("Wanted to run a command");
   });
 
   it("do not break with names that nobody knows", () => {
@@ -151,5 +237,10 @@ describe("the words", () => {
     expect(stateOf(step("prompt"))).toBe("talk");
     expect(stateOf(step("prompt", { decision: "deny" }))).toBe("stopped");
     expect(stateOf(step("action", { result: "asked" }))).toBe("asked");
+    expect(stateOf(stopped())).toBe("stopped");
+    expect(stateOf(step("action", { answer: "held_back" }))).toBe("stopped");
+    expect(stateOf(step("action", { answer: "cleaned" }))).toBe("asked");
+    expect(stateOf(step("action", { result: "failed" }))).toBe("failed");
+    expect(stateOf(step("action", { result: "confirmed" }))).toBe("confirmed");
   });
 });

@@ -136,5 +136,7 @@ export function safeNext(value: string | null | undefined): string {
   const home = settings().address;
   if (!value?.startsWith("/") || !URL.canParse(value, home)) return "/";
   const found = new URL(value, home);
-  return found.origin === home ? found.pathname + found.search : "/";
+  // "/.//evil.example.com" has our origin, and its path would be another address.
+  const to = found.pathname + found.search;
+  return found.origin === home && new URL(to, home).origin === home ? to : "/";
 }

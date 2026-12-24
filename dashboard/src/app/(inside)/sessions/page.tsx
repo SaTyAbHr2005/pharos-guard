@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getMe, getOverview, getSessions } from "@/server/api";
 import { one, zone } from "@/server/person";
-import { byDay, day } from "@/time";
+import { plain } from "@/text";
+import { byDay, span } from "@/time";
 import { Button } from "@/ui/astryx";
 import { Hostile } from "@/ui/hostile";
 import { Command, Message, Problem } from "@/ui/message";
@@ -23,12 +24,12 @@ export default async function SessionsPage({ searchParams }: PageProps<"/session
   const cursor = one(asked, "cursor");
   const since = days ? new Date(Date.now() - days * 86_400_000).toISOString() : from;
 
-  const [me, found, known, zoneName] = await Promise.all([
+  const [me, found, zoneName] = await Promise.all([
     getMe(),
     getSessions({ stopped: stopped || undefined, agent, from: since, to, cursor }),
-    getOverview(90),
     zone(),
   ]);
+  const known = await getOverview(90, zoneName);
   if (!found.ok) return <Problem status={found.status} again="/sessions" />;
   const { sessions, next_cursor } = found.value;
   const all = me.ok && me.value.roles.includes("pharos-security");
@@ -61,8 +62,10 @@ export default async function SessionsPage({ searchParams }: PageProps<"/session
         stopped={stopped}
         agent={agent ?? ""}
         days={String(days || "")}
-        agents={agents.map((id) => ({ value: id, label: agentName(id) }))}
-        day={from && !days ? dayName(to ?? from, zoneName) : null}
+        agents={agents.map((id) => ({ value: id, label: plain(agentName(id)) }))}
+        from={days ? "" : (from ?? "")}
+        to={days ? "" : (to ?? "")}
+        name={from && !days ? spanName(from, to, zoneName) : null}
       />
       {sessions.length === 0 && !filtered && !cursor && (
         <Message inside title="Nothing here yet.">
@@ -108,8 +111,9 @@ export default async function SessionsPage({ searchParams }: PageProps<"/session
   );
 }
 
-/** The last second of a day decides its name, because a day starts at any time. */
-function dayName(end: string, zoneName: string): string | null {
-  const at = Date.parse(end);
-  return Number.isNaN(at) ? null : day(new Date(at - 1000).toISOString(), zoneName);
+/** The name of the time between two moments, such as "22 to 24 December". */
+function spanName(from: string, to: string | undefined, zoneName: string): string | null {
+  const [start, end] = [Date.parse(from), to ? Date.parse(to) - 1000 : Date.now()];
+  if (Number.isNaN(start) || Number.isNaN(end)) return null;
+  return span(new Date(start).toISOString(), new Date(end).toISOString(), zoneName);
 }

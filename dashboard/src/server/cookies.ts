@@ -30,6 +30,8 @@ export interface Flow {
 
 /** Why somebody opens the session of somebody else. */
 export interface Reason {
+  /** Who gave it. Nobody else may use it */
+  reader: string;
   session: string;
   user: string;
   text: string;
@@ -43,7 +45,7 @@ interface Kinds {
 
 const SECONDS: Record<keyof Kinds, number> = { session: 12 * 3600, flow: 600, reason: 900 };
 const PIECE = 3800; // letters. A browser keeps at most 4096 bytes in one cookie
-const MOST_PIECES = 5;
+const MOST_PIECES = 3; // Node.js refuses a request with more than 16 KB of headers
 
 export interface Cookie {
   name: string;
@@ -77,6 +79,8 @@ export async function seal<K extends keyof Kinds>(kind: K, value: Kinds[K]): Pro
     .setExpirationTime(`${SECONDS[kind]}s`)
     .encrypt(settings().key);
   if (text.length > PIECE * MOST_PIECES) {
+    // The ID token only makes signing out smoother.
+    if ("id" in value && value.id) return seal(kind, { ...value, id: null });
     throw new Error(`the ${kind} is too large for a cookie`);
   }
   return Array.from({ length: MOST_PIECES }, (_, piece) => {

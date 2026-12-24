@@ -2,6 +2,7 @@
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { expect, type Page } from "@playwright/test";
 
 const local = new URL("../../deploy/local/dev.json", import.meta.url);
@@ -24,6 +25,7 @@ export interface Demo {
   password: string;
   short: string;
   leos: string;
+  shared: string;
 }
 
 export async function signIn(page: Page, company: string, name: string, path = "/sign-in") {
@@ -39,9 +41,6 @@ export async function signIn(page: Page, company: string, name: string, path = "
 /** Fill the pretend company, and return the IDs. */
 export function fill(): Demo {
   const [program, ...before] = process.platform === "win32" ? ["py", "-3.11"] : ["python"];
-  const script = new URL("../../scripts/demo.py", import.meta.url).pathname.replace(
-    /^\/(\w:)/,
-    "$1",
-  );
+  const script = fileURLToPath(new URL("../../scripts/demo.py", import.meta.url));
   return JSON.parse(execFileSync(program as string, [...before, script], { encoding: "utf8" }));
 }

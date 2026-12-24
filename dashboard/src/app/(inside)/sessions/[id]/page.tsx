@@ -5,6 +5,7 @@ import { type Answer, getMe, getSessions, getStory, type Me, type Story } from "
 import { open } from "@/server/cookies";
 import { one, zone } from "@/server/person";
 import { entries, sentence } from "@/story";
+import { plain } from "@/text";
 import { clock, exact, length, weekday } from "@/time";
 import { Hostile } from "@/ui/hostile";
 import { Message, NoAccess, Problem } from "@/ui/message";
@@ -16,6 +17,8 @@ import { ReasonForm } from "./reason";
 
 export const metadata: Metadata = { title: "Session" };
 
+const PART = 1000; // events on one page
+
 export default async function StoryPage({ params, searchParams }: PageProps<"/sessions/[id]">) {
   const [{ id }, asked, me, zoneName] = await Promise.all([params, searchParams, getMe(), zone()]);
   if (!me.ok) return <Problem status={me.status} again="/sessions" />;
@@ -24,11 +27,12 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
   const again = `/sessions/${encodeURIComponent(id)}`;
   const jar = await cookies();
   const reason = await open("reason", (name) => jar.get(name)?.value);
-  const given = reason?.session === id && reason.user === user ? reason.text : undefined;
-  const found: Answer<Story> = await getStory(id, { user_id: user, cursor }, given);
+  const fits = reason?.reader === me.value.user.id && reason.session === id && reason.user === user;
+  const given = fits ? reason.text : undefined;
+  const found: Answer<Story> = await getStory(id, { user_id: user, cursor, limit: PART }, given);
   if (!found.ok) {
     if (found.status === 403 || found.status === 409) {
-      return <Gate id={id} user={user} me={me.value} zoneName={zoneName} />;
+      return <Gate id={id} user={user} cursor={cursor} me={me.value} zoneName={zoneName} />;
     }
     return <Problem status={found.status} again={again} />;
   }
@@ -39,7 +43,7 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
   const who = own ? "You" : session.user.name;
   const strokes = steps.map((step) => {
     const words = [titleOf(step, who), resultWords(step)].filter(Boolean).join(". ");
-    return { state: stateOf(step), words: `${words}, ${clock(step.at, zoneName)}` };
+    return { state: stateOf(step), words: `${plain(words)}, ${clock(step.at, zoneName)}` };
   });
   const more = new URLSearchParams({
     ...(user && { user }),
@@ -57,7 +61,7 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
           {cursor && ", a later part"}
         </nav>
         <h1 className={css.sentence}>
-          {sentence(story, who).map((part) =>
+          {sentence(story, who, story.truncated || Boolean(cursor)).map((part) =>
             part.mark ? (
               <mark key={part.text} data-state={part.mark}>
                 {part.text}
@@ -73,8 +77,9 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
         {steps.length > 1 && <Rhythm strokes={strokes} />}
         {story.events_missing > 0 && (
           <p className={css.gap}>
-            {count(story.events_missing, "event")} {story.events_missing === 1 ? "is" : "are"}{" "}
-            missing in this story or {story.events_missing === 1 ? "is" : "are"} still on the way.
+            {count(story.events_missing, "event")} of this computer{" "}
+            {story.events_missing === 1 ? "is" : "are"} missing between the first and the last step,
+            or still on the way. They may belong to this session or to another one at the same time.
           </p>
         )}
         {steps.length === 0 && <p>Nothing has arrived from this session yet.</p>}
@@ -163,8 +168,14 @@ function Facts({ story, zoneName }: { story: Story; zoneName: string }) {
 }
 
 /** Whose session it is, and the question why. Nothing of the story was loaded before. */
-async function Gate(given: { id: string; user: string | undefined; me: Me; zoneName: string }) {
-  const { id, user, me, zoneName } = given;
+async function Gate(given: {
+  id: string;
+  user: string | undefined;
+  cursor: string | undefined;
+  me: Me;
+  zoneName: string;
+}) {
+  const { id, user, cursor, me, zoneName } = given;
   if (!me.roles.includes("pharos-security")) return <NoAccess />;
   const listed = await getSessions({ session_id: id, user_id: user });
   if (!listed.ok) return <Problem status={listed.status} again={`/sessions/${id}`} />;
@@ -200,7 +211,7 @@ async function Gate(given: { id: string; user: string | undefined; me: Me; zoneN
         It can hold private things. Say why you need to read it. Your name, the time and this reason
         are kept.
       </p>
-      <ReasonForm session={id} user={session.user.id} />
+      <ReasonForm session={id} user={session.user.id} cursor={cursor ?? ""} />
     </section>
   );
 }

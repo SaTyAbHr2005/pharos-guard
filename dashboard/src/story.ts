@@ -1,7 +1,17 @@
 /** Turn the steps of a session into what a person reads. */
 
-import type { PolicyWords, Step, Story } from "./server/api";
-import { agentName, count, REASONS, type State, stateOf, toolWords } from "./words";
+import type { Effect, PolicyWords, Step, Story } from "./server/api";
+import {
+  agentName,
+  count,
+  FEWER_CHECKS,
+  HELD_BACK,
+  happened,
+  REASONS,
+  type State,
+  stateOf,
+  toolWords,
+} from "./words";
 
 export interface Entry {
   /** The number of the first step, counted from 0 */
@@ -24,9 +34,11 @@ export function entries(steps: Step[], policies: Record<string, PolicyWords>): E
     const plain =
       step.kind === "action" &&
       step.result === "ran" &&
+      !step.asked &&
+      step.answer === null &&
       step.labels_added.length === 0 &&
       reasonsOf(step, policies).length === 0;
-    if (!plain || (run && run.steps[0]?.tool?.kind !== step.tool?.kind)) finish();
+    if (!plain || (run && !sameTool(run.steps[0], step))) finish();
     if (!plain) found.push({ first: at, steps: [step] });
     else if (run) run.steps.push(step);
     else run = { first: at, steps: [step] };
@@ -34,6 +46,17 @@ export function entries(steps: Step[], policies: Record<string, PolicyWords>): E
   finish();
   return found;
 }
+
+/** Tools without a plain word of their own are only the same with the same name. */
+function sameTool(one: Step | undefined, other: Step): boolean {
+  const [a, b] = [one?.tool, other.tool];
+  if (a?.kind !== b?.kind) return false;
+  return !hasName(other) || (a?.name === b?.name && a?.mcp_server === b?.mcp_server);
+}
+
+/** Say whether the name of the tool belongs into its title. */
+export const hasName = (step: Step): boolean =>
+  ["mcp_tool", "function", "other"].includes(step.tool?.kind ?? "");
 
 export interface Reason {
   id: string;
@@ -51,6 +74,12 @@ export function reasonsOf(step: Step, policies: Record<string, PolicyWords>): Re
     if (words?.what && words.why && words.next) {
       found.push({ id, title: words.title, what: words.what, why: words.why, next: words.next });
     }
+  }
+  if (found.length === 0 && step.answer === "held_back") {
+    found.push({ id: "held_back", title: null, ...HELD_BACK });
+  }
+  if (step.degraded && step.decision !== "deny") {
+    found.push({ id: "degraded", title: null, ...FEWER_CHECKS });
   }
   if (found.length > 0 || step.decision !== "deny") return found;
   const code = step.reason_code ?? "";
@@ -73,47 +102,96 @@ export interface Part {
   mark: State | null;
 }
 
-/** The sentence at the top: who asked what, what happened, and what was stopped. */
-export function sentence(story: Story, who: string): Part[] {
+/**
+ * The sentence at the top: who asked what, what happened, and what was stopped.
+ * It says only what the events say. `part` means that there is more of the story.
+ */
+export function sentence(story: Story, who: string, part = story.truncated): Part[] {
   const agent = agentName(story.session.agent);
   const actions = story.steps.filter((step) => step.kind === "action");
-  const done = actions.filter((step) => !["stopped", "asked"].includes(step.result ?? ""));
-  const stopped = actions.filter((step) => step.result === "stopped").length;
-  const agreed = actions.filter((step) => step.result === "confirmed").length;
-  const asked = actions.filter((step) => step.result === "asked").length;
+  const number = (test: (step: Step) => boolean) => actions.filter(test).length;
+  const done = number(happened);
+  const open = number((step) => step.result === "unknown");
+  const stopped = number((step) => step.result === "stopped");
+  const held = number((step) => step.answer === "held_back");
+  const cleaned = number((step) => step.answer === "cleaned");
+  const agreed = number((step) => step.asked && happened(step));
+  const asked = number((step) => step.result === "asked");
   const messages = story.steps.filter((step) => step.kind === "prompt");
   const refused = messages.filter((step) => stateOf(step) === "stopped").length;
-  const more = story.truncated ? "at least " : "";
+  const answered = story.steps.some((step) => step.kind === "answer");
+  const nobody = who === "You" ? "you" : who;
+  const owner = who === "You" ? "yours" : who;
 
   const parts: Part[] = [];
   const say = (text: string, mark: State | null = null) => parts.push({ text, mark });
-  if (messages.length === 0) say(`${agent} worked for ${who === "You" ? "you" : who}. `);
+  if (part) say(`This is a part of a long session of ${owner} with ${agent}. `);
+  else if (messages.length === 0) say(`${agent} worked for ${nobody}. `);
   else if (messages.length === 1) say(`${who} asked ${agent} for something. `);
-  else say(`${who} asked ${agent} ${more}${messages.length.toLocaleString("en")} times. `);
+  else say(`${who} asked ${agent} ${messages.length.toLocaleString("en")} times. `);
 
   if (refused > 0) {
     say(`Pharos stopped ${count(refused, "message")}`, "stopped");
-    say(" before the agent got it. ".replace("it", refused === 1 ? "it" : "them"));
+    say(` before the agent got ${refused === 1 ? "it" : "them"}. `);
   }
-  if (actions.length === 0) say(refused > 0 ? "" : "It answered and did nothing else.");
-  else if (done.length > 0) say(`It did ${more}${count(done.length, "thing")}. `);
+  if (done > 0) say(`${part ? "Here the agent" : "It"} did ${count(done, "thing")}. `);
+  if (open > 0) {
+    const more = done > 0 ? " more" : "";
+    const [things, go] = open === 1 ? ["action", "it"] : ["actions", "they"];
+    say(
+      `Pharos allowed ${open.toLocaleString("en")}${more} ${things}, and nothing says how ${go} went. `,
+    );
+  }
   if (agreed > 0) {
-    say(`Pharos asked before ${more}${count(agreed, "action")}`, "confirmed");
+    say(`Pharos asked before ${count(agreed, "action")}`, "confirmed");
     say(who === "You" ? ", and you agreed. " : ", and the person agreed. ");
   }
   if (stopped > 0) {
-    say(`Pharos stopped ${more}${count(stopped, "action")}`, "stopped");
+    say(`Pharos stopped ${count(stopped, "action")}`, "stopped");
     say(". ");
   }
+  if (held > 0) {
+    say(`Pharos held back ${count(held, "answer")}`, "stopped");
+    say(" of a tool. ");
+  }
+  if (cleaned > 0) {
+    say(`Pharos cleaned ${count(cleaned, "answer")}`, "asked");
+    say(" of a tool. ");
+  }
   if (asked > 0) {
-    say(`Pharos asked about ${more}${count(asked, "action")}`, "asked");
+    say(`Pharos asked about ${count(asked, "action")}`, "asked");
     say(`, and nothing says that ${asked === 1 ? "it" : "they"} ran. `);
   }
-  if (actions.length > 0 && stopped + asked + refused + agreed === 0)
-    say("Pharos stopped nothing.");
-  return parts.filter((part) => part.text !== "");
+  if (actions.length === 0 && refused === 0) {
+    say(answered ? "It answered and did nothing else. " : "Nothing says that it did anything. ");
+  }
+  if (stopped + held + refused === 0) {
+    if (!story.session.stopped) {
+      if (actions.length > 0 && agreed + asked + cleaned === 0) say("No stop is recorded.");
+    } else
+      say(
+        part
+          ? "Something was stopped in another part."
+          : "Something was stopped, and its event is missing.",
+        "stopped",
+      );
+  }
+  return parts.filter((one) => one.text !== "");
 }
 
-/** The name of a group, such as "Read 12 files". */
+/** The name of a group, such as "Read 12 files". The name of the tool follows it. */
 export const manyWords = (entry: Entry): string =>
   toolWords(entry.steps[0]?.tool?.kind).many.replace("#", entry.steps.length.toLocaleString("en"));
+
+/** What a reader has to know comes first, because long lists are closed. */
+export function byWeight(effects: Effect[]): Effect[] {
+  const quiet = (one: Effect) => one.type === "read" || one.type === "fetch_external";
+  return [...effects.filter((one) => !quiet(one)), ...effects.filter(quiet)];
+}
+
+/** One effect of each type, with the number of all of that type. */
+export function byType(effects: Effect[]): [Effect, number][] {
+  const found = new Map<string, [Effect, number]>();
+  for (const one of effects) found.set(one.type, [one, (found.get(one.type)?.[1] ?? 0) + 1]);
+  return [...found.values()];
+}

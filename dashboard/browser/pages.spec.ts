@@ -4,16 +4,19 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { demo, stateOf } from "./people";
 
-const PAGES = {
-  overview: () => "/",
-  sessions: () => "/sessions",
-  "no sessions": () => "/sessions?agent=nobody",
-  agents: () => "/agents",
-  story: () => `/sessions/${demo().salaries}`,
-  "long story": () => `/sessions/${demo().refactoring}`,
-  "hostile story": () => `/sessions/${demo().hostile}`,
-  "no access": () => `/sessions/${demo().leos}`,
-  "not found": () => "/nothing/here",
+/** Each page, and a text that only the right page shows. */
+const PAGES: Record<string, [() => string, string | RegExp]> = {
+  overview: [() => "/", "Day by day"],
+  "overview of 90 days": [() => "/?days=90", "9 days in each stroke"],
+  sessions: [() => "/sessions", "What was asked is only in the story"],
+  "no sessions": [() => "/sessions?agent=nobody", "No session fits."],
+  agents: [() => "/agents", "Partly protected"],
+  story: [() => `/sessions/${demo().salaries}`, "Pharos stopped 1 action"],
+  "long story": [() => `/sessions/${demo().refactoring}`, "Pharos asked before 1 action"],
+  "unclear story": [() => `/sessions/${demo().shared}`, "Pharos held back 1 answer"],
+  "hostile story": [() => `/sessions/${demo().hostile}`, "<script>"],
+  "no access": [() => `/sessions/${demo().leos}`, "There is nothing here for you."],
+  "not found": [() => "/nothing/here", "No light here."],
 };
 
 /** Everything that the browser complains about, such as a broken security policy. */
@@ -46,19 +49,21 @@ async function checkPage(page: Page) {
 
 test.describe("each page", () => {
   test.use({ storageState: stateOf("priya") });
-  for (const [name, path] of Object.entries(PAGES)) {
+  for (const [name, [path, text]] of Object.entries(PAGES)) {
     for (const colorScheme of ["light", "dark"] as const) {
       test(`${name}, ${colorScheme} @phone`, async ({ page }) => {
         const problems = complaints(page);
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
         await page.goto(path());
-        await expect(page.locator("h1")).toBeVisible();
+        await expect(page.locator("h1")).toHaveCount(1);
+        await expect(page.getByText(text).first()).toBeVisible();
         await checkPage(page);
         expect(problems).toEqual([]);
       });
     }
     test(`${name}, with large text @phone`, async ({ page }) => {
       await page.goto(path());
+      await expect(page.getByText(text).first()).toBeVisible();
       await page.evaluate(() => document.documentElement.style.setProperty("font-size", "200%"));
       const tooWide = () =>
         document.documentElement.scrollWidth - document.documentElement.clientWidth;
@@ -94,7 +99,6 @@ test.describe("the story", () => {
     await expect(
       page.getByText("Pharos stopped data from being sent outside the company."),
     ).toBeVisible();
-    await expect(page.getByText("I could not send the list.")).toBeVisible();
   });
 
   test("puts many normal actions together and shows them on demand", async ({ page }) => {
@@ -115,7 +119,7 @@ test.describe("the story", () => {
     await expect(rhythm).toHaveAttribute("aria-valuenow", "2");
     await expect(rhythm).toHaveAttribute("aria-valuetext", /^Step 2 of \d+: You asked, /);
     await page.keyboard.press("End");
-    await expect(page.getByText("Done. All tests pass")).toBeInViewport();
+    await expect(page.getByText("find_customer of crm")).toBeInViewport();
     await page.keyboard.press("Home");
     await expect(rhythm).toHaveAttribute("aria-valuenow", "1");
     await page.mouse.wheel(0, 900);
@@ -176,4 +180,81 @@ test("the overview leads to the sessions of a day", async ({ browser }) => {
   await page.getByRole("button", { name: /^Only .* Show any time$/ }).click();
   await expect(page).toHaveURL(/\/sessions$/);
   await context.close();
+});
+
+test.describe("what a reader must not miss", () => {
+  test.use({ storageState: stateOf("priya") });
+
+  test("answers that were held back, and actions without a result", async ({ page }) => {
+    await page.goto(`/sessions/${demo().shared}`);
+    await expect(page.locator("h1")).toHaveText(
+      "You asked Claude Code for something. It did 1 thing. Pharos allowed 1 more action, and nothing says how it went. Pharos held back 1 answer of a tool.",
+    );
+    await expect(page.getByText("Pharos held back the answer of a tool.")).toBeVisible();
+    await page.getByText("Wanted to run a command").click();
+    // The one effect that sends something comes before the 14 that read.
+    await expect(page.getByText("Would: Send data to files.example.net")).toBeVisible();
+    const last = page.getByText("C:/work/mail/13.txt");
+    await expect(last).toBeHidden();
+    await page.getByText("and 3 more things").click();
+    await expect(last).toBeVisible();
+    await page.goto("/sessions?stopped=true");
+    await expect(page.locator(`a[href="/sessions/${demo().shared}"]`)).toBeVisible();
+  });
+
+  test("closed steps are there in print", async ({ page }) => {
+    await page.goto(`/sessions/${demo().refactoring}`);
+    await page.emulateMedia({ media: "print" });
+    const inside = page.locator("pre", { hasText: "src/billing/part0_5.py" });
+    await expect(inside).toBeVisible();
+    const opacity = () =>
+      inside.evaluate((one) => {
+        const step = one.closest("details") as HTMLElement;
+        return getComputedStyle(step, "::details-content").opacity;
+      });
+    await expect.poll(opacity).toBe("1");
+    await expect(page.getByRole("navigation", { name: "Pages" })).toBeHidden();
+  });
+
+  test("nothing moves for somebody who does not want it", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const path of ["/sign-in", "/", `/sessions/${demo().salaries}`]) {
+      await page.goto(path);
+      const moving = () =>
+        document.getAnimations().filter((one) => one.playState === "running").length;
+      expect(await page.evaluate(moving), path).toBe(0);
+    }
+    await page.goto("/sign-in");
+    await expect(page.getByText("What was stopped.")).toHaveCSS("color", "rgb(255, 255, 255)");
+  });
+});
+
+test.describe("the overview and the list", () => {
+  test.use({ storageState: stateOf("priya") });
+
+  test("agree, for every period", async ({ page }) => {
+    for (const days of [7, 30, 90]) {
+      await page.goto(`/?days=${days}`);
+      const [stopped, sessions] = (await page.locator("mark").innerText()).match(/\d+/g) ?? [];
+      const strokes = page.getByRole("link", { name: /with something stopped/ });
+      const names = await strokes.evaluateAll((all) => all.map((one) => one.textContent ?? ""));
+      const sum = (place: number) =>
+        names.reduce(
+          (all, name) => all + Number(/: (\d+) sessions?, (\d+) /.exec(name)?.[place]),
+          0,
+        );
+      expect([sum(1), sum(2)]).toEqual([Number(sessions), Number(stopped)]);
+      const width = (await strokes.first().boundingBox())?.width ?? 0;
+      expect(width).toBeGreaterThan(24);
+      await strokes.last().click();
+      const last = /: (\d+) sessions?, (\d+) /.exec(names.at(-1) ?? "");
+      await expect(page.getByRole("listitem")).toHaveCount(Number(last?.[1]));
+      // Another filter keeps the days.
+      await page.getByRole("switch").click();
+      await expect(page).toHaveURL(/from=.*stopped=true|stopped=true.*from=/);
+      await expect(page.getByRole("listitem")).toHaveCount(Number(last?.[2]));
+      await page.goBack();
+      await expect(page.getByRole("listitem")).toHaveCount(Number(last?.[1]));
+    }
+  });
 });

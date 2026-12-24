@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getMe, getOverview, getSessions } from "@/server/api";
 import { one, zone } from "@/server/person";
-import { weekday } from "@/time";
+import { span } from "@/time";
 import { Hostile } from "@/ui/hostile";
 import { Command, Message, Problem } from "@/ui/message";
 import { SessionLine } from "@/ui/session-line";
@@ -12,17 +12,30 @@ import css from "./overview.module.css";
 export const metadata: Metadata = { title: "Overview" };
 
 const PERIODS = [7, 30, 90];
+/** So many days are one stroke. It has to be wide enough for a finger on a phone. */
+const TOGETHER: Record<number, number> = { 7: 1, 30: 3, 90: 9 };
 
 export default async function OverviewPage({ searchParams }: PageProps<"/">) {
   const wanted = Number(one(await searchParams, "days"));
   const days = PERIODS.includes(wanted) ? wanted : 7;
-  const [me, found, zoneName] = await Promise.all([getMe(), getOverview(days), zone()]);
+  const zoneName = await zone();
+  const [me, found] = await Promise.all([getMe(), getOverview(days, zoneName)]);
   if (!found.ok) return <Problem status={found.status} again="/" />;
   const { value } = found;
   const latest = await getSessions({ stopped: true, limit: 5, from: value.from });
+  const together = TOGETHER[days] ?? 1;
+  const strokes = value.days.flatMap((first, at) => {
+    if (at % together !== 0) return [];
+    const inside = value.days.slice(at, at + together);
+    const sum = (name: "sessions" | "stopped") => inside.reduce((all, day) => all + day[name], 0);
+    const last = inside.at(-1) ?? first;
+    const to = value.days[at + together]?.from;
+    const name = span(first.from, last.from, zoneName);
+    return [{ from: first.from, to, name, sessions: sum("sessions"), stopped: sum("stopped") }];
+  });
   const sessions = value.days.reduce((sum, day) => sum + day.sessions, 0);
   const stopped = value.days.reduce((sum, day) => sum + day.stopped, 0);
-  const most = Math.max(1, ...value.days.map((day) => day.sessions));
+  const most = Math.max(1, ...strokes.map((stroke) => stroke.sessions));
   const whole = value.scope === "company";
 
   return (
@@ -54,20 +67,18 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
       </header>
 
       {sessions === 0 ? (
-        <Nothing />
+        <Nothing days={days} />
       ) : (
         <>
           <section aria-labelledby="days">
-            <h2 id="days">Day by day</h2>
-            <ol className={css.days} style={{ "--days": days } as React.CSSProperties}>
-              {value.days.map((day, at) => {
-                const to = value.days[at + 1]?.from;
-                const query = new URLSearchParams({ from: day.from, ...(to && { to }) });
-                const name = weekday(
-                  new Date(Date.parse(day.from) + 86_399_000).toISOString(),
-                  zoneName,
-                );
-                const words = `${name}: ${count(day.sessions, "session")}, ${day.stopped} with something stopped`;
+            <h2 id="days">{together === 1 ? "Day by day" : `${together} days in each stroke`}</h2>
+            <ol className={css.days} style={{ "--days": strokes.length } as React.CSSProperties}>
+              {strokes.map((day) => {
+                const query = new URLSearchParams({
+                  from: day.from,
+                  ...(day.to && { to: day.to }),
+                });
+                const words = `${day.name}: ${count(day.sessions, "session")}, ${day.stopped} with something stopped`;
                 return (
                   <li key={day.from}>
                     {day.sessions === 0 ? (
@@ -87,12 +98,12 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
               })}
             </ol>
             <p className={`${css.key} small quiet`}>
-              <span>{days} days ago</span>
+              <span>{strokes[0]?.name.split(" to ")[0]}</span>
               <span>
                 <i className={css.normal} /> sessions <i className={css.special} /> something was
                 stopped
               </span>
-              <span>now</span>
+              <span>today</span>
             </p>
           </section>
 
@@ -100,7 +111,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
             <h2 id="first">{stopped > 0 ? "Look at these first" : "Nothing to look at"}</h2>
             {!latest.ok && <p>The list could not be loaded. Try again in a minute.</p>}
             {latest.ok && latest.value.sessions.length === 0 && (
-              <p>Pharos stopped nothing in this time.</p>
+              <p>No stop is recorded in this time.</p>
             )}
             {latest.ok && latest.value.sessions.length > 0 && (
               <ul className={css.lines}>
@@ -117,7 +128,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
             )}
             {stopped > 5 && (
               <p>
-                <Link href="/sessions?stopped=true" prefetch={false}>
+                <Link href={`/sessions?stopped=true&days=${days}`} prefetch={false}>
                   Show all sessions where something was stopped
                 </Link>
               </p>
@@ -150,7 +161,7 @@ function Headline({ sessions, stopped, days }: Record<"sessions" | "stopped" | "
   if (stopped === 0) {
     return (
       <p className={css.headline}>
-        Pharos stopped nothing in {count(sessions, "session")} in the last {days} days.
+        No stop is recorded in {count(sessions, "session")} in the last {days} days.
       </p>
     );
   }
@@ -164,15 +175,28 @@ function Headline({ sessions, stopped, days }: Record<"sessions" | "stopped" | "
   );
 }
 
-const Nothing = () => (
-  <Message inside title="Nothing here yet.">
-    <p>
-      Sessions show up about a minute after an agent was used on an enrolled computer. This command
-      enrols one:
-    </p>
-    <Command>{"pharos-edge enroll <address of the server> <ID of your company>"}</Command>
-  </Message>
-);
+async function Nothing({ days }: { days: number }) {
+  const any = await getSessions({ limit: 1 });
+  if (any.ok && any.value.sessions.length > 0) {
+    return (
+      <p>
+        There are older sessions.{" "}
+        <Link href={days < 90 ? "/?days=90" : "/sessions"} prefetch={false}>
+          {days < 90 ? "Show the last 90 days" : "Show all sessions"}
+        </Link>
+      </p>
+    );
+  }
+  return (
+    <Message inside title="Nothing here yet.">
+      <p>
+        Sessions show up about a minute after an agent was used on an enrolled computer. This
+        command enrols one:
+      </p>
+      <Command>{"pharos-edge enroll <address of the server> <ID of your company>"}</Command>
+    </Message>
+  );
+}
 
 function Bars({ title, rows, total }: { title: string; rows: [string, number][]; total: number }) {
   return (

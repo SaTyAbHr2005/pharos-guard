@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Me, SessionSummary } from "@/server/api";
-import { clock, exact, length, weekday } from "@/time";
+import { clock, day, exact, length, weekday } from "@/time";
 import { agentName, labelName } from "@/words";
 import { Hostile } from "./hostile";
 import { Busy } from "./places";
@@ -23,9 +23,10 @@ export function SessionLine({
   const { started_at, last_event_at } = session;
   return (
     <li className={css.line} data-day={withDay || undefined}>
-      <time dateTime={last_event_at} title={exact(last_event_at, zone)} className="small quiet">
-        {withDay && `${weekday(last_event_at, zone)}, `}
-        {clock(last_event_at, zone)}
+      <time dateTime={started_at} title={exact(started_at, zone)} className="small quiet">
+        {(withDay || day(started_at, zone) !== day(last_event_at, zone)) &&
+          `${withDay ? weekday(started_at, zone) : day(started_at, zone)}, `}
+        {clock(started_at, zone)}
       </time>
       <p>
         <Link

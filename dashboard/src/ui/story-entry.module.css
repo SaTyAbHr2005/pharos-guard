@@ -155,12 +155,24 @@ p.body {
   }
 }
 @media print {
+  .body::details-content {
+    opacity: 1;
+    transition: none;
+  }
   .entry {
     content-visibility: visible;
     break-inside: avoid;
   }
 }
 
+.body details summary {
+  display: list-item;
+  margin-top: 0.35rem;
+  list-style: disclosure-closed inside;
+}
+.body details[open] summary {
+  list-style-type: disclosure-open;
+}
 .peek {
   flex: 1 1 9rem;
   min-width: 0;

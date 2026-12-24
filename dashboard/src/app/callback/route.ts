@@ -9,7 +9,8 @@ const YEAR = 365 * 24 * 3600;
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const flow = await open("flow", (name) => request.cookies.get(name)?.value);
   let to = "/sign-in?problem=refused";
-  const changes: Cookie[] = nothing("flow"); // it works one time only
+  // The flow works one time only, and a reason belongs to the person who gave it.
+  const changes: Cookie[] = [...nothing("flow"), ...nothing("reason")];
   if (flow) {
     try {
       changes.push(...(await seal("session", await finish(flow, request.nextUrl.search))));

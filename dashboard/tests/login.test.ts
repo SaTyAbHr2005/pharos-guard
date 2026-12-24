@@ -67,6 +67,10 @@ describe("addresses", () => {
       "/\t/evil.example.com",
       "https://evil.example.com",
       "javascript:alert(1)",
+      "/.//evil.example.com/x",
+      "/..//evil.example.com",
+      "/%2e//evil.example.com",
+      "/a/..//evil.example.com",
     ]) {
       expect(safeNext(wrong), String(wrong)).toBe("/");
     }

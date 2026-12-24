@@ -5,13 +5,14 @@ import { Button, TextArea } from "@/ui/astryx";
 import { giveReason } from "./actions";
 import css from "./page.module.css";
 
-export function ReasonForm({ session, user }: { session: string; user: string }) {
+export function ReasonForm(given: { session: string; user: string; cursor: string }) {
   const [problem, act, busy] = useActionState(giveReason, null);
   const [text, setText] = useState("");
   return (
     <form action={act} className={css.why}>
-      <input type="hidden" name="session" value={session} />
-      <input type="hidden" name="user" value={user} />
+      {Object.entries(given).map(([name, value]) => (
+        <input key={name} type="hidden" name={name} value={value} />
+      ))}
       <TextArea
         label="Why do you open it?"
         value={text}

@@ -170,10 +170,6 @@ ol {
   font-size: 0.8em;
 }
 
-@view-transition {
-  navigation: auto;
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
@@ -182,10 +178,6 @@ ol {
     animation-delay: 0s !important;
     transition-duration: 0s !important;
     scroll-behavior: auto !important;
-  }
-
-  @view-transition {
-    navigation: none;
   }
 }
 

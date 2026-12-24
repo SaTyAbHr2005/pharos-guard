@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { pieces, plain } from "@/text";
-import { byDay, length, zoneFrom } from "@/time";
+import { pieces, plain, start } from "@/text";
+import { byDay, length, span, zoneFrom } from "@/time";
 import { story } from "./make";
 
 describe("text of an agent", () => {
@@ -23,11 +23,38 @@ describe("text of an agent", () => {
   ])("%s", (_, text, want) => expect(plain(text)).toBe(want));
 
   it("keeps the order", () => {
-    expect(pieces("a\u202Eb")).toEqual([
-      { text: "a", hidden: false },
-      { text: "U+202E", hidden: true },
-      { text: "b", hidden: false },
+    expect(pieces("a\u202Eb").map(({ text, hidden }) => [text, hidden])).toEqual([
+      ["a", false],
+      ["U+202E", true],
+      ["b", false],
     ]);
+  });
+
+  it("shows every letter that Unicode calls ignorable", () => {
+    for (const code of [0x2065, 0xfff0, 0x180b, 0x180f, 0xe0000, 0xe0080, 0xe01f0, 0x2800]) {
+      const letter = String.fromCodePoint(code);
+      expect(plain(`a${letter}b`), code.toString(16)).toMatch(/^a\[U\+[0-9A-F]+\]b$/);
+    }
+  });
+
+  it("makes one sign out of many hidden letters", () => {
+    expect(pieces("\u200B".repeat(500))).toHaveLength(1);
+    expect(plain(`a${"\u200B".repeat(500)}b`)).toBe("a[U+200B ×500]b");
+    expect(plain(`a${"\u200B\u200C".repeat(250)}b`)).toBe("a[U+200B and 499 more]b");
+    // Letters between them do not help either, and still nothing is hidden.
+    const mixed = pieces("x\u200B".repeat(250));
+    expect(mixed.length).toBeLessThan(45);
+    expect(
+      mixed
+        .map((one) => one.text)
+        .join("")
+        .match(/U\+200B/g),
+    ).toHaveLength(250);
+  });
+
+  it("is never cut in the middle of a letter", () => {
+    expect(start("ab😀cd", 3)).toBe("ab😀");
+    expect(start("ab", 3)).toBe("ab");
   });
 });
 
@@ -61,5 +88,12 @@ describe("times", () => {
       "Thursday 24 December",
       "Wednesday 23 December",
     ]);
+  });
+
+  it("names the days between two moments", () => {
+    const at = (day: string) => `${day}T12:00:00Z`;
+    expect(span(at("2026-12-24"), at("2026-12-24"), "UTC")).toBe("24 December");
+    expect(span(at("2026-12-22"), at("2026-12-24"), "UTC")).toBe("22 to 24 December");
+    expect(span(at("2026-11-30"), at("2026-12-02"), "UTC")).toBe("30 November to 2 December");
   });
 });

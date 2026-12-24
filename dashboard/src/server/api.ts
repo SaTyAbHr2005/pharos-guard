@@ -1,7 +1,7 @@
 /** The API of Pharos. It alone decides what a person may see. */
 
 import "server-only";
-import { cookies } from "next/headers";
+import { headers as asked, cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { open } from "./cookies";
@@ -53,6 +53,12 @@ export interface Step {
   reason_code: string | null;
   policy_ids: string[];
   result: Result | null;
+  /** The person was asked before it */
+  asked: boolean;
+  /** What happened to the answer of the tool on its way to the agent */
+  answer: "held_back" | "cleaned" | null;
+  /** A part of Pharos did not work during a check */
+  degraded: boolean;
   duration_ms: number | null;
   labels_added: string[];
 }
@@ -120,12 +126,19 @@ async function get<T>(path: string, query: Query = {}, reason?: string): Promise
     console.error("the API did not answer");
     return { ok: false, status: 0 };
   }
-  if (status === 401) redirect("/sign-in?again=1");
+  if (status === 401) {
+    const from = await asked();
+    // Then the token could not be renewed, and signing in would not work either.
+    if (from.get("x-pharos-login") === "away") return { ok: false, status: 0 };
+    const next = from.get("x-pharos-path") ?? "/";
+    redirect(`/sign-in?${new URLSearchParams({ again: "1", next })}`);
+  }
   return { ok: false, status };
 }
 
 export const getMe = cache(() => get<Me>("/me"));
-export const getOverview = (days: number) => get<Overview>("/overview", { days });
+export const getOverview = (days: number, zone: string) =>
+  get<Overview>("/overview", { days, zone });
 export const getAgents = () => get<Agents>("/agents");
 export const getSessions = (query: Query) => get<SessionList>("/sessions", query);
 export const getStory = (id: string, query: Query, reason?: string) =>

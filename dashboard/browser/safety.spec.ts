@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { open, type Session, seal } from "../src/server/cookies";
+import { open, type Reason, type Session, seal } from "../src/server/cookies";
 import { demo, signIn, stateOf } from "./people";
 
 const local = JSON.parse(
@@ -57,6 +57,10 @@ test.describe("the browser", () => {
     await page.goto("/sessions");
     await page.goto(`/sessions/${demo().salaries}`);
     const { access, refresh, id } = await sessionOf(page);
+    // It goes through the browser while signing out. The API does not take it.
+    const headers = { Authorization: `Bearer ${id}` };
+    const answer = await page.request.get("http://127.0.0.1:47615/api/v1/me", { headers });
+    expect(answer.status()).toBe(401);
     for (const token of [access, refresh, id]) {
       expect(token).toBeTruthy();
       expect(seen.join("\n")).not.toContain(token as string);
@@ -108,18 +112,41 @@ test.describe("somebody else's session", () => {
     await page.goto(`/sessions/${demo().leos}?user=${demo().leo}`);
     await expect(page.locator("h1")).toHaveText("This is a session of Leo Test.");
     expect(await page.content()).not.toContain("salaries");
-    const reason = page.getByLabel("Why do you open it?");
-    await reason.fill("short");
+    const field = page.getByLabel("Why do you open it?");
+    await field.fill("short");
     await page.getByRole("button", { name: "Open the story" }).click();
     await expect(page.getByText("Write 10 to 300 letters.").first()).toBeVisible();
-    await reason.fill("Prüfung: der Alarm von heute – 你好");
+    await field.fill("\u200B".repeat(12));
+    await page.getByRole("button", { name: "Open the story" }).click();
+    await expect(page.getByText("letters that nobody can see").first()).toBeVisible();
+    await field.fill("Prüfung: der Alarm von heute – 你好");
     await page.getByRole("button", { name: "Open the story" }).click();
     await expect(page.locator("h1")).toContainText("Leo Test asked Claude Code for something.");
+    // Somebody else at the same browser does not get it, and neither does the next sign-in.
+    const jar = await context.cookies("http://127.0.0.1:47618/");
+    const reason = await open("reason", (name) => jar.find((one) => one.name === name)?.value);
+    expect(reason?.text).toBe("Prüfung: der Alarm von heute – 你好");
+    const forged = await seal("reason", { ...(reason as Reason), reader: demo().priya });
+    const [first] = forged;
+    const url = "http://127.0.0.1:47618";
+    await context.addCookies([{ name: first?.name ?? "", value: first?.value ?? "", url }]);
+    await page.reload();
+    await expect(page.locator("h1")).toHaveText("This is a session of Leo Test.");
     // The reason was for this session only.
     await page.goto(`/sessions/${demo().salaries}?user=${demo().priya}`);
     await expect(page.locator("h1")).toHaveText("This is a session of Priya Test.");
     await context.close();
   });
+});
+
+test("a session of several people is asked for by name", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: stateOf("sam") });
+  const page = await context.newPage();
+  await page.goto(`/sessions/${demo().shared}`);
+  await expect(page.locator("h1")).toHaveText("Several people have this session.");
+  await page.getByRole("link", { name: "Leo Test" }).click();
+  await expect(page.locator("h1")).toHaveText("This is a session of Leo Test.");
+  await context.close();
 });
 
 test.describe("a session in the browser", () => {
@@ -189,6 +216,7 @@ test.describe("a session in the browser", () => {
 
 test("a sign-in goes only to our own pages, and only with our own answer", async ({ page }) => {
   for (const next of [
+    "/.//evil.example.com/x",
     "//evil.example.com",
     "https://evil.example.com",
     "/\\evil.example.com",
@@ -220,4 +248,12 @@ test("while the server is away, the pages say so", async ({ browser }) => {
     await expect(page.getByText("Your agents are still protected.")).toBeVisible();
   }
   await context.close();
+});
+
+test("every answer has security headers, also those that are not pages", async ({ request }) => {
+  for (const path of ["/iconXsvg", "/icon.svg", "/_next/static/nothing", "/health", "/sign-in"]) {
+    const headers = (await request.get(path)).headers();
+    expect(headers["content-security-policy"], path).toContain("default-src 'none'");
+    expect(headers["x-content-type-options"], path).toBe("nosniff");
+  }
 });

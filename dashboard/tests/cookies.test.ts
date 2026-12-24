@@ -61,6 +61,13 @@ describe("cookies", () => {
   it("refuse to be too large", async () => {
     const { seal } = await load();
     await expect(seal("session", { ...session, access: "a".repeat(30_000) })).rejects.toThrow();
+    // Node.js takes 16 KB of headers. The ID token is the first thing to go.
+    const large = await seal("session", { ...session, id: "i".repeat(7000) });
+    expect(large.reduce((sum, one) => sum + one.name.length + one.value.length, 0)).toBeLessThan(
+      12_000,
+    );
+    const { open } = await load();
+    expect(await open("session", jar(large))).toEqual({ ...session, id: null });
   });
 });
 

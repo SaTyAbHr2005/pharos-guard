@@ -1,10 +1,12 @@
-import type { PolicyWords, Step } from "@/server/api";
-import { type Entry, manyWords, reasonsOf } from "@/story";
+import type { Effect, PolicyWords, Step } from "@/server/api";
+import { byType, byWeight, type Entry, hasName, manyWords, reasonsOf } from "@/story";
+import { start } from "@/text";
 import { clock, exact } from "@/time";
 import {
   agentName,
   count,
   effectWords,
+  happened,
   labelName,
   REASONS,
   resultWords,
@@ -39,7 +41,10 @@ export function StoryEntry(given: Given) {
       </span>
       <details className={css.body}>
         <summary>
-          <span className={css.title}>{manyWords(entry)}</span>
+          <span className={css.title}>
+            {manyWords(entry)}
+            <Vendor step={step} />
+          </span>
           <Peek>{entry.steps.map((one) => one.preview ?? "").join("  ")}</Peek>
         </summary>
         <ul className={css.group}>
@@ -143,7 +148,7 @@ function Result({ state, children }: { state: State; children: string }) {
 
 /** The name of a tool that has no plain word of its own. */
 function Vendor({ step }: { step: Step }) {
-  if (!step.tool || !["mcp_tool", "function", "other"].includes(step.tool.kind)) return null;
+  if (!step.tool || !hasName(step)) return null;
   const { name, mcp_server } = step.tool;
   return (
     <span className="quiet">
@@ -156,23 +161,34 @@ function Vendor({ step }: { step: Step }) {
 /** The beginning of a text, while the step is closed. */
 const Peek = ({ children }: { children: string }) => (
   <span className={css.peek}>
-    <Hostile>{children.slice(0, 160).replace(/\s+/g, " ")}</Hostile>
+    <Hostile>{start(children, 160).replace(/\s+/g, " ")}</Hostile>
   </span>
 );
+
+const LONGEST = 500; // letters of a preview
 
 function Text({ step }: { step: Step }) {
   if (step.preview === null)
     return <p className="small quiet">The text was not kept, or it is gone after 30 days.</p>;
   if (step.preview === "") return <p className="small quiet">There was no text.</p>;
   const talk = step.kind === "prompt" || step.kind === "answer";
-  return talk ? (
-    <blockquote className={css.said}>
-      <Hostile>{step.preview}</Hostile>
-    </blockquote>
-  ) : (
-    <pre className={css.code}>
-      <Hostile>{step.preview}</Hostile>
-    </pre>
+  return (
+    <>
+      {talk ? (
+        <blockquote className={css.said}>
+          <Hostile>{step.preview}</Hostile>
+        </blockquote>
+      ) : (
+        <pre className={css.code}>
+          <Hostile>{step.preview}</Hostile>
+        </pre>
+      )}
+      {[...step.preview].length >= LONGEST && (
+        <p className="small quiet">
+          Pharos keeps only the first {LONGEST} letters, so this text may go on.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -197,39 +213,68 @@ function Reasons({ reasons }: { reasons: ReturnType<typeof reasonsOf> }) {
   ));
 }
 
-const MOST = 12;
+const MOST = 12; // effects that are seen at once
+const MORE = 28; // and after opening the list. The others are only counted
 
 function Effects({ step }: { step: Step }) {
   if (step.effects.length === 0) return null;
-  const ran = !["stopped", "asked"].includes(step.result ?? "");
-  const seen = step.effects.slice(0, MOST);
+  const all = byWeight(step.effects);
+  const rest = all.slice(MOST);
+  const left = byType(rest.slice(MORE));
   return (
-    <ul className={`${css.effects} small`}>
-      {seen.map((effect, at) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: the effects never move
-        <li key={at}>
-          {ran ? "" : "Would: "}
-          {effectWords(effect, ran)}{" "}
-          <span className={css.target}>
-            <Hostile>{effect.target.value}</Hostile>
-          </span>
-          {effect.target.labels.length > 0 && (
-            <span className="quiet">
-              {" "}
-              (<Hostile>{effect.target.labels.map(labelName).join(", ")}</Hostile>)
-            </span>
+    <>
+      <EffectList effects={all.slice(0, MOST)} ran={happened(step)} />
+      {rest.length > 0 && (
+        <details>
+          <summary className="small">and {count(rest.length, "more thing")}</summary>
+          <EffectList effects={rest.slice(0, MORE)} ran={happened(step)} />
+          {left.length > 0 && (
+            <p className="small">
+              And {(rest.length - MORE).toLocaleString("en")} more:{" "}
+              {left
+                .map(([effect, number]) => `${number} × ${effectWords(effect, false)}`)
+                .join(", ")}
+            </p>
           )}
-          {effect.certainty !== "exact" && (
-            <span className="quiet">
-              {effect.certainty === "partial" ? ", and maybe more" : ", as far as Pharos can tell"}
-            </span>
-          )}
-        </li>
-      ))}
-      {step.effects.length > MOST && <li>and {count(step.effects.length - MOST, "more thing")}</li>}
-    </ul>
+        </details>
+      )}
+    </>
   );
 }
+
+/** The beginning and the end of a very long path, and how long it is. */
+function short(value: string): string {
+  const letters = [...value];
+  if (letters.length <= 300) return value;
+  const [first, last] = [letters.slice(0, 200).join(""), letters.slice(-60).join("")];
+  return `${first} … ${last} (${letters.length.toLocaleString("en")} letters)`;
+}
+
+const EffectList = ({ effects, ran }: { effects: Effect[]; ran: boolean }) => (
+  <ul className={`${css.effects} small`}>
+    {effects.map((effect, at) => (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the effects never move
+      <li key={at}>
+        {ran ? "" : "Would: "}
+        {effectWords(effect, ran)}{" "}
+        <span className={css.target}>
+          <Hostile>{short(effect.target.value)}</Hostile>
+        </span>
+        {effect.target.labels.length > 0 && (
+          <span className="quiet">
+            {" "}
+            (<Hostile>{effect.target.labels.map(labelName).join(", ")}</Hostile>)
+          </span>
+        )}
+        {effect.certainty !== "exact" && (
+          <span className="quiet">
+            {effect.certainty === "partial" ? ", and maybe more" : ", as far as Pharos can tell"}
+          </span>
+        )}
+      </li>
+    ))}
+  </ul>
+);
 
 function tookWords(milliseconds: number): string {
   if (milliseconds < 1000) return "less than a second";

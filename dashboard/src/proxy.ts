@@ -14,7 +14,9 @@ const EARLY = 30; // seconds before the end of a token
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname, search } = request.nextUrl;
   const changes: Cookie[] = [];
+  let away = false;
   let session = await open("session", (name) => request.cookies.get(name)?.value);
+  const before = session !== null;
   if (session && session.until - EARLY < Date.now() / 1000 && pathname !== "/sign-out") {
     try {
       session = await renew(session);
@@ -22,10 +24,12 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     } catch (problem) {
       // The page then says that the server does not answer.
       if (!(problem instanceof LoginAway)) throw problem;
+      away = true;
     }
   }
   if (!session && !PUBLIC.has(pathname)) {
     const to = new URL("/sign-in", request.nextUrl);
+    if (before) to.searchParams.set("again", "1");
     if (pathname !== "/") to.searchParams.set("next", pathname + search);
     return finished(NextResponse.redirect(to), changes, null);
   }
@@ -38,6 +42,9 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   }
   const headers = new Headers(request.headers);
   headers.set("Content-Security-Policy", policy); // Next.js finds the nonce here
+  // For the pages. They are set for every request, so nobody else can choose them.
+  headers.set("x-pharos-path", pathname + search);
+  headers.set("x-pharos-login", away ? "away" : "here");
   return finished(NextResponse.next({ request: { headers } }), changes, policy);
 }
 
@@ -77,4 +84,4 @@ function policyFor(nonce: string, session: Session | null): string {
   ].join("; ");
 }
 
-export const config = { matcher: ["/((?!_next/static/|icon.svg$).*)"] };
+export const config = { matcher: ["/((?!_next/static/|icon\\.svg$).*)"] };

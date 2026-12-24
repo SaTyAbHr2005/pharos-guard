@@ -2,6 +2,7 @@
 
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const [port, api = "http://127.0.0.1:47615"] = process.argv.slice(2);
 const local = JSON.parse(
@@ -10,7 +11,7 @@ const local = JSON.parse(
 const next = new URL("../node_modules/next/dist/bin/next", import.meta.url);
 const program = spawn(
   process.execPath,
-  [next.pathname.replace(/^\/(\w:)/, "$1"), "start", "-H", "127.0.0.1", "-p", port],
+  [fileURLToPath(next), "start", "-H", "127.0.0.1", "-p", port],
   {
     stdio: "inherit",
     env: {

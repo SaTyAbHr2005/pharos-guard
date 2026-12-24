@@ -67,6 +67,8 @@ export const toolWords = (kind: string | undefined): ToolWords =>
 export type State = "quiet" | "stopped" | "asked" | "confirmed" | "failed" | "talk";
 
 export function stateOf(step: Step): State {
+  if (step.answer === "held_back") return "stopped";
+  if (step.answer === "cleaned") return "asked";
   if (step.kind !== "action") {
     // A message can be stopped too, for example when it holds a password.
     if (step.decision === "deny") return "stopped";
@@ -81,6 +83,10 @@ export function stateOf(step: Step): State {
   return (step.result && states[step.result]) || "quiet";
 }
 
+/** Only what a tool has reported is told as done. */
+export const happened = (step: Step): boolean =>
+  ["ran", "failed", "confirmed"].includes(step.result ?? "");
+
 // That something ran is the normal case, and its title says it already.
 const RESULTS: Record<Result, string | null> = {
   ran: null,
@@ -88,11 +94,14 @@ const RESULTS: Record<Result, string | null> = {
   stopped: "Stopped",
   asked: "Asked the person. Nothing says that it ran",
   confirmed: "Ran after the person agreed",
-  unknown: "Allowed. No result has come",
+  unknown: "Allowed. Nothing says how it went",
 };
 
 export function resultWords(step: Step): string | null {
   if (step.kind === "prompt" && step.decision === "deny") return "Stopped";
+  if (step.answer === "held_back") return "Ran. The agent did not get the answer";
+  if (step.answer === "cleaned") return "Ran. The answer was cleaned";
+  if (step.result === "failed" && step.asked) return "The person agreed. It did not work";
   return step.result ? RESULTS[step.result] : null;
 }
 
@@ -108,9 +117,7 @@ export function titleOf(step: Step, who: string): string {
       return "The agent answered";
     case "action": {
       const words = toolWords(step.tool?.kind);
-      return step.result === "stopped" || step.result === "asked"
-        ? `Wanted to ${words.wanted}`
-        : words.did;
+      return happened(step) ? words.did : `Wanted to ${words.wanted}`;
     }
   }
 }
@@ -146,8 +153,8 @@ export function effectWords(effect: Effect, ran: boolean): string {
 }
 
 /**
- * Why something was stopped when no policy says it. The first three texts are the ones
- * of docs/contracts.md, section 11. A test compares them.
+ * Why something was stopped when no policy says it. These are the texts of
+ * docs/contracts.md, section 11. A test compares them.
  */
 export const REASONS: Record<string, { what: string; why: string; next: string }> = {
   policy_error: {
@@ -175,6 +182,18 @@ export const REASONS: Record<string, { what: string; why: string; next: string }
     why: "A part of Pharos is not working, so only reading is allowed right now.",
     next: "Try again later, or ask the person who manages Pharos.",
   },
+};
+
+/** The same for an answer that was held back, and for a check that was not complete. */
+export const HELD_BACK = {
+  what: "Pharos held back the answer of a tool.",
+  why: "It could not be checked for passwords and keys. The tool has already run.",
+  next: "Ask the agent for a smaller part of the answer.",
+};
+export const FEWER_CHECKS = {
+  what: "Pharos let this action through with fewer checks.",
+  why: "A part of Pharos is not working right now.",
+  next: "If you see this again, tell the person who manages Pharos.",
 };
 
 export const LEVELS: Record<Level, { name: string; means: string }> = {
