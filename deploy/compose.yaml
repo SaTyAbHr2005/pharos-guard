@@ -106,6 +106,7 @@ services:
 
   worker: &server
     <<: *small
+    restart: on-failure
     profiles: ["images"]
     build: { context: .., dockerfile: deploy/server.Dockerfile }
     image: pharos-server
@@ -128,7 +129,7 @@ services:
 
   api:
     <<: *server
-    command: ["python", "-m", "uvicorn", "pharos_server.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "47615", "--no-access-log"]
+    command: ["python", "-m", "uvicorn", "pharos_server.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "47615", "--no-access-log", "--limit-concurrency", "200"]
     environment:
       PHAROS_DATABASE_URL: postgresql://pharos_app:${PHAROS_POSTGRES_APP_PASSWORD:?run scripts/dev.py}@postgres:5432/pharos
       PHAROS_NATS_URL: nats://nats:4222

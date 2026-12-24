@@ -9,4 +9,4 @@ COPY server/src/pharos_server ./pharos_server
 RUN useradd --system --no-create-home --uid 10001 pharos
 USER 10001
 EXPOSE 47615
-CMD ["python", "-m", "uvicorn", "pharos_server.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "47615", "--no-access-log"]
+CMD ["python", "-m", "uvicorn", "pharos_server.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "47615", "--no-access-log", "--limit-concurrency", "200"]

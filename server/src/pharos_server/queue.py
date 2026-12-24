@@ -63,7 +63,14 @@ class Queue:
     """A connection that comes back by itself."""
 
     def __init__(self, url: str, user: str, password: str) -> None:
-        self._options = {"servers": [url], "user": user, "password": password}
+        # The answers of NATS go to names that start with this. A user may only
+        # listen to its own ones, because batches are delivered in the same way.
+        self._options = {
+            "servers": [url],
+            "user": user,
+            "password": password,
+            "inbox_prefix": f"_INBOX_{user}",
+        }
         self._client: Client | None = None
         self._turn = asyncio.Lock()
         self._subscription = None
@@ -73,15 +80,17 @@ class Queue:
             if self._client is None or self._client.is_closed:
                 self._subscription = None
                 try:
-                    self._client = await nats.connect(
-                        **self._options,
-                        connect_timeout=2,
-                        max_reconnect_attempts=-1,
-                        reconnect_time_wait=1,
-                        # What cannot be sent now must fail now, and not wait in memory.
-                        pending_size=0,
-                        error_cb=_quiet,
-                    )
+                    # Without the limit, the first connection would be tried forever.
+                    async with asyncio.timeout(_TIME):
+                        self._client = await nats.connect(
+                            **self._options,
+                            connect_timeout=2,
+                            max_reconnect_attempts=-1,
+                            reconnect_time_wait=1,
+                            # What cannot be sent now must fail now, and not wait in memory.
+                            pending_size=0,
+                            error_cb=_quiet,
+                        )
                 except (TimeoutError, OSError, nats.errors.Error) as problem:
                     raise QueueError(f"NATS does not answer: {type(problem).__name__}") from None
             return self._client
@@ -148,7 +157,13 @@ class Queue:
         except (nats.errors.Error, OSError) as problem:
             self._subscription = None
             raise QueueError(f"NATS does not deliver: {type(problem).__name__}") from None
-        return [Delivery(Batch(**json.loads(message.data)), message) for message in messages]
+        found = []
+        for message in messages:
+            try:
+                found.append(Delivery(Batch(**json.loads(message.data)), message))
+            except (ValueError, TypeError):  # nothing of Pharos writes this
+                await message.nak(delay=300)
+        return found
 
     async def check(self) -> None:
         """Fail when NATS does not answer."""

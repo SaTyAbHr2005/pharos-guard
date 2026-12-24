@@ -1,11 +1,14 @@
 """Who is calling, for the endpoints."""
 
+import asyncio
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
 from starlette.exceptions import HTTPException
 
 from ..signin import Device, NotSignedIn, Person
+
+_BODY_TIME = 20.0  # seconds
 
 
 def services(request: Request) -> Any:
@@ -39,8 +42,12 @@ FromDevice = Annotated[Device, Depends(_device)]
 async def read_body(request: Request, limit: int) -> bytes:
     """Read the body, and stop when it is too large."""
     data = bytearray()
-    async for part in request.stream():
-        data += part
-        if len(data) > limit:
-            raise HTTPException(413, "The request is too large.")
+    try:
+        async with asyncio.timeout(_BODY_TIME):
+            async for part in request.stream():
+                data += part
+                if len(data) > limit:
+                    raise HTTPException(413, "The request is too large.")
+    except TimeoutError:
+        raise HTTPException(408, "The request came too slowly.") from None
     return bytes(data)

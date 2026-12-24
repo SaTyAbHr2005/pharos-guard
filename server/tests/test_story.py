@@ -85,10 +85,23 @@ def test_summaries():
         ]
     )
     assert len(rows) == 1
-    session, parent, user, device, agent, start, last, end, stopped, labels = rows[0]
-    assert (session, parent, user, device, agent) == ("ses_1", "ses_0", "usr_1", "dev_1", "codex")
+    session, parent, user, devices, agent, start, last, end, stopped, labels = rows[0]
+    assert (session, parent, user, devices) == ("ses_1", "ses_0", "usr_1", ["dev_1"])
+    assert agent == "codex"
     assert (start.second, last.second, end.second) == (1, 9, 9)
     assert stopped is False and labels == ["confidential", "secret"]
     assert summaries([event("action_decided", "a", "deny")])[0][8] is False  # only asked
     assert summaries([event("action_decided", "a", "deny", "not_run")])[0][8] is True
     assert summaries([event("prompt_submitted", "a", "deny")])[0][8] is True
+
+
+def test_one_row_for_each_person_and_session():
+    first, second = event("session_started"), event("session_started")
+    other = event("action_decided", "a", "deny", "not_run", labels=["secret"])
+    second["actor"] = {"user_id": "usr_1", "device_id": "dev_0"}
+    other["actor"] = {"user_id": "usr_2", "device_id": "dev_2"}
+    rows = summaries([first, other, second, {**event("edge_health"), "agent": None}])
+    assert [(row[2], row[3], row[8], row[9]) for row in rows] == [
+        ("usr_1", ["dev_0", "dev_1"], False, []),
+        ("usr_2", ["dev_2"], True, ["secret"]),
+    ]

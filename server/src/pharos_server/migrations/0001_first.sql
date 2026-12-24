@@ -35,22 +35,22 @@ CREATE TABLE devices (
     FOREIGN KEY (tenant_id, user_id) REFERENCES users
 );
 
--- A summary for lists. The events themselves are in ClickHouse.
+-- A summary for lists. The events themselves are in ClickHouse. The ID follows from
+-- the vendor's own, so a session can go on at another device of the same person.
 CREATE TABLE sessions (
     tenant_id         text        NOT NULL,
     session_id        text        NOT NULL,
     parent_session_id text,
     user_id           text        NOT NULL,
-    device_id         text        NOT NULL,
+    device_ids        text[]      NOT NULL,
     agent             text        NOT NULL,
     started_at        timestamptz NOT NULL,
     last_event_at     timestamptz NOT NULL,
     ended_at          timestamptz,
     stopped           boolean     NOT NULL,
     labels            text[]      NOT NULL,
-    PRIMARY KEY (tenant_id, session_id),
-    FOREIGN KEY (tenant_id, user_id) REFERENCES users,
-    FOREIGN KEY (tenant_id, device_id) REFERENCES devices
+    PRIMARY KEY (tenant_id, session_id, user_id),
+    FOREIGN KEY (tenant_id, user_id) REFERENCES users
 );
 CREATE INDEX sessions_newest ON sessions (tenant_id, last_event_at DESC, session_id DESC);
 CREATE INDEX sessions_of_user ON sessions (tenant_id, user_id, last_event_at DESC, session_id DESC);
@@ -98,5 +98,6 @@ GRANT SELECT ON tenants, bundles TO pharos_app;
 GRANT SELECT, INSERT ON users, devices, sessions TO pharos_app;
 GRANT UPDATE (name, email, groups) ON users TO pharos_app;
 GRANT UPDATE (last_seen_at) ON devices TO pharos_app;
-GRANT UPDATE (parent_session_id, started_at, last_event_at, ended_at, stopped, labels) ON sessions TO pharos_app;
+GRANT UPDATE (parent_session_id, device_ids, started_at, last_event_at, ended_at, stopped, labels)
+    ON sessions TO pharos_app;
 GRANT INSERT ON access_log TO pharos_app;

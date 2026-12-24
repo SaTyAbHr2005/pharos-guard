@@ -1,0 +1,11 @@
+{
+  "trusted_domains": ["example.com", "*.example.com"],
+  "path_labels": [
+    { "pattern": "**/hr/**", "label": "confidential" },
+    { "pattern": "**/customers/**", "label": "personal_data" }
+  ],
+  "mcp_tools": [],
+  "detector_timeout_ms": 250,
+  "approval_request_hours": 24,
+  "approval_use_hours": 8
+}

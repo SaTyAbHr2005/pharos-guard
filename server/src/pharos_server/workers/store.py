@@ -20,21 +20,22 @@ from ..queue import Batch, Delivery, Queue, QueueError
 from ..settings import read_settings
 
 _log = logging.getLogger("pharos.worker")
-_AT_ONCE = 200  # batches
+_AT_ONCE = 40  # batches, so that all of them fit into the memory
 _PAUSE = 5.0  # seconds after a problem
+_LONG_PAUSE = 300.0  # for a batch that cannot be stored
 
 _SAVE = """
-INSERT INTO sessions AS old (tenant_id, session_id, parent_session_id, user_id, device_id, agent,
+INSERT INTO sessions AS old (tenant_id, session_id, parent_session_id, user_id, device_ids, agent,
     started_at, last_event_at, ended_at, stopped, labels)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-ON CONFLICT (tenant_id, session_id) DO UPDATE SET
+ON CONFLICT (tenant_id, session_id, user_id) DO UPDATE SET
+    device_ids = ARRAY(SELECT DISTINCT unnest(old.device_ids || excluded.device_ids) ORDER BY 1),
     parent_session_id = COALESCE(old.parent_session_id, excluded.parent_session_id),
     started_at = LEAST(old.started_at, excluded.started_at),
     last_event_at = GREATEST(old.last_event_at, excluded.last_event_at),
     ended_at = GREATEST(old.ended_at, excluded.ended_at),
     stopped = old.stopped OR excluded.stopped,
-    labels = ARRAY(SELECT DISTINCT unnest(old.labels || excluded.labels) ORDER BY 1)
-WHERE old.device_id = excluded.device_id"""
+    labels = ARRAY(SELECT DISTINCT unnest(old.labels || excluded.labels) ORDER BY 1)"""
 
 
 class Worker:
@@ -63,22 +64,27 @@ class Worker:
         try:
             await self._history.add([one.batch for one in deliveries])
             await self._summarize([one.batch for one in deliveries])
-        except HistoryRefused as problem:
-            if len(deliveries) > 1:  # one of them is the reason, and the others must go on
-                return sum([await self._keep([one]) for one in deliveries])
-            await self._later(deliveries, problem)
-            return 0
+        except (HistoryRefused, asyncpg.DataError) as problem:
+            return await self._one_by_one(deliveries, problem)
         except (HistoryError, asyncpg.PostgresError, asyncpg.InterfaceError, OSError) as problem:
-            await self._later(deliveries, problem)
+            await self._later(deliveries, problem, _PAUSE)
             return 0
+        except Exception as problem:  # noqa: BLE001 - one strange batch must not stop everybody
+            return await self._one_by_one(deliveries, problem)
         await asyncio.gather(*(one.confirm() for one in deliveries))
         return len(deliveries)
 
-    async def _later(self, deliveries: list[Delivery], problem: Exception) -> None:
+    async def _one_by_one(self, deliveries: list[Delivery], problem: Exception) -> int:
+        if len(deliveries) > 1:  # one of them is the reason, and the others must go on
+            return sum([await self._keep([one]) for one in deliveries])
+        await self._later(deliveries, problem, _LONG_PAUSE)
+        return 0
+
+    async def _later(self, deliveries: list[Delivery], problem: Exception, pause: float) -> None:
         # Never thrown away: an accepted event has to arrive.
-        _log.warning("%d batches wait: %s", len(deliveries), type(problem).__name__)
+        _log.error("%d batches wait: %s", len(deliveries), type(problem).__name__)
         for one in deliveries:
-            await one.later(_PAUSE)
+            await one.later(pause)
 
     async def _summarize(self, batches: list[Batch]) -> None:
         by_company: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -92,21 +98,21 @@ class Worker:
 
 
 def summaries(events: list[dict[str, Any]]) -> list[tuple]:
-    """Return one row for each session in these events."""
-    found: dict[str, dict[str, Any]] = {}
+    """Return one row for each session of a person in these events."""
+    found: dict[tuple[str, str], dict[str, Any]] = {}
     for event in events:
-        session = event["session"]
-        if session is None:
+        session, agent = event["session"], event["agent"]
+        if session is None or agent is None:
             continue
-        at = datetime.fromisoformat(event["occurred_at"])
+        at, user_id = datetime.fromisoformat(event["occurred_at"]), event["actor"]["user_id"]
         row = found.setdefault(
-            session["id"],
+            (session["id"], user_id),
             {
                 "session_id": session["id"],
                 "parent_session_id": None,
-                "user_id": event["actor"]["user_id"],
-                "device_id": event["actor"]["device_id"],
-                "agent": event["agent"]["product"],
+                "user_id": user_id,
+                "device_ids": set(),
+                "agent": agent["product"].replace("\0", ""),  # PostgreSQL cannot keep it
                 "started_at": at,
                 "last_event_at": at,
                 "ended_at": None,
@@ -114,6 +120,7 @@ def summaries(events: list[dict[str, Any]]) -> list[tuple]:
                 "labels": set(),
             },
         )
+        row["device_ids"].add(event["actor"]["device_id"])
         row["parent_session_id"] = row["parent_session_id"] or session["parent_session_id"]
         row["started_at"] = min(row["started_at"], at)
         row["last_event_at"] = max(row["last_event_at"], at)
@@ -127,7 +134,8 @@ def summaries(events: list[dict[str, Any]]) -> list[tuple]:
         row["labels"] |= {*event["labels"], *event["labels_added"]}
     # Always in the same order, so that two workers never wait for each other.
     return [
-        (*list(found[name].values())[:-1], sorted(found[name]["labels"])) for name in sorted(found)
+        tuple(sorted(one) if isinstance(one, set) else one for one in found[name].values())
+        for name in sorted(found)
     ]
 
 

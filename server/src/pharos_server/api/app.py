@@ -112,6 +112,8 @@ def _add_errors(app: FastAPI) -> None:
     on(RequestValidationError, lambda _: (422, "The request does not have the right form."))
     on(NotSignedIn, lambda _: (401, "Sign in first."))
     on(LoginServiceError, lambda _: (503, "The login service of the company does not answer."))
+    # A value from outside that PostgreSQL cannot take, such as a time in the year 0
+    on(asyncpg.DataError, lambda _: (422, "The request does not have the right form."))
     for error in (QueueError, HistoryError, asyncpg.PostgresError, asyncpg.InterfaceError, OSError):
         on(error, lambda _: (503, away))  # TimeoutError is an OSError
     on(HTTPException, _title)

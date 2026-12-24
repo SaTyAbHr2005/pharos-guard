@@ -2,6 +2,8 @@
 
 import json
 from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -28,6 +30,7 @@ CREATE TABLE IF NOT EXISTS pharos.events (
     occurred_at     DateTime64(3, 'UTC'),
     received_at     DateTime64(3, 'UTC'),
     body            String CODEC(ZSTD(3)),
+    size            UInt32,
     preview         String TTL toDateTime(received_at) + INTERVAL 30 DAY,
     first_wins      UInt64,
     INDEX by_device device_id TYPE bloom_filter GRANULARITY 4
@@ -41,6 +44,35 @@ FOR SELECT USING tenant_id = getSetting('pharos_tenant_id') AND tenant_id != '' 
 """,
     "CREATE ROW POLICY OR REPLACE operator ON pharos.events FOR SELECT USING 1 TO CURRENT_USER",
 )
+
+
+_MAX_EVENTS = 5000
+_MAX_STORY = 16 << 20  # letters
+_SIZES = """
+SELECT device_id, device_sequence, size FROM pharos.events FINAL
+WHERE tenant_id = {tenant_id:String} AND session_id = {session_id:String}
+AND user_id = {user_id:String}
+ORDER BY device_id, device_sequence LIMIT {most:UInt32}"""
+_EVENTS = """
+SELECT body, preview FROM pharos.events FINAL
+WHERE tenant_id = {tenant_id:String} AND session_id = {session_id:String}
+AND device_id = {device_id:String} AND user_id = {user_id:String}
+AND device_sequence BETWEEN {first:UInt64} AND {last:UInt64}
+ORDER BY device_sequence, event_id"""
+# Every number counts once, so doubles do not matter here.
+_NUMBERS = """
+SELECT uniqExact(device_sequence) AS found FROM pharos.events
+WHERE tenant_id = {tenant_id:String} AND device_id = {device_id:String}
+AND device_sequence BETWEEN {first:UInt64} AND {last:UInt64}"""
+
+
+@dataclass
+class Found:
+    """The events of a session, and how many are missing between them."""
+
+    events: list[dict[str, Any]]
+    missing: int
+    truncated: bool
 
 
 class HistoryError(RuntimeError):
@@ -94,6 +126,35 @@ class History:
         )
         return [json.loads(line) for line in answer.splitlines()]
 
+    async def session(self, tenant_id: str, session_id: str, user_id: str) -> Found:
+        """Return the events of one person's session, in the order of each device."""
+        rows = await self.find(
+            tenant_id, _SIZES, session_id=session_id, user_id=user_id, most=_MAX_EVENTS + 1
+        )
+        # What one answer can hold is limited, so a huge session is cut and not refused.
+        last: dict[str, tuple[int, int]] = {}  # the first and last number to read of a device
+        size, cut = 0, len(rows) > _MAX_EVENTS
+        for row in rows[:_MAX_EVENTS]:
+            size += row["size"]
+            if size > _MAX_STORY and last:
+                cut = True
+                break
+            device, number = row["device_id"], int(row["device_sequence"])
+            last[device] = (last.get(device, (number, 0))[0], number)
+        found = Found([], 0, cut)
+        parts = []
+        for device, (start, end) in last.items():
+            asked = {"device_id": device, "first": start, "last": end}
+            who = {"session_id": session_id, "user_id": user_id}
+            events = [_event(one) for one in await self.find(tenant_id, _EVENTS, **who, **asked)]
+            numbers = await self.find(tenant_id, _NUMBERS, **asked)
+            found.missing += end - start + 1 - int(numbers[0]["found"])
+            parts.append(events)
+        # A session that went on at another device
+        for events in sorted((one for one in parts if one), key=lambda one: one[0]["occurred_at"]):
+            found.events.extend(events)
+        return found
+
     async def check(self) -> None:
         """Fail when ClickHouse does not answer."""
         await self._send({}, b"SELECT 1")
@@ -115,6 +176,7 @@ def _row(tenant_id: str, received_at: str, event: dict[str, Any]) -> dict[str, A
     content = dict(event["content"] or {})
     preview = content.pop("preview", None)
     body = {**event, "content": {**content, "preview": None} if content else None}
+    text = json.dumps(body, ensure_ascii=False)
     return {
         "tenant_id": tenant_id,
         "session_id": event["session"]["id"] if event["session"] else "",
@@ -125,14 +187,20 @@ def _row(tenant_id: str, received_at: str, event: dict[str, Any]) -> dict[str, A
         "user_id": event["actor"]["user_id"],
         "occurred_at": event["occurred_at"].replace("T", " ").rstrip("Z"),
         "received_at": received_at.replace("T", " ").rstrip("Z"),
-        "body": json.dumps(body, ensure_ascii=False),
+        "body": text,
+        "size": len(text) + len(preview or ""),
         "preview": preview or "",
         "first_wins": _FIRST_WINS - _milliseconds(received_at),
     }
 
 
-def _milliseconds(time: str) -> int:
-    from datetime import UTC, datetime
+def _event(row: dict[str, Any]) -> dict[str, Any]:
+    event = json.loads(row["body"])
+    if event["content"] is not None:
+        event["content"]["preview"] = row["preview"] or None  # it is gone after 30 days
+    return event
 
+
+def _milliseconds(time: str) -> int:
     moment = datetime.strptime(time, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=UTC)
     return round(moment.timestamp() * 1000)

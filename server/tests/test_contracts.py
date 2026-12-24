@@ -149,10 +149,10 @@ def test_changed_schema_needs_a_new_version():
 
 def test_limits():
     deepest = b"[" * contracts.MAX_DEPTH + b"]" * contracts.MAX_DEPTH
-    assert contracts._parse("test", deepest)
+    assert contracts.parse("test", deepest)
     for bad in (b"[" + deepest + b"]", b"[" * 100_000):
         with pytest.raises(ContractError):
-            contracts._parse("test", bad)
+            contracts.parse("test", bad)
     with pytest.raises(ContractError, match="larger"):
         contracts.decode(contracts.Action, b" " * (contracts.MAX_MESSAGE_SIZE + 1))
 

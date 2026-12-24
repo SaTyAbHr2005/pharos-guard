@@ -174,7 +174,7 @@ def test_the_recorded_session_comes_back(server, people, machine, decision_progr
         for one in priya.get("/api/v1/sessions", limit=200).json()["sessions"]:
             if one["agent"] == "claude_code":
                 found = priya.get(f"/api/v1/sessions/{one['id']}").json()
-                same = found["session"]["device_id"] == device
+                same = found["session"]["device_ids"] == [device]
                 if same and found["session"]["ended_at"] and len(found["steps"]) >= 7:
                     return found
         return None

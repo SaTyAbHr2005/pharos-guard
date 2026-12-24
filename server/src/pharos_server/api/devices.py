@@ -1,6 +1,6 @@
 """What a device needs: enrolment, bundles and a place for its events."""
 
-import json
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -9,17 +9,26 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.exceptions import HTTPException
 
-from ..contracts import ContractError, DeviceId, Event, PublicKey, TenantId, Time, decode, encode
+from ..contracts import (
+    ContractError,
+    DeviceId,
+    Event,
+    PublicKey,
+    TenantId,
+    Time,
+    from_value,
+    parse,
+)
 from ..envelopes import ENROLLMENT, EVENT_BATCH, EnvelopeError, open_envelope, public_key, to_base64
 from ..ids import is_valid_id, new_id
 from ..queue import Batch
-from ..signin import NotSignedIn, device_name
+from ..signin import Device
 from .callers import FromDevice, Services, SignedIn, read_body
 
 router = APIRouter()
 
 _MAX_ENROLLMENT = 16 << 10
-_MAX_BATCH = 8 << 20
+_MAX_BATCH = 5 << 20  # an edge sends at most 1 MiB of events, or one larger event
 _MAX_EVENTS = 500
 _CLOCKS = timedelta(minutes=10)
 
@@ -117,30 +126,13 @@ async def latest_bundle(device: FromDevice, outside: Services) -> Response:
 
 
 @router.post("/event-batches")
-async def add_events(request: Request, outside: Services) -> dict[str, Any]:
+async def add_events(request: Request, device: FromDevice, outside: Services) -> dict[str, Any]:
     """Take the events of a device. After this answer it may forget them."""
+    # Who is calling is known by now, so nobody else can make the server read all this.
     body = await read_body(request, _MAX_BATCH)
-    try:
-        envelope = open_envelope(body)
-    except EnvelopeError:
-        raise HTTPException(400, "This is not a signed batch.") from None
-    if len(envelope.signatures) != 1:
-        raise HTTPException(400, "This is not a signed batch.")
-    device, key = await outside.sign_in.find_device(*device_name(envelope.signatures[0][0]))
-    try:
-        payload = envelope.verify(EVENT_BATCH, [key])
-    except EnvelopeError:
-        raise NotSignedIn from None
-    try:
-        batch = _EventBatch.model_validate(json.loads(payload))
-    except (ValidationError, ValueError, RecursionError):
-        raise HTTPException(422, "The batch does not have the right form.") from None
-    if (batch.tenant_id, batch.device_id) != (device.tenant_id, device.device_id):
-        raise HTTPException(422, "The batch belongs to another device.")
-    received_at = _now()
-    events = [_check(event, device, received_at) for event in batch.events]
-    if events:
-        await outside.queue.put(Batch(device.tenant_id, received_at, events))
+    batch = await asyncio.to_thread(_open_batch, body, device)
+    if batch.events:
+        await outside.queue.put(batch)
     async with outside.database.company(device.tenant_id) as connection:
         version = await connection.fetchval(
             "SELECT max(bundle_version) FROM bundles WHERE tenant_id = $1", device.tenant_id
@@ -150,23 +142,32 @@ async def add_events(request: Request, outside: Services) -> dict[str, Any]:
             device.tenant_id,
             device.device_id,
         )
-    return {"accepted": len(events), "bundle_version": version or 0, "groups": list(device.groups)}
+    return {
+        "accepted": len(batch.events),
+        "bundle_version": version or 0,
+        "groups": list(device.groups),
+    }
 
 
-def _check(value: dict[str, Any], device: Any, received_at: str) -> dict[str, Any]:
-    """Refuse an event that is broken or in the name of somebody else."""
+def _open_batch(body: bytes, device: Device) -> Batch:
+    """Check everything about a batch. The device throws an event away that is refused here,
+    so what an agent writes must never be a reason."""
     try:
-        event = decode(Event, json.dumps(value).encode())
-    except (ContractError, ValueError):
-        raise HTTPException(422, "An event does not have the right form.") from None
-    named = (
-        event.tenant_id,
-        event.actor.device_id,
-        event.actor.user_id,
-        event.actor.identity_source,
-    )
-    if named != (device.tenant_id, device.device_id, device.user_id, "enrolled"):
-        raise HTTPException(422, "An event belongs to somebody else.")
-    if "\\u0000" in json.dumps(value):
-        raise HTTPException(422, "An event holds a character that cannot be stored.")
-    return {**json.loads(encode(event)), "received_at": received_at}
+        payload = open_envelope(body).verify(EVENT_BATCH, [device.public_key])
+    except EnvelopeError:
+        raise HTTPException(400, "This is not a batch that the device has signed.") from None
+    try:
+        batch = _EventBatch.model_validate(parse("batch", payload))
+        events = [from_value(Event, value) for value in batch.events]
+    except (ContractError, ValidationError):
+        raise HTTPException(422, "The batch does not have the right form.") from None
+    if (batch.tenant_id, batch.device_id) != (device.tenant_id, device.device_id):
+        raise HTTPException(422, "The batch belongs to another device.")
+    received_at = _now()
+    owner = (device.tenant_id, device.device_id, device.user_id, "enrolled")
+    for one in events:
+        actor = one.actor
+        if (one.tenant_id, actor.device_id, actor.user_id, actor.identity_source) != owner:
+            raise HTTPException(422, "An event belongs to somebody else.")
+    known = [one.model_dump(exclude_unset=True) | {"received_at": received_at} for one in events]
+    return Batch(device.tenant_id, received_at, known)

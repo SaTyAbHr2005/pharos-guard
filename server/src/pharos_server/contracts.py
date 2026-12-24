@@ -544,7 +544,12 @@ def decode(kind: type[C], data: bytes) -> C:
     limit = MAX_BUNDLE_SIZE if kind is Bundle else MAX_MESSAGE_SIZE
     if len(data) > limit:
         raise ContractError(f"{name}: larger than {limit} bytes")
-    value = _parse(name, data)
+    return from_value(kind, parse(name, data))
+
+
+def from_value(kind: type[C], value: Any) -> C:
+    """Check a value that came out of parse, for a message inside another one."""
+    name = kind.__name__.lower()
     try:
         return kind.model_validate(value)
     except ValidationError as error:
@@ -561,7 +566,8 @@ def encode(message: Contract) -> bytes:
     return json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
 
 
-def _parse(name: str, data: bytes) -> Any:
+def parse(name: str, data: bytes) -> Any:
+    """Read strict JSON, as every part of Pharos does."""
     try:
         value = json.loads(
             data.decode("utf-8"),

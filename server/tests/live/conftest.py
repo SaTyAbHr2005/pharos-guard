@@ -237,12 +237,19 @@ class Device:
         )
 
     def send(
-        self, events: list, signer=None, keyid: str | None = None, **changes
+        self,
+        events: list,
+        signer=None,
+        keyid: str | None = None,
+        token: str | None = None,
+        **changes,
     ) -> httpx.Response:
         batch = {"tenant_id": self.tenant_id, "device_id": self.id, "events": events, **changes}
         name = keyid if keyid is not None else f"{self.tenant_id}/{self.id}"
         body = seal(EVENT_BATCH, json.dumps(batch).encode(), [(name, signer or self.key)])
-        return httpx.post(self.server.url + "/api/v1/event-batches", content=body, timeout=30)
+        headers = {"Authorization": f"Bearer {token or self.token()}"}
+        url = self.server.url + "/api/v1/event-batches"
+        return httpx.post(url, content=body, headers=headers, timeout=30)
 
     def token(self, signer=None, seconds: int = 60, **changes) -> str:
         made = int(time.time())

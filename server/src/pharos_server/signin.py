@@ -1,5 +1,6 @@
 """Check who is calling: a person from a company's login service, or a device."""
 
+import asyncio
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -50,6 +51,7 @@ class Device:
     device_id: str
     user_id: str
     groups: tuple[str, ...]
+    public_key: bytes = field(repr=False)
 
 
 @dataclass
@@ -58,6 +60,8 @@ class _Keys:
 
     found: dict[str, jwt.PyJWK] = field(default_factory=dict)
     asked_at: float = float("-inf")
+    answered: bool = True  # the last time
+    turn: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 class SignIn:
@@ -72,7 +76,7 @@ class SignIn:
         """Return the person behind an access token."""
         header, claims = _unverified(token)
         issuer = claims.get("iss")
-        if not isinstance(issuer, str) or header.get("alg") not in _ALGORITHMS:
+        if not _is_text(issuer) or header.get("alg") not in _ALGORITHMS:
             raise NotSignedIn
         # Only the address of a known login service is ever opened.
         tenant_id = await self._database.company_of(issuer)
@@ -100,12 +104,12 @@ class SignIn:
     async def device(self, token: str) -> Device:
         """Return the device that made this token."""
         _, claims = _unverified(token)
-        tenant_id, device_id = device_name(claims.get("iss"))
-        found, public_key = await self.find_device(tenant_id, device_id)
+        tenant_id, device_id = _device_name(claims.get("iss"))
+        found = await self._find_device(tenant_id, device_id)
         try:
             claims = jwt.decode(
                 token,
-                Ed25519PublicKey.from_public_bytes(public_key),
+                Ed25519PublicKey.from_public_bytes(found.public_key),
                 algorithms=["EdDSA"],
                 audience=_DEVICE_AUDIENCE,
                 leeway=_LEEWAY,
@@ -113,12 +117,12 @@ class SignIn:
             )
         except (jwt.PyJWTError, TypeError, ValueError):
             raise NotSignedIn from None
-        if claims["exp"] - claims["iat"] > _DEVICE_TOKEN_TIME:
+        times = (claims["iat"], claims["exp"])
+        if not all(type(one) is int for one in times) or times[1] - times[0] > _DEVICE_TOKEN_TIME:
             raise NotSignedIn
         return found
 
-    async def find_device(self, tenant_id: str, device_id: str) -> tuple[Device, bytes]:
-        """Return a device that may still send, and its public key."""
+    async def _find_device(self, tenant_id: str, device_id: str) -> Device:
         async with self._database.company(tenant_id) as connection:
             row = await connection.fetchrow(
                 """SELECT device.user_id, device.public_key, person.groups
@@ -130,13 +134,14 @@ class SignIn:
             )
         if row is None:
             raise NotSignedIn
-        return Device(tenant_id, device_id, row["user_id"], tuple(row["groups"])), row["public_key"]
+        groups = tuple(row["groups"])
+        return Device(tenant_id, device_id, row["user_id"], groups, row["public_key"])
 
     async def _remember(self, tenant_id: str, claims: dict[str, Any]) -> Person:
         groups = sorted(_names(claims.get("groups")))
         name, email = _text(claims.get("name")), _text(claims.get("email"))
         subject = claims["sub"]
-        if not isinstance(subject, str) or not 0 < len(subject) <= _MAX_NAME:
+        if not _is_text(subject):
             raise NotSignedIn
         async with self._database.company(tenant_id) as connection:
             await connection.execute(
@@ -164,14 +169,22 @@ class SignIn:
         if not isinstance(name, str):
             raise NotSignedIn
         keys = self._keys.setdefault(issuer, _Keys())
-        age = time.monotonic() - keys.asked_at
-        # An unknown name can be a new key. But a caller must not make us ask all the time.
-        if age > _KEEP_KEYS or (name not in keys.found and age > _ASK_AGAIN):
-            keys.found = await self._ask(issuer)
-            keys.asked_at = time.monotonic()
-        if name not in keys.found:
-            raise NotSignedIn
-        return keys.found[name]
+        async with keys.turn:  # many callers at once ask only one time
+            age = time.monotonic() - keys.asked_at
+            # An unknown name can be a new key. But callers must not make us ask all the time.
+            wanted = age > _KEEP_KEYS or name not in keys.found or not keys.answered
+            if wanted and age > _ASK_AGAIN:
+                keys.asked_at = time.monotonic()
+                try:
+                    keys.found = await self._ask(issuer)
+                    keys.answered = True
+                except LoginServiceError:
+                    keys.answered = False  # the keys from before still count
+        if name in keys.found:
+            return keys.found[name]
+        if not keys.answered:
+            raise LoginServiceError("the login service did not answer the last time")
+        raise NotSignedIn
 
     async def _ask(self, issuer: str) -> dict[str, jwt.PyJWK]:
         about = await self._document(issuer.rstrip("/") + "/.well-known/openid-configuration")
@@ -225,7 +238,7 @@ def is_safe(address: str) -> bool:
     )
 
 
-def device_name(value: Any) -> tuple[str, str]:
+def _device_name(value: Any) -> tuple[str, str]:
     """Split <company ID>/<device ID>."""
     parts = value.split("/") if isinstance(value, str) else []
     if len(parts) != 2 or not is_valid_id(parts[0]) or not is_valid_id(parts[1]):
@@ -248,13 +261,22 @@ def _unverified(token: str) -> tuple[dict[str, Any], dict[str, Any]]:
 def _names(value: Any) -> set[str]:
     if not isinstance(value, list):
         return set()
-    names = [
-        one
-        for one in value
-        if isinstance(one, str) and 0 < len(one) <= _MAX_NAME and "\0" not in one
-    ]
+    names = [one for one in value if _is_text(one)]
     return set(names[:_MAX_GROUPS])
 
 
+def _is_text(value: Any) -> bool:
+    """Say whether this is a name that the database can keep."""
+    if not isinstance(value, str) or not 0 < len(value) <= _MAX_NAME or "\0" in value:
+        return False
+    try:
+        value.encode()  # fails for half a character
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _text(value: Any) -> str:
-    return value.replace("\0", "")[:_MAX_NAME] if isinstance(value, str) else ""
+    if not isinstance(value, str):
+        return ""
+    return value.encode("utf-8", "ignore").decode().replace("\0", "")[:_MAX_NAME]

@@ -1,7 +1,6 @@
 """The session list and the session story."""
 
 import base64
-import json
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -9,6 +8,7 @@ from fastapi import APIRouter, Query, Request
 from starlette.exceptions import HTTPException
 
 from ..contracts import SessionId, UserId
+from ..ids import is_valid_id
 from ..signin import Person
 from ..story import build
 from .callers import Services, SignedIn
@@ -16,23 +16,10 @@ from .callers import Services, SignedIn
 router = APIRouter()
 
 SECURITY = "pharos-security"
-_MAX_EVENTS = 5000
 _COLUMNS = """session.session_id, session.parent_session_id, session.user_id, person.name,
-    session.device_id, session.agent, session.started_at, session.last_event_at, session.ended_at,
+    session.device_ids, session.agent, session.started_at, session.last_event_at, session.ended_at,
     session.stopped, session.labels"""
 _FROM = "FROM sessions AS session JOIN users AS person USING (tenant_id, user_id)"
-
-_EVENTS = """
-SELECT body, preview FROM pharos.events FINAL
-WHERE tenant_id = {tenant_id:String} AND session_id = {session_id:String}
-AND device_id = {device_id:String}
-ORDER BY device_sequence LIMIT {most:UInt32}"""
-_NUMBERS = """
-SELECT count() AS found FROM (
-    SELECT DISTINCT device_sequence FROM pharos.events
-    WHERE tenant_id = {tenant_id:String} AND device_id = {device_id:String}
-    AND device_sequence BETWEEN {first:UInt64} AND {last:UInt64}
-)"""
 
 
 @router.get("/sessions")
@@ -40,7 +27,7 @@ async def list_sessions(
     person: SignedIn,
     outside: Services,
     user_id: UserId | None = None,
-    agent: Annotated[str | None, Query(max_length=256)] = None,
+    agent: Annotated[str | None, Query(max_length=256, pattern=r"^[^\x00]*$")] = None,
     after: Annotated[datetime | None, Query(alias="from")] = None,
     before: Annotated[datetime | None, Query(alias="to")] = None,
     stopped: bool | None = None,
@@ -88,53 +75,36 @@ async def list_sessions(
 
 @router.get("/sessions/{session_id}")
 async def show_session(
-    session_id: SessionId, request: Request, person: SignedIn, outside: Services
+    session_id: SessionId,
+    request: Request,
+    person: SignedIn,
+    outside: Services,
+    user_id: UserId | None = None,
 ) -> dict[str, Any]:
     """Return the story of one session."""
     async with outside.database.company(person.tenant_id) as connection:
-        row = await connection.fetchrow(
-            f"SELECT {_COLUMNS} {_FROM} WHERE session.tenant_id = $1 AND session.session_id = $2",  # noqa: S608
+        rows = await connection.fetch(
+            f"""SELECT {_COLUMNS} {_FROM} WHERE session.tenant_id = $1 AND session.session_id = $2
+                AND ($3::text IS NULL OR session.user_id = $3)""",  # noqa: S608
             person.tenant_id,
             session_id,
+            user_id,
         )
-        own = row is not None and row["user_id"] == person.user_id
-        if row is None or not own and SECURITY not in person.roles:
+        own = [row for row in rows if row["user_id"] == person.user_id]
+        if not own and (not rows or SECURITY not in person.roles):
             raise HTTPException(404, "There is no such session.")
         if not own:
+            if len(rows) > 1:
+                raise HTTPException(409, "Several people have this session. Name one: user_id.")
             await _write_down(connection, person, "open_session", session_id, _reason(request))
-    found = await outside.history.find(
-        person.tenant_id,
-        _EVENTS,
-        session_id=session_id,
-        device_id=row["device_id"],
-        most=_MAX_EVENTS + 1,
-    )
-    events = [_event(one) for one in found[:_MAX_EVENTS]]
+    row = (own or rows)[0]
+    found = await outside.history.session(person.tenant_id, session_id, row["user_id"])
     return {
         "session": _session(row),
-        "steps": build(events),
-        "events_missing": await _missing(outside, person, row["device_id"], events),
-        "truncated": len(found) > _MAX_EVENTS,
+        "steps": build(found.events),
+        "events_missing": found.missing,
+        "truncated": found.truncated,
     }
-
-
-async def _missing(
-    outside: Any, person: Person, device_id: str, events: list[dict[str, Any]]
-) -> int:
-    if not events:
-        return 0
-    first, last = events[0]["device_sequence"], events[-1]["device_sequence"]
-    rows = await outside.history.find(
-        person.tenant_id, _NUMBERS, device_id=device_id, first=first, last=last
-    )
-    return last - first + 1 - int(rows[0]["found"])
-
-
-def _event(row: dict[str, Any]) -> dict[str, Any]:
-    event = json.loads(row["body"])
-    if event["content"] is not None:
-        event["content"]["preview"] = row["preview"] or None  # it is gone after 30 days
-    return event
 
 
 def _reason(request: Request) -> str:
@@ -168,7 +138,7 @@ def _session(row: Any) -> dict[str, Any]:
         "id": row["session_id"],
         "parent_session_id": row["parent_session_id"],
         "user": {"id": row["user_id"], "name": row["name"]},
-        "device_id": row["device_id"],
+        "device_ids": row["device_ids"],
         "agent": row["agent"],
         "started_at": _time(row["started_at"]),
         "last_event_at": _time(row["last_event_at"]),
@@ -197,6 +167,8 @@ def _read_cursor(cursor: str | None) -> tuple[datetime | None, str | None]:
         return None, None
     try:
         moment, session_id = base64.urlsafe_b64decode(cursor).decode("ascii").split(" ")
+        if not is_valid_id(session_id):
+            raise ValueError
         return _utc(datetime.fromisoformat(moment)), session_id
     except ValueError:
         raise HTTPException(422, "The cursor is not valid.") from None
