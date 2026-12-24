@@ -4,6 +4,7 @@ import base64
 import re
 from datetime import UTC, datetime
 from typing import Annotated, Any
+from urllib.parse import unquote
 
 from fastapi import APIRouter, Query, Request
 from starlette.exceptions import HTTPException
@@ -27,6 +28,7 @@ _FROM = "FROM sessions AS session JOIN users AS person USING (tenant_id, user_id
 async def list_sessions(
     person: SignedIn,
     outside: Services,
+    session_id: SessionId | None = None,
     user_id: UserId | None = None,
     agent: Annotated[str | None, Query(max_length=256, pattern=r"^[^\x00]*$")] = None,
     after: Annotated[datetime | None, Query(alias="from")] = None,
@@ -49,6 +51,7 @@ async def list_sessions(
             f"""SELECT {_COLUMNS} {_FROM}
                 WHERE session.tenant_id = $1
                 AND ($2::text IS NULL OR session.user_id = $2)
+                AND ($11::text IS NULL OR session.session_id = $11)
                 AND ($3::text IS NULL OR session.agent = $3)
                 AND ($4::timestamptz IS NULL OR session.last_event_at >= $4)
                 AND ($5::timestamptz IS NULL OR session.last_event_at < $5)
@@ -67,6 +70,7 @@ async def list_sessions(
             last_id,
             last_user,
             limit + 1,
+            session_id,
         )
     more = len(rows) > limit
     rows = rows[:limit]
@@ -127,8 +131,11 @@ async def show_session(
 
 
 def _reason(request: Request) -> str:
-    reason = request.headers.get("pharos-reason", "").strip()
-    if not 10 <= len(reason) <= 300:
+    try:
+        reason = unquote(request.headers.get("pharos-reason", ""), errors="strict").strip()
+    except UnicodeDecodeError:
+        reason = ""
+    if not 10 <= len(reason) <= 300 or not reason.isprintable():
         raise HTTPException(403, "Say why, in the header Pharos-Reason with 10 to 300 characters.")
     return reason
 

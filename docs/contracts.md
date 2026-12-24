@@ -906,7 +906,7 @@ A person sends `Authorization: Bearer <access token>` from the company's own log
 | `pharos-security` | Also list all sessions of the company, and open one with a reason |
 | `pharos-admin` | See the protection levels of all devices. Manage policies and devices, from M22. **Not** see the sessions of others |
 
-To open a session of somebody else, the request needs the header `Pharos-Reason` with 10 to 300 characters. It is written to `access_log`, with whose session it is, before anything is returned. Without the role, the answer is the same 404 as for a session that does not exist.
+To open a session of somebody else, the request needs the header `Pharos-Reason` with 10 to 300 characters, written as percent-encoded UTF-8, because a header cannot hold every language. It is written to `access_log`, with whose session it is, before anything is returned. Without the role, the answer is the same 404 as for a session that does not exist.
 
 ### Devices
 
@@ -926,7 +926,7 @@ The server refuses a batch when an event names another company, device or person
 
 ### `GET /sessions`
 
-Filters: `user_id`, `agent`, `from`, `to`, `stopped` (`true` or `false`), `limit` (1 to 200, 50 when left out) and `cursor`. The answer is `{ "sessions", "next_cursor" }`, newest first. A session is `{ "id", "parent_session_id", "user": { "id", "name" }, "device_ids", "agent", "started_at", "last_event_at", "ended_at", "stopped", "labels" }`. Previews are never in the list.
+Filters: `session_id`, `user_id`, `agent`, `from`, `to`, `stopped` (`true` or `false`), `limit` (1 to 200, 50 when left out) and `cursor`. The answer is `{ "sessions", "next_cursor" }`, newest first. A session is `{ "id", "parent_session_id", "user": { "id", "name" }, "device_ids", "agent", "started_at", "last_event_at", "ended_at", "stopped", "labels" }`. Previews are never in the list.
 
 The ID of a session follows from the vendor's own (section 2). So a session can go on at another device of the same person, and stays one session. When two people have the same ID, each has a session of their own.
 

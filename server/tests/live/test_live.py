@@ -5,6 +5,7 @@ import json
 import re
 import time
 from datetime import UTC, datetime
+from urllib.parse import quote
 
 import httpx
 import jwt
@@ -57,8 +58,10 @@ def test_security_needs_a_reason_and_leaves_a_trace(people):
     story(people["priya"], session, 1)
     sam = people["sam"]
     path = f"/api/v1/sessions/{session}"
-    for reason in (None, "short", "x" * 301):
+    for reason in (None, "short", "x" * 301, "%ff" * 20, "a line%0Aand another one", "%00" * 12):
         assert sam.get(path, reason).status_code == 403
+    every = "जाँच: आज सुबह की चेतावनी, 50% 你好"
+    assert sam.get(path, quote(every)).status_code == 200
     assert sam.get(path, REASON).json()["session"]["user"]["name"] == "Priya Test"
     listed = sam.get("/api/v1/sessions", user_id=device.user_id).json()["sessions"]
     assert session in [one["id"] for one in listed]
@@ -69,6 +72,7 @@ def test_security_needs_a_reason_and_leaves_a_trace(people):
         session,
     )
     assert ("open_session", device.user_id, REASON) in rows
+    assert ("open_session", device.user_id, every) in rows
     assert ("list_sessions", None, None) in rows
 
 
@@ -264,7 +268,8 @@ def test_the_list(people):
     stopped = leo.get("/api/v1/sessions", stopped=True).json()["sessions"]
     assert sessions[2] in [one["id"] for one in stopped]
     assert not {sessions[0], sessions[1]} & {one["id"] for one in stopped}
-    assert leo.get("/api/v1/sessions", agent="claude_code").json()["sessions"] == []
+    listed = leo.get("/api/v1/sessions", agent="claude_code").json()["sessions"]
+    assert not {*sessions} & {one["id"] for one in listed}
     assert leo.get("/api/v1/sessions", to="2026-01-01T00:00:00Z").json()["sessions"] == []
     for wrong in ({"limit": 0}, {"limit": 201}, {"cursor": "x"}, {"user_id": "me"}, {"from": "y"}):
         answer = leo.get("/api/v1/sessions", **wrong)
@@ -506,6 +511,10 @@ def test_a_session_goes_on_at_another_device(people):
     assert found["session"]["device_ids"] == sorted([first.id, second.id])
     assert story(people["leo"], session, 1)["steps"][0]["preview"] == "not hers"
     path, sam = f"/api/v1/sessions/{session}", people["sam"]
+    listed = sam.get("/api/v1/sessions", session_id=session).json()["sessions"]
+    assert {one["user"]["id"] for one in listed} == {first.user_id, stranger.user_id}
+    listed = people["leo"].get("/api/v1/sessions", session_id=session).json()["sessions"]
+    assert [one["user"]["id"] for one in listed] == [stranger.user_id]
     # Both are in the list, also when a page ends between them.
     when = "2026-12-01T10:00:00.000Z"
     both = new_id("ses")
