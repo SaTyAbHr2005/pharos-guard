@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/claudecode"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/edge"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
@@ -30,7 +31,7 @@ func runHook(ctx context.Context, in io.Reader, out, problems io.Writer) int {
 		fmt.Fprintln(problems, "Pharos could not read this message, so it stopped the action.")
 		return stopAction
 	}
-	data, err := io.ReadAll(io.LimitReader(in, claudecode.MaxMessage+1))
+	data, err := io.ReadAll(io.LimitReader(in, hooks.MaxMessage+1))
 	if err != nil {
 		return refuse()
 	}
@@ -54,7 +55,7 @@ func runHook(ctx context.Context, in io.Reader, out, problems io.Writer) int {
 	if err != nil {
 		return refuse()
 	}
-	reply, err := claudecode.Answer(message.Event, verdict)
+	reply, err := claudecode.Answer(message, verdict)
 	if err != nil {
 		return refuse()
 	}

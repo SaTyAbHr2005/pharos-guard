@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
 )
@@ -276,7 +277,7 @@ func TestUnreadableMessages(t *testing.T) {
 		"a very long name": captured(t, "pre_bash", map[string]any{"tool_name": strings.Repeat("x", 300)}),
 		"a number as ID":   captured(t, "pre_bash", map[string]any{"session_id": 5}),
 		"a name twice":     []byte(`{"session_id":"marker","session_id":"b"}`),
-		"huge":             []byte(`{"a":"` + strings.Repeat("x", MaxMessage) + `"}`),
+		"huge":             []byte(`{"a":"` + strings.Repeat("x", hooks.MaxMessage) + `"}`),
 		"deep":             []byte(strings.Repeat(`{"a":`, 100_000)),
 	} {
 		message, err := Read(data, device, time.Now())
@@ -346,7 +347,7 @@ func TestAnswers(t *testing.T) {
 		{"at the start", "SessionStart", notice, `{"systemMessage":"What. Why. Next."}`},
 		{"at the end", "SessionEnd", notice, ""},
 	} {
-		got, err := Answer(test.event, test.verdict)
+		got, err := Answer(hooks.Message{Event: test.event}, test.verdict)
 		if err != nil || string(got) != test.want {
 			t.Errorf("%s:\n got %s, %v\nwant %s", test.name, got, err, test.want)
 		}

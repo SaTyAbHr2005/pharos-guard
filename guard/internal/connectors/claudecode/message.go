@@ -8,44 +8,25 @@ import (
 	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"errors"
-	"io"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
-	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
 )
 
 // ID is the name of this connector.
 const ID = "claude_code"
 
-// MaxMessage is the most that a hook reads. A picture in a result can be large.
-const MaxMessage = 32 << 20
-
 const (
-	timeFormat  = "2006-01-02T15:04:05.000Z"
-	maxAction   = 1 << 20
 	maxMentions = 1000
-	maxName     = 256
 	maxHead     = 64 << 10 // the start of a conversation file
 )
 
-// Errors never repeat the message.
-var (
-	errNotJSON = errors.New("the message is not the JSON that was expected")
-	errMissing = errors.New("the message lacks a field that Pharos needs")
-	errEvent   = errors.New("Pharos does not know this event")
-)
-
-// Message is one hook message. Without an action there is nothing to decide.
-type Message struct {
-	Event  string
-	Action *contracts.Action
-}
+var vendor = hooks.Vendor{Name: "anthropic", Connector: ID}
 
 // hookMessage holds the fields that Pharos uses. All others are ignored.
 type hookMessage struct {
@@ -71,128 +52,63 @@ type mcpServer struct {
 	Source string `json:"source"`
 }
 
-// Read turns a hook message into an action. deviceID may be empty. An error
-// means that the message cannot be read, so the action must not go ahead.
-func Read(data []byte, deviceID string, now time.Time) (Message, error) {
-	var in hookMessage
-	if len(data) > MaxMessage || json.Unmarshal(data, &in, jsontext.AllowInvalidUTF8(true)) != nil {
-		return Message{}, errNotJSON
-	}
-	if in.SessionID == "" {
-		return Message{}, errMissing
-	}
-	for _, name := range []string{in.SessionID, in.AgentID, in.ToolName, in.ToolUseID} {
-		if len(name) > maxName {
-			return Message{}, errMissing
-		}
-	}
-	out := Message{Event: in.Event}
-	action := contracts.Action{
-		SchemaVersion: contracts.Version, OccurredAt: now.UTC().Format(timeFormat), TenantID: ids.LocalTenant,
-		Session: contracts.Session{VendorSessionID: &in.SessionID, SubAgentID: optional(in.AgentID)},
-		Actor: contracts.Actor{
-			UserID: ids.LocalUser, DeviceID: deviceID, Groups: []string{}, IdentitySource: "os_user",
-		},
-		Agent: contracts.Agent{Vendor: "anthropic", Product: ID, Version: optional(version(os.Getenv("AI_AGENT"))), Connector: ID},
-	}
-	var err error
-	switch in.Event {
-	case "SessionStart":
-		if in.Source == "compact" {
-			return out, nil // the same session goes on
-		}
-		action.Checkpoint = "agent_startup"
-	case "SessionEnd":
-		action.Checkpoint = "agent_shutdown"
-	case "UserPromptSubmit":
-		action.Checkpoint = "input"
-		if in.Prompt == nil {
-			return Message{}, errMissing
-		}
-		action.Content = &contracts.Content{Role: "user", Text: *in.Prompt, Mentions: mentions(*in.Prompt, in.Cwd)}
-	case "PreToolUse", "PreSkillShellCommand":
-		action.Checkpoint = "pre_tool_call"
-		action.Tool, err = in.tool()
-	case "PostToolUse", "PostToolUseFailure":
-		action.Checkpoint = "post_tool_call"
-		action.Tool, err = in.tool()
-		action.Result = in.result()
-	default:
-		return Message{}, errEvent
-	}
-	if err != nil {
-		return Message{}, err
-	}
-	if err := in.identify(&action); err != nil {
-		return Message{}, err
-	}
-	if action.Result != nil {
-		// Without its result, the edge expects the worst.
-		if size, err := json.Marshal(action, jsontext.AllowInvalidUTF8(true)); err != nil || len(size) > maxAction {
-			action.Result = nil
-		}
-	}
-	out.Action = &action
-	return out, nil
+// checkpoints says what each event means.
+var checkpoints = map[string]string{
+	"SessionStart": "agent_startup", "SessionEnd": "agent_shutdown", "UserPromptSubmit": "input",
+	"PreToolUse": "pre_tool_call", "PreSkillShellCommand": "pre_tool_call",
+	"PostToolUse": "post_tool_call", "PostToolUseFailure": "post_tool_call",
 }
 
-// identify sets the IDs. The same vendor ID always gives the same Pharos ID, so
-// both messages about one tool call belong together.
-func (in hookMessage) identify(action *contracts.Action) error {
-	var err error
-	if action.Session.ID, err = ids.From("ses", ID, in.SessionID); err != nil {
-		return err
+// Read turns a hook message into an action. deviceID may be empty. An error
+// means that the message cannot be read, so the action must not go ahead.
+func Read(data []byte, deviceID string, now time.Time) (hooks.Message, error) {
+	var in hookMessage
+	if err := hooks.Unmarshal(data, &in); err != nil {
+		return hooks.Message{}, err
 	}
-	switch {
-	case in.ToolUseID != "":
-		action.ActionID, err = ids.From("act", ID, in.SessionID, "tool", in.ToolUseID)
-	case in.Event == "UserPromptSubmit" && in.PromptID != "":
-		action.ActionID, err = ids.From("act", ID, in.SessionID, "prompt", in.PromptID)
-	default:
-		action.ActionID, err = ids.New("act")
+	checkpoint, known := checkpoints[in.Event]
+	if !known {
+		return hooks.Message{}, hooks.ErrEvent
 	}
-	if err != nil {
-		return err
+	if in.Event == "SessionStart" && in.Source == "compact" && in.SessionID != "" {
+		return hooks.Message{Event: in.Event}, nil // the same session goes on
+	}
+	from := hooks.Origin{
+		Session: in.SessionID, SubAgent: in.AgentID, Tool: in.ToolUseID, Turn: in.PromptID, Version: version(os.Getenv("AI_AGENT")),
 	}
 	// A copy of a conversation gets a new session ID, and at first nothing says
 	// where it came from. A parent that Pharos never saw makes the edge careful.
-	origin := ""
 	if in.Source == "fork" {
-		origin = "the unknown origin of " + in.SessionID
+		from.Parent = "the unknown origin of " + in.SessionID
 	} else if in.Event != "SessionStart" {
-		origin = originOf(in.TranscriptPath)
+		from.Parent = originOf(in.TranscriptPath)
 	}
-	if origin != "" && origin != in.SessionID {
-		parent, err := ids.From("ses", ID, origin)
-		if err != nil {
-			return err
+	action, err := vendor.NewAction(checkpoint, deviceID, now, from)
+	if err != nil {
+		return hooks.Message{}, err
+	}
+	switch checkpoint {
+	case "input":
+		if in.Prompt == nil {
+			return hooks.Message{}, hooks.ErrMissing
 		}
-		action.Session.ParentSessionID = &parent
+		action.Content = &contracts.Content{Role: "user", Text: *in.Prompt, Mentions: mentions(*in.Prompt, in.Cwd)}
+	case "pre_tool_call", "post_tool_call":
+		if action.Tool, err = in.tool(); err != nil {
+			return hooks.Message{}, err
+		}
+		if checkpoint == "post_tool_call" {
+			action.Result = in.result()
+		}
 	}
-	return nil
+	hooks.Fit(action)
+	return hooks.Message{Event: in.Event, Action: action}, nil
 }
 
 // originOf reads the session that a copied conversation came from. Claude Code
 // notes it at the start of its conversation file, shortly after the first message.
 func originOf(path string) string {
-	// Looking at a network path would contact its server.
-	if path == "" || strings.HasPrefix(path, `\\`) || strings.HasPrefix(path, "//") {
-		return ""
-	}
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return ""
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return ""
-	}
-	defer file.Close()
-	head, err := io.ReadAll(io.LimitReader(file, maxHead))
-	if err != nil {
-		return ""
-	}
-	for line := range bytes.Lines(head) {
+	for line := range bytes.Lines(hooks.Head(path, maxHead)) {
 		var note struct {
 			Type     string `json:"type"`
 			Sessions []struct {
@@ -230,12 +146,15 @@ var Harmless = []string{
 }
 
 func (in hookMessage) tool() (*contracts.Tool, error) {
-	if in.ToolName == "" || in.ToolInput.Kind() != '{' {
-		return nil, errMissing
+	if err := hooks.CheckName(in.ToolName); err != nil {
+		return nil, err
+	}
+	if in.ToolInput.Kind() != '{' {
+		return nil, hooks.ErrMissing
 	}
 	tool := &contracts.Tool{
-		Kind: cmp.Or(kinds[in.ToolName], "other"), Name: in.ToolName, VendorCallID: optional(in.ToolUseID),
-		Input: in.ToolInput, Cwd: optional(in.Cwd),
+		Kind: cmp.Or(kinds[in.ToolName], "other"), Name: in.ToolName, VendorCallID: hooks.Optional(in.ToolUseID),
+		Input: in.ToolInput, Cwd: hooks.Optional(in.Cwd),
 	}
 	if name, found := strings.CutPrefix(in.ToolName, "mcp__"); found {
 		var server string
@@ -316,18 +235,8 @@ func (in hookMessage) result() *contracts.Result {
 		}
 		result.Value = value
 	}
-	if !result.Value.IsValid() {
-		// Half a character at the place where an output was cut. The result is
-		// only searched, so a replacement does no harm.
-		var value any
-		if json.Unmarshal(result.Value, &value, jsontext.AllowInvalidUTF8(true)) != nil {
-			return nil
-		}
-		repaired, err := json.Marshal(value, jsontext.AllowInvalidUTF8(true))
-		if err != nil {
-			return nil
-		}
-		result.Value = repaired
+	if result.Value = hooks.Repair(result.Value); result.Value == nil {
+		return nil
 	}
 	return &result
 }
@@ -374,11 +283,4 @@ func version(environment string) string {
 		return strings.Join(match[1:], ".")
 	}
 	return ""
-}
-
-func optional(text string) *string {
-	if text == "" {
-		return nil
-	}
-	return &text
 }
