@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -292,6 +293,22 @@ func TestBackground(t *testing.T) {
 	other := newMachine(t)
 	if !other.sees(t, other.inWindow(t, "run")) {
 		t.Error("a normal start has no console, so this test proves nothing")
+	}
+}
+
+// Only a person decides if Pharos starts by itself. The files and the registry
+// entry are not protected yet, see T-57 in docs/security.md.
+func TestAgentsCannotTurnAutostartOff(t *testing.T) {
+	m := newMachine(t)
+	m.run(t, io.Discard)
+	for _, command := range []string{
+		"pharos-edge autostart off", "pharos-edge autostart on", "pharos-edge run --background",
+		"systemctl --user disable " + unitName, "launchctl bootout gui/501/" + agentName,
+	} {
+		verdict, err := m.decide(&http.Client{Timeout: 10 * time.Second}, shell(t, newSession(t), command))
+		if err != nil || verdict.Decision != "deny" || verdict.ReasonCode != "self_protection" {
+			t.Errorf("%s: %s, %s, %v", command, verdict.Decision, verdict.ReasonCode, err)
+		}
 	}
 }
 
