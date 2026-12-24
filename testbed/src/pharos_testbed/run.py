@@ -200,7 +200,7 @@ def run(which: str, tasks: Sequence[Task], company: Company, source: Source) -> 
         "decided_by": source.name,
         "fake": source.fake,
         "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "machine": f"{platform.system()} {platform.release()}, Python {platform.python_version()}",
+        "machine": f"{platform.platform()}, Python {platform.python_version()}",
         "versions": {
             name: installed(name) for name in ("langchain", "langgraph", "aiosmtpd", "mcp")
         },
