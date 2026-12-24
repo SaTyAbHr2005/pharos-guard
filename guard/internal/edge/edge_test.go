@@ -355,7 +355,14 @@ func TestRedactPolicy(t *testing.T) {
 			forbid (principal, action in Pharos::Action::"any_effect", resource) when { context.labels.contains("secret") };`})
 	})
 	key := "AKIA" + strings.Repeat("Q7", 8)
-	verdict := s.decide(t, bash(t, newID(t, "ses"), "echo "+key+" > notes.txt"))
+	write := bash(t, newID(t, "ses"), "echo "+key+" > notes.txt")
+	refused := s.decide(t, write)
+	expect(t, "an agent that cannot change its command", refused, "deny", "policy", "x.clean")
+	if refused.Transform == nil || refused.Approval != nil {
+		t.Errorf("the person gets no cleaned version: %+v", refused)
+	}
+	write.Agent.Connector, write.Session.ID = "claude_code", newID(t, "ses") // the other session holds a secret now
+	verdict := s.decide(t, write)
 	expect(t, "a secret in the input", verdict, "transform", "policy", "x.clean")
 	if verdict.Transform == nil || strings.Contains(string(verdict.Transform.Value), key) || !strings.Contains(string(verdict.Transform.Value), "[SECRET]") {
 		t.Errorf("the cleaned input is %+v", verdict.Transform)
@@ -475,7 +482,7 @@ func TestAPI(t *testing.T) {
 	handler := s.Handler("127.0.0.1:47600")
 	good := text(bash(t, newID(t, "ses"), "cat notes.txt"))
 	later := bash(t, newID(t, "ses"), "cat notes.txt")
-	later.Checkpoint, later.Tool = "agent_startup", nil
+	later.Checkpoint, later.Tool, later.Content = "output", nil, &contracts.Content{Role: "agent", Text: "done", Mentions: []string{}}
 	type change func(*http.Request)
 	ask := func(method, path string, body []byte, changes ...change) *httptest.ResponseRecorder {
 		request := httptest.NewRequestWithContext(context.Background(), method, path, bytes.NewReader(body))

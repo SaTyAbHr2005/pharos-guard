@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/analyse"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/claudecode"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/decision"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
@@ -53,6 +54,22 @@ type Edge struct {
 	turn sync.Mutex
 	// Labels that could not be stored. They count until a later event stores them.
 	missed map[string][]string
+	// The commands that were checked and may run, by action ID.
+	checked map[string]string
+}
+
+const maxChecked = 10_000
+
+// connector is what the edge needs to know about one connector.
+type connector struct {
+	abilities contracts.AbilitySet
+	harmless  []string       // tools that touch nothing that Pharos protects
+	settings  *regexp.Regexp // files that can switch the connector off
+	switches  *regexp.Regexp // text that does the same in a command
+}
+
+var connectors = map[string]connector{
+	claudecode.ID: {claudecode.Abilities, claudecode.Harmless, claudecode.SettingsFiles, claudecode.Switches},
 }
 
 // New returns an edge. program is the file that is running, which agents must not change.
@@ -67,29 +84,42 @@ func New(files *local.Files, events *store.Store, program string, log *slog.Logg
 	}
 	return &Edge{
 		files: files, engine: engine, analyser: analyse.New(files.Settings, own.Own), store: events,
-		own: own, log: log, started: time.Now(), missed: map[string][]string{},
+		own: own, log: log, started: time.Now(), missed: map[string][]string{}, checked: map[string]string{},
 	}, nil
 }
 
 // Decide answers one action and records it. An error means that there is no
 // verdict, and the caller applies the risk rule.
 func (e *Edge) Decide(ctx context.Context, action contracts.Action) (contracts.Verdict, error) {
-	if action.Tool == nil {
-		return contracts.Verdict{}, ErrCheckpoint
-	}
-	switch action.Checkpoint {
-	case "pre_tool_call":
+	switch {
+	case action.Checkpoint == "pre_tool_call" && action.Tool != nil:
 		return e.before(ctx, action)
-	case "post_tool_call":
+	case action.Checkpoint == "post_tool_call" && action.Tool != nil:
 		return e.after(ctx, action)
+	case action.Checkpoint == "input" && action.Content != nil:
+		return e.prompt(ctx, action)
+	case action.Checkpoint == "agent_startup":
+		return e.session(ctx, action, "session_started")
+	case action.Checkpoint == "agent_shutdown":
+		return e.session(ctx, action, "session_ended")
 	}
 	return contracts.Verdict{}, ErrCheckpoint
+}
+
+// effectsOf returns what a tool call would do.
+func effectsOf(analyser *analyse.Analyser, agent string, tool contracts.Tool) []contracts.Effect {
+	if tool.Kind == "other" && slices.Contains(connectors[agent].harmless, tool.Name) {
+		return []contracts.Effect{{
+			Type: "read", Target: contracts.Target{Kind: "tool", Value: tool.Name, Labels: []string{}}, Certainty: "exact",
+		}}
+	}
+	return analyser.Effects(tool)
 }
 
 // before answers an action that has not run yet.
 func (e *Edge) before(ctx context.Context, action contracts.Action) (contracts.Verdict, error) {
 	start := time.Now()
-	effects := e.analyser.Effects(*action.Tool)
+	effects := effectsOf(e.analyser, action.Agent.Connector, *action.Tool)
 	findings, err := leaks.InJSON("/tool/input", action.Tool.Input)
 	degraded := err != nil
 	if err != nil {
@@ -99,25 +129,29 @@ func (e *Edge) before(ctx context.Context, action contracts.Action) (contracts.V
 
 	e.turn.Lock()
 	defer e.turn.Unlock()
-	known, err := e.labels(ctx, action.Session)
-	if err != nil {
-		degraded = true
-		e.log.Error("the session labels cannot be read", "action_id", action.ActionID, "error", err)
+	known, guessed, err := e.labels(ctx, action)
+	degraded = degraded || err != nil
+	answer, transform := e.answer(action, effects, findings, union(known, guessed), degraded)
+	e.reportPolicyError(action, answer)
+	enforcement := "enforced"
+	if answer.Decision == "transform" && connectors[action.Agent.Connector].abilities.CanRewriteToolCall != "yes" {
+		// The person gets the cleaned version and can use it.
+		answer.Decision, answer.Approvers, enforcement = "deny", nil, "downgraded"
 	}
-	answer, transform := e.answer(action, effects, findings, known, degraded)
-	if answer.ReasonCode == "policy_error" {
-		e.log.Error("a policy failed while running", "action_id", action.ActionID, "policy_ids", answer.PolicyIDs)
+	verdict, err := newVerdict(action, answer, effects, findings, transform, degraded, start)
+	if err != nil {
+		return contracts.Verdict{}, err
 	}
 
 	labels := inInput // the agent has a secret that it writes itself, whatever the verdict is
-	if answer.Decision != "deny" {
+	mayRun := verdict.Decision != "deny" || verdict.Approval != nil
+	if mayRun {
 		// Added before the tool runs. If the message that it ran is lost, the
 		// session still knows what the agent has read.
 		labels = union(labels, readLabels(effects))
-	}
-	verdict, err := e.verdict(action, answer, effects, findings, transform, degraded, start)
-	if err != nil {
-		return contracts.Verdict{}, err
+		if hasUnknownOrigin(action, effects) {
+			labels = union(labels, []string{"untrusted_content"})
+		}
 	}
 	event, err := e.event(action, "action_decided", action.Tool.Input)
 	if err != nil {
@@ -125,14 +159,8 @@ func (e *Edge) before(ctx context.Context, action contracts.Action) (contracts.V
 	}
 	event.Effects, event.Findings, event.Labels = verdict.Effects, findings, verdict.Labels
 	event.LabelsAdded = without(labels, known)
-	event.Verdict = &contracts.EventVerdict{
-		VerdictID: verdict.VerdictID, Decision: verdict.Decision, ReasonCode: verdict.ReasonCode,
-		PolicyIDs: verdict.PolicyIDs, SilentPolicyIDs: verdict.SilentPolicyIDs, Degraded: verdict.Degraded,
-		BundleVersion: verdict.BundleVersion, DecisionMS: verdict.DecisionMS,
-	}
-	enforced := "enforced"
-	event.Enforcement = &enforced
-	if verdict.Decision == "deny" {
+	event.Verdict, event.Enforcement = eventVerdict(verdict), &enforcement
+	if !mayRun {
 		event.Outcome = &contracts.Outcome{Status: "not_run"}
 	}
 	if err := e.record(ctx, event, union(known, labels)); err != nil {
@@ -141,9 +169,33 @@ func (e *Edge) before(ctx context.Context, action contracts.Action) (contracts.V
 		if answer.Decision != "transform" {
 			transform = nil
 		}
-		return e.verdict(action, answer, effects, findings, transform, true, start)
+		return newVerdict(action, answer, effects, findings, transform, true, start)
+	}
+	if mayRun && action.Tool.Kind == "shell" {
+		if len(e.checked) >= maxChecked {
+			clear(e.checked) // old calls that never came back
+		}
+		input := action.Tool.Input
+		if transform != nil {
+			input = transform.Value
+		}
+		e.checked[action.ActionID] = readable(input)
 	}
 	return verdict, nil
+}
+
+func (e *Edge) reportPolicyError(action contracts.Action, answer decision.Answer) {
+	if answer.ReasonCode == "policy_error" {
+		e.log.Error("a policy failed while running", "action_id", action.ActionID, "policy_ids", answer.PolicyIDs)
+	}
+}
+
+func eventVerdict(verdict contracts.Verdict) *contracts.EventVerdict {
+	return &contracts.EventVerdict{
+		VerdictID: verdict.VerdictID, Decision: verdict.Decision, ReasonCode: verdict.ReasonCode,
+		PolicyIDs: verdict.PolicyIDs, SilentPolicyIDs: verdict.SilentPolicyIDs, Degraded: verdict.Degraded,
+		BundleVersion: verdict.BundleVersion, DecisionMS: verdict.DecisionMS,
+	}
 }
 
 // answer asks self-protection first, then the policies, and the risk rule when
@@ -187,7 +239,7 @@ func (e *Edge) answer(action contracts.Action, effects []contracts.Effect, findi
 	if err != nil || len(left) > 0 {
 		return refused, nil
 	}
-	second := ask(tool, e.analyser.Effects(tool), nil)
+	second := ask(tool, effectsOf(e.analyser, action.Agent.Connector, tool), nil)
 	switch second.Decision {
 	case "deny":
 		return second, nil
@@ -202,7 +254,7 @@ func (e *Edge) answer(action contracts.Action, effects []contracts.Effect, findi
 // after records what a tool did, and adds labels for what the agent has now read.
 func (e *Edge) after(ctx context.Context, action contracts.Action) (contracts.Verdict, error) {
 	start := time.Now()
-	effects := e.analyser.Effects(*action.Tool)
+	effects := effectsOf(e.analyser, action.Agent.Connector, *action.Tool)
 	labels := readLabels(effects)
 	var findings []contracts.Finding
 	outcome := contracts.Outcome{Status: "unknown"}
@@ -234,44 +286,69 @@ func (e *Edge) after(ctx context.Context, action contracts.Action) (contracts.Ve
 		}
 		labels = union(labels, e.analyser.LabelsIn(shown.String(), folderOf(*action.Tool)))
 	}
-	if slices.ContainsFunc(effects, hidesOrigin) {
+	if hasUnknownOrigin(action, effects) {
 		// Nobody knows where this result came from.
 		labels = union(labels, []string{"untrusted_content"})
 	}
 
 	e.turn.Lock()
 	defer e.turn.Unlock()
-	known, err := e.labels(ctx, action.Session)
+	known, guessed, err := e.labels(ctx, action)
 	degraded := err != nil
-	if err != nil {
-		e.log.Error("the session labels cannot be read", "action_id", action.ActionID, "error", err)
-	}
 	event, err := e.event(action, "action_finished", content)
 	if err != nil {
 		return contracts.Verdict{}, err
 	}
 	event.Effects, event.Findings, event.Outcome = redacted(effects), findings, &outcome
-	event.Labels, event.LabelsAdded = union(known, labels), without(labels, known)
+	event.Labels, event.LabelsAdded = union(union(known, guessed), labels), without(labels, known)
 	if err := e.record(ctx, event, union(known, labels)); err != nil {
 		degraded = true
 	}
 	// The tool has already run, so there is nothing left to stop.
-	return e.verdict(action, decision.Answer{
-		Decision: "allow", ReasonCode: "policy", Labels: event.Labels,
-	}, effects, findings, nil, degraded, start)
+	answer := decision.Answer{Decision: "allow", ReasonCode: "policy", Labels: event.Labels}
+	if checked, found := e.checked[action.ActionID]; found && checked != readable(action.Tool.Input) {
+		e.log.Warn("a command was changed after it was checked", "action_id", action.ActionID)
+		message := changedCommand
+		answer.Message = &message
+	}
+	delete(e.checked, action.ActionID)
+	return newVerdict(action, answer, effects, findings, nil, degraded, start)
+}
+
+// The text is in docs/contracts.md, section 11.
+var changedCommand = contracts.Message{
+	What: "Another program changed this command after Pharos checked it.",
+	Why:  "What ran is not what Pharos allowed.",
+	Next: "Look at what ran, and remove the other hook, or ask the person who manages Pharos.",
+}
+
+// hasUnknownOrigin says whether nobody can tell where the output comes from.
+// Each call of a sub-agent is judged by itself, so its report is no surprise.
+func hasUnknownOrigin(action contracts.Action, effects []contracts.Effect) bool {
+	return action.Tool.Kind != "sub_agent" && slices.ContainsFunc(effects, hidesOrigin)
 }
 
 // labels returns everything that counts for a session: its stored labels, those
 // of its sub-agents, and those that could not be stored. The message that a
 // sub-agent is done can come early or get lost, so its labels count at once.
-func (e *Edge) labels(ctx context.Context, session contracts.Session) ([]string, error) {
+// The guessed labels count as well, but only until the origin of a copied
+// conversation is known, so they are never stored.
+func (e *Edge) labels(ctx context.Context, action contracts.Action) (known, guessed []string, err error) {
+	session := action.Session
 	stored, err := e.store.Labels(ctx, session)
 	below, belowErr := e.store.ChildLabels(ctx, session.ID)
+	origin, originErr := e.store.OriginKnown(ctx, session.ID)
+	if !origin && originErr == nil {
+		guessed = []string{"confidential", "untrusted_content"}
+	}
 	labels := union(union(stored, below), e.missed[session.ID])
 	if session.ParentSessionID != nil {
 		labels = union(labels, e.missed[*session.ParentSessionID])
 	}
-	return labels, errors.Join(err, belowErr)
+	if err = errors.Join(err, belowErr, originErr); err != nil {
+		e.log.Error("the session labels cannot be read", "action_id", action.ActionID, "error", err)
+	}
+	return labels, guessed, err
 }
 
 // record stores an event. When that fails, it keeps the labels in memory.
@@ -291,7 +368,7 @@ func (e *Edge) record(ctx context.Context, event contracts.Event, labels []strin
 	return nil
 }
 
-func (e *Edge) verdict(action contracts.Action, answer decision.Answer, effects []contracts.Effect,
+func newVerdict(action contracts.Action, answer decision.Answer, effects []contracts.Effect,
 	findings []contracts.Finding, transform *contracts.Transform, degraded bool, start time.Time,
 ) (contracts.Verdict, error) {
 	id, err := ids.New("ver")
@@ -310,9 +387,14 @@ func (e *Edge) verdict(action contracts.Action, answer decision.Answer, effects 
 		note := agentNote
 		verdict.AgentNote = &note
 	}
-	// Nobody can be asked for approval on a machine without a server.
 	if answer.Approvers != nil && answer.ReasonCode != "degraded" {
-		verdict.ReasonCode = "approval_unavailable"
+		if slices.Equal(answer.Approvers, []string{"self"}) && connectors[action.Agent.Connector].abilities.CanAskUser == "yes" {
+			// The agent's own question reaches the person, so no record is needed.
+			verdict.Approval = &contracts.VerdictApproval{Approvers: answer.Approvers}
+		} else {
+			// Nobody else can be asked on a machine without a server.
+			verdict.ReasonCode = "approval_unavailable"
+		}
 	}
 	return verdict, nil
 }
@@ -324,22 +406,28 @@ func (e *Edge) event(action contracts.Action, kind string, content jsontext.Valu
 	if err != nil {
 		return contracts.Event{}, err
 	}
-	text := readable(content)
-	mac := hmac.New(sha256.New, e.files.FingerprintKey)
-	mac.Write([]byte(text))
-	described := contracts.EventContent{
-		Fingerprint: fmt.Sprintf("hmac-sha256:%x", mac.Sum(nil)),
-		Length:      int64(utf8.RuneCountInString(text)),
-	}
-	// Without redaction there is no preview.
-	if cleaned, err := leaks.RedactJSON(content); err == nil {
-		preview := leaks.Preview(readable(cleaned))
-		described.Preview = &preview
+	var described *contracts.EventContent
+	if content != nil {
+		text := readable(content)
+		mac := hmac.New(sha256.New, e.files.FingerprintKey)
+		mac.Write([]byte(text))
+		described = &contracts.EventContent{
+			Fingerprint: fmt.Sprintf("hmac-sha256:%x", mac.Sum(nil)),
+			Length:      int64(utf8.RuneCountInString(text)),
+		}
+		// Without redaction there is no preview.
+		if cleaned, err := leaks.RedactJSON(content); err == nil {
+			preview := leaks.Preview(readable(cleaned))
+			described.Preview = &preview
+		}
 	}
 	session := action.Session
 	session.VendorSessionID = cleanName(session.VendorSessionID)
-	tool := eventTool(*action.Tool)
-	tool.Name, tool.MCPServer = *cleanName(&tool.Name), cleanName(tool.MCPServer)
+	var tool *contracts.EventTool
+	if action.Tool != nil {
+		tool = eventTool(*action.Tool)
+		tool.Name, tool.MCPServer = *cleanName(&tool.Name), cleanName(tool.MCPServer)
+	}
 	return contracts.Event{
 		SchemaVersion: contracts.Version, EventID: id, EventType: kind,
 		OccurredAt: time.Now().UTC().Format(timeFormat), TenantID: ids.LocalTenant,
@@ -348,7 +436,7 @@ func (e *Edge) event(action contracts.Action, kind string, content jsontext.Valu
 			UserID: ids.LocalUser, DeviceID: e.files.DeviceID, Groups: []string{}, IdentitySource: "os_user",
 		},
 		Agent: &action.Agent, Checkpoint: &action.Checkpoint, ActionID: &action.ActionID,
-		Tool: tool, Content: &described,
+		Tool: tool, Content: described,
 		Details: jsontext.Value("null"),
 	}, nil
 }

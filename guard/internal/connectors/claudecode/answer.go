@@ -36,7 +36,7 @@ func Answer(event string, verdict contracts.Verdict) ([]byte, error) {
 	switch event {
 	case "PreToolUse", "PreSkillShellCommand":
 		switch {
-		case verdict.Decision == "transform" && verdict.Transform != nil:
+		case verdict.Decision == "transform" && verdict.Transform != nil && event == "PreToolUse":
 			// Without a decision, the changed command still goes through the
 			// person's own permission rules.
 			out.Specific = &detail{Event: event, UpdatedInput: verdict.Transform.Value}

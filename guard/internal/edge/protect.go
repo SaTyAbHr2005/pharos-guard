@@ -53,14 +53,11 @@ func newProtection(folder, program string, port int) (protection, error) {
 // touched says whether an action touches Pharos itself. The analyser has marked
 // every path that is, or could be, one of Pharos's own places.
 func (own protection) touched(tool contracts.Tool, effects []contracts.Effect) bool {
-	// Pharos knows the inputs of files, web and shell tools. Of all others it
-	// only knows what the settings say.
-	foreign := tool.Kind == "mcp_tool" || tool.Kind == "function" || tool.Kind == "other"
-	hidden, changes := foreign, false
+	unclear, changes := false, false
 	for _, effect := range effects {
 		reads := effect.Type == "read" || effect.Type == "fetch_external"
 		changes = changes || !reads
-		hidden = hidden || effect.Type == "execute" && effect.Certainty != "exact"
+		unclear = unclear || hidesOrigin(effect)
 		if slices.Contains(effect.Target.Labels, analyse.OwnFolder) {
 			return true
 		}
@@ -75,13 +72,29 @@ func (own protection) touched(tool contracts.Tool, effects []contracts.Effect) b
 		if effect.Type == "execute" && effect.Target.Value == programName && !onlyAsks(tool.Input) {
 			return true
 		}
+		if !reads && effect.Target.Kind == "path" && matches(effect.Target.Value, func(c connector) *regexp.Regexp { return c.settings }) {
+			return true
+		}
 	}
-	if !hidden {
+	// Pharos knows the inputs of files, web and shell tools. Of all others it
+	// only knows what the settings say. The calls of a sub-agent come one by one.
+	foreign := tool.Kind == "mcp_tool" || tool.Kind == "function" || tool.Kind == "other" && unclear
+	if !foreign && (!unclear || tool.Kind == "sub_agent") {
 		return false
 	}
 	// Pharos cannot see what this action does, so its text has to be enough.
 	text := plain(tool.Input)
-	return namesFolder.MatchString(text) || own.stopped(text) || foreign && own.named(tool, changes)
+	return namesFolder.MatchString(text) || own.stopped(text) || matches(text, func(c connector) *regexp.Regexp { return c.switches }) || foreign && own.named(tool, changes)
+}
+
+// matches tries one pattern of every connector.
+func matches(text string, pattern func(connector) *regexp.Regexp) bool {
+	for _, c := range connectors {
+		if pattern(c).MatchString(text) {
+			return true
+		}
+	}
+	return false
 }
 
 func (own protection) below(place string) bool {
