@@ -64,10 +64,12 @@ def test_security_needs_a_reason_and_leaves_a_trace(people):
     assert session in [one["id"] for one in listed]
     assert "preview" not in json.dumps(listed)
     rows = sql(
-        "SELECT action, reason FROM access_log WHERE session_id = $1 OR action = 'list_sessions'",
+        """SELECT action, owner_id, reason FROM access_log
+           WHERE session_id = $1 OR action = 'list_sessions'""",
         session,
     )
-    assert ("open_session", REASON) in rows and ("list_sessions", None) in rows
+    assert ("open_session", device.user_id, REASON) in rows
+    assert ("list_sessions", None, None) in rows
 
 
 def sql(query, *values):
@@ -415,7 +417,8 @@ def test_large_and_strange_requests(server, people):
         assert httpx.post(url, content=body, headers=headers).status_code == 400
         assert httpx.post(url, content=body).status_code == 401
     leo = people["leo"]
-    old = base64.urlsafe_b64encode(b"0001-01-01T00:00:00+14:00 " + new_id("ses").encode()).decode()
+    names = f"{new_id('ses')} {new_id('usr')}"
+    old = base64.urlsafe_b64encode(f"0001-01-01T00:00:00+14:00 {names}".encode()).decode()
     for query in (
         {"agent": "a\0b"},
         {"from": "0001-01-01T00:00:00+14:00"},
@@ -487,6 +490,21 @@ def test_a_session_goes_on_at_another_device(people):
     assert found["session"]["device_ids"] == sorted([first.id, second.id])
     assert story(people["leo"], session, 1)["steps"][0]["preview"] == "not hers"
     path, sam = f"/api/v1/sessions/{session}", people["sam"]
+    # Both are in the list, also when a page ends between them.
+    when = "2026-12-01T10:00:00.000Z"
+    both = new_id("ses")
+    for one in (first, stranger):
+        assert one.send([{**one.action(both), "occurred_at": when}]).status_code == 200
+    story(people["priya"], both, 1)
+    story(people["leo"], both, 1)
+    seen, query = [], {"from": "2026-12-01T09:00:00Z", "to": "2026-12-01T11:00:00Z", "limit": 1}
+    while True:
+        page = sam.get("/api/v1/sessions", **query).json()
+        seen += [one["user"]["id"] for one in page["sessions"] if one["id"] == both]
+        if not page["next_cursor"]:
+            break
+        query["cursor"] = page["next_cursor"]
+    assert sorted(seen) == sorted([first.user_id, stranger.user_id])
     assert sam.get(path, REASON).status_code == 409
     for device, steps in ((first, 3), (stranger, 1)):
         answer = sam.get(path, REASON, user_id=device.user_id)
@@ -507,6 +525,37 @@ def test_a_huge_session_is_cut_and_not_refused(people):
 
     found = wait_for(cut)
     assert 10 <= len(found["steps"]) < 25 and found["events_missing"] == 0
+    # Nothing can hide behind the cut.
+    device.send([device.action(session, "what comes after")])
+    path = f"/api/v1/sessions/{session}"
+
+    def everything():
+        page = people["priya"].get(path).json()
+        steps = page["steps"]
+        while page["next_cursor"]:
+            page = people["priya"].get(path, cursor=page["next_cursor"]).json()
+            assert page["events_missing"] == 0
+            steps += page["steps"]
+        return steps if steps[-1]["preview"] == "what comes after" else None
+
+    steps = wait_for(everything)
+    assert len(steps) == 26 and len({step["action_id"] for step in steps}) == 26
+    for wrong in ("x", base64.urlsafe_b64encode(b"a b c").decode()):
+        assert people["priya"].get(path, cursor=wrong).status_code == 422
+    # A hacked device gives all of its events the same number.
+    same, third = people["priya"].enroll(), new_id("ses")
+    for _ in range(25):
+        event = same.action(third, "large")
+        event["effects"] = [{"type": "read", "target": target, "certainty": "exact"}] * 100
+        assert same.send([{**event, "device_sequence": 7}]).status_code == 200
+    path = f"/api/v1/sessions/{third}"
+
+    def also_cut():
+        answer = people["priya"].get(path)
+        assert answer.status_code in (200, 404)
+        return answer.status_code == 200 and answer.json()["truncated"]
+
+    wait_for(also_cut)
     many, other = people["priya"].enroll(), new_id("ses")
     for _ in range(11):
         many.send([many.action(other) for _ in range(500)])

@@ -70,6 +70,7 @@ CREATE TABLE access_log (
     user_id    text        NOT NULL,
     action     text        NOT NULL CHECK (action IN ('list_sessions', 'open_session')),
     session_id text,
+    owner_id   text, -- whose session it is
     reason     text,
     PRIMARY KEY (tenant_id, access_id),
     FOREIGN KEY (tenant_id, user_id) REFERENCES users

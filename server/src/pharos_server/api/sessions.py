@@ -1,6 +1,7 @@
 """The session list and the session story."""
 
 import base64
+import re
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -8,6 +9,7 @@ from fastapi import APIRouter, Query, Request
 from starlette.exceptions import HTTPException
 
 from ..contracts import SessionId, UserId
+from ..history import Place
 from ..ids import is_valid_id
 from ..signin import Person
 from ..story import build
@@ -40,7 +42,7 @@ async def list_sessions(
         if user_id not in (None, person.user_id):
             raise HTTPException(403, "You can only see your own sessions.")
         user_id = person.user_id
-    last_at, last_id = _read_cursor(cursor)
+    last_at, last_id, last_user = _list_cursor(cursor)
     async with outside.database.company(person.tenant_id) as connection:
         if everybody:
             await _write_down(connection, person, "list_sessions")
@@ -53,8 +55,9 @@ async def list_sessions(
                 AND ($5::timestamptz IS NULL OR session.last_event_at < $5)
                 AND ($6::boolean IS NULL OR session.stopped = $6)
                 AND ($7::timestamptz IS NULL
-                    OR (session.last_event_at, session.session_id) < ($7, $8))
-                ORDER BY session.last_event_at DESC, session.session_id DESC LIMIT $9""",  # noqa: S608
+                    OR (session.last_event_at, session.session_id, session.user_id) < ($7, $8, $9))
+                ORDER BY session.last_event_at DESC, session.session_id DESC, session.user_id DESC
+                LIMIT $10""",  # noqa: S608
             person.tenant_id,
             user_id,
             agent,
@@ -63,13 +66,14 @@ async def list_sessions(
             stopped,
             last_at,
             last_id,
+            last_user,
             limit + 1,
         )
     more = len(rows) > limit
     rows = rows[:limit]
     return {
         "sessions": [_session(row) for row in rows],
-        "next_cursor": _write_cursor(rows[-1]) if more else None,
+        "next_cursor": _write_cursor(*_place(rows[-1])) if more else None,
     }
 
 
@@ -80,8 +84,10 @@ async def show_session(
     person: SignedIn,
     outside: Services,
     user_id: UserId | None = None,
+    cursor: Annotated[str | None, Query(max_length=200)] = None,
 ) -> dict[str, Any]:
     """Return the story of one session."""
+    after = _story_cursor(cursor)
     async with outside.database.company(person.tenant_id) as connection:
         rows = await connection.fetch(
             f"""SELECT {_COLUMNS} {_FROM} WHERE session.tenant_id = $1 AND session.session_id = $2
@@ -96,14 +102,16 @@ async def show_session(
         if not own:
             if len(rows) > 1:
                 raise HTTPException(409, "Several people have this session. Name one: user_id.")
-            await _write_down(connection, person, "open_session", session_id, _reason(request))
+            opened = (session_id, rows[0]["user_id"], _reason(request))
+            await _write_down(connection, person, "open_session", *opened)
     row = (own or rows)[0]
-    found = await outside.history.session(person.tenant_id, session_id, row["user_id"])
+    found = await outside.history.session(person.tenant_id, session_id, row["user_id"], after)
     return {
         "session": _session(row),
         "steps": build(found.events),
         "events_missing": found.missing,
-        "truncated": found.truncated,
+        "truncated": found.next is not None,
+        "next_cursor": _write_cursor(*found.next) if found.next else None,
     }
 
 
@@ -119,15 +127,17 @@ async def _write_down(
     person: Person,
     action: str,
     session_id: str | None = None,
+    owner_id: str | None = None,
     reason: str | None = None,
 ) -> None:
     await connection.execute(
-        """INSERT INTO access_log (tenant_id, user_id, action, session_id, reason)
-           VALUES ($1, $2, $3, $4, $5)""",
+        """INSERT INTO access_log (tenant_id, user_id, action, session_id, owner_id, reason)
+           VALUES ($1, $2, $3, $4, $5, $6)""",
         person.tenant_id,
         person.user_id,
         action,
         session_id,
+        owner_id,
         reason,
     )
 
@@ -157,18 +167,40 @@ def _utc(moment: datetime | None) -> datetime | None:
     return moment.replace(tzinfo=UTC) if moment and moment.tzinfo is None else moment
 
 
-def _write_cursor(row: Any) -> str:
-    text = f"{row['last_event_at'].isoformat()} {row['session_id']}"
-    return base64.urlsafe_b64encode(text.encode()).decode()
+def _place(row: Any) -> tuple[str, str, str]:
+    return row["last_event_at"].isoformat(), row["session_id"], row["user_id"]
 
 
-def _read_cursor(cursor: str | None) -> tuple[datetime | None, str | None]:
-    if cursor is None:
-        return None, None
+def _write_cursor(*parts: Any) -> str:
+    return base64.urlsafe_b64encode(" ".join(map(str, parts)).encode()).decode()
+
+
+def _read_cursor(cursor: str) -> list[str]:
     try:
-        moment, session_id = base64.urlsafe_b64decode(cursor).decode("ascii").split(" ")
-        if not is_valid_id(session_id):
+        parts = base64.urlsafe_b64decode(cursor).decode("ascii").split(" ")
+        if len(parts) != 3 or not is_valid_id(parts[2]):
             raise ValueError
-        return _utc(datetime.fromisoformat(moment)), session_id
+        return parts
     except ValueError:
         raise HTTPException(422, "The cursor is not valid.") from None
+
+
+def _list_cursor(cursor: str | None) -> tuple[datetime | None, str | None, str | None]:
+    if cursor is None:
+        return None, None, None
+    moment, session_id, user_id = _read_cursor(cursor)
+    try:
+        if not is_valid_id(session_id):
+            raise ValueError
+        return _utc(datetime.fromisoformat(moment)), session_id, user_id
+    except ValueError:
+        raise HTTPException(422, "The cursor is not valid.") from None
+
+
+def _story_cursor(cursor: str | None) -> Place | None:
+    if cursor is None:
+        return None
+    device_id, number, event_id = _read_cursor(cursor)
+    if not is_valid_id(device_id) or not re.fullmatch("[0-9]{1,16}", number):
+        raise HTTPException(422, "The cursor is not valid.")
+    return Place(device_id, int(number), event_id)

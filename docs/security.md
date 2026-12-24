@@ -81,7 +81,7 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-50 | One broken event blocks all later ones on a device | The device finds it by halving the batch, drops only that one and records it | M9 |
 | T-51 | A false server gives a device weak policies | HTTPS, and bundles only from the keys that came with the enrolment | M9 |
 | T-52 | An agent writes something that makes the server refuse the event about it, so the record is missing | Nothing that an agent writes is a reason to refuse an event. Tests send strange texts, zero characters and very large events | M9 |
-| T-53 | An agent makes a session so large that nobody can open it | The story is cut and says so | M9 |
+| T-53 | An agent makes a session so large that nobody can open it | The story comes in parts, and each one says whether there are more | M9 |
 | T-54 | One strange batch stops the worker for every company | The worker sets it aside, tries it again later and goes on | M9 |
 | T-55 | Somebody without a sign-in keeps the server busy | It knows who is calling before it reads a large request. Limits per address are missing until M30 | M9, M30 |
 | T-56 | A person's groups change, and the device keeps the old ones | Not solved. The server learns new groups only when the person signs in. M29 adds the company's directory | M29 |

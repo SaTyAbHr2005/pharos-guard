@@ -4,7 +4,7 @@ import json
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 import httpx
 
@@ -49,21 +49,32 @@ FOR SELECT USING tenant_id = getSetting('pharos_tenant_id') AND tenant_id != '' 
 _MAX_EVENTS = 5000
 _MAX_STORY = 16 << 20  # letters
 _SIZES = """
-SELECT device_id, device_sequence, size FROM pharos.events FINAL
+SELECT device_id, device_sequence, event_id, size FROM pharos.events FINAL
 WHERE tenant_id = {tenant_id:String} AND session_id = {session_id:String}
 AND user_id = {user_id:String}
-ORDER BY device_id, device_sequence LIMIT {most:UInt32}"""
+AND (device_id, device_sequence, event_id)
+    > ({device_id:String}, {number:UInt64}, {event_id:String})
+ORDER BY device_id, device_sequence, event_id LIMIT {most:UInt32}"""
 _EVENTS = """
 SELECT body, preview FROM pharos.events FINAL
 WHERE tenant_id = {tenant_id:String} AND session_id = {session_id:String}
 AND device_id = {device_id:String} AND user_id = {user_id:String}
-AND device_sequence BETWEEN {first:UInt64} AND {last:UInt64}
-ORDER BY device_sequence, event_id"""
+AND (device_sequence, event_id) >= ({first:UInt64}, {first_id:String})
+AND (device_sequence, event_id) <= ({last:UInt64}, {last_id:String})
+ORDER BY device_sequence, event_id LIMIT {most:UInt32}"""
 # Every number counts once, so doubles do not matter here.
 _NUMBERS = """
 SELECT uniqExact(device_sequence) AS found FROM pharos.events
 WHERE tenant_id = {tenant_id:String} AND device_id = {device_id:String}
 AND device_sequence BETWEEN {first:UInt64} AND {last:UInt64}"""
+
+
+class Place(NamedTuple):
+    """The last event of a part."""
+
+    device_id: str = ""
+    number: int = 0
+    event_id: str = ""
 
 
 @dataclass
@@ -72,7 +83,7 @@ class Found:
 
     events: list[dict[str, Any]]
     missing: int
-    truncated: bool
+    next: Place | None  # where the next part starts, when there is one
 
 
 class HistoryError(RuntimeError):
@@ -126,30 +137,43 @@ class History:
         )
         return [json.loads(line) for line in answer.splitlines()]
 
-    async def session(self, tenant_id: str, session_id: str, user_id: str) -> Found:
-        """Return the events of one person's session, in the order of each device."""
-        rows = await self.find(
-            tenant_id, _SIZES, session_id=session_id, user_id=user_id, most=_MAX_EVENTS + 1
-        )
-        # What one answer can hold is limited, so a huge session is cut and not refused.
-        last: dict[str, tuple[int, int]] = {}  # the first and last number to read of a device
-        size, cut = 0, len(rows) > _MAX_EVENTS
+    async def session(
+        self, tenant_id: str, session_id: str, user_id: str, after: Place | None = None
+    ) -> Found:
+        """Return a part of one person's session, in the order of each device."""
+        after = after or Place()
+        who = {"session_id": session_id, "user_id": user_id}
+        rows = await self.find(tenant_id, _SIZES, **who, **after._asdict(), most=_MAX_EVENTS + 1)
+        # What one answer can hold is limited, so a huge session comes in parts.
+        chosen: dict[str, list[Place]] = {}
+        size, end = 0, None
         for row in rows[:_MAX_EVENTS]:
             size += row["size"]
-            if size > _MAX_STORY and last:
-                cut = True
+            if size > _MAX_STORY and end:
                 break
-            device, number = row["device_id"], int(row["device_sequence"])
-            last[device] = (last.get(device, (number, 0))[0], number)
-        found = Found([], 0, cut)
-        parts = []
-        for device, (start, end) in last.items():
-            asked = {"device_id": device, "first": start, "last": end}
-            who = {"session_id": session_id, "user_id": user_id}
-            events = [_event(one) for one in await self.find(tenant_id, _EVENTS, **who, **asked)]
-            numbers = await self.find(tenant_id, _NUMBERS, **asked)
-            found.missing += end - start + 1 - int(numbers[0]["found"])
-            parts.append(events)
+            end = Place(row["device_id"], int(row["device_sequence"]), row["event_id"])
+            chosen.setdefault(end.device_id, []).append(end)
+        taken = sum(map(len, chosen.values()))
+        found, parts = Found([], 0, end if taken < len(rows) else None), []
+        for device, places in chosen.items():
+            first, last = places[0], places[-1]
+            asked = {
+                "device_id": device,
+                "first": first.number,
+                "first_id": first.event_id,
+                "last": last.number,
+                "last_id": last.event_id,
+                "most": len(places),
+            }
+            parts.append(
+                [_event(one) for one in await self.find(tenant_id, _EVENTS, **who, **asked)]
+            )
+            # A gap between two parts belongs to the second one.
+            start = after.number if after.device_id == device else first.number
+            numbers = await self.find(
+                tenant_id, _NUMBERS, device_id=device, first=start, last=last.number
+            )
+            found.missing += last.number - start + 1 - int(numbers[0]["found"])
         # A session that went on at another device
         for events in sorted((one for one in parts if one), key=lambda one: one[0]["occurred_at"]):
             found.events.extend(events)

@@ -903,7 +903,7 @@ A person sends `Authorization: Bearer <access token>` from the company's own log
 | `pharos-security` | Also list all sessions of the company, and open one with a reason |
 | `pharos-admin` | Manage policies and devices, from M22. **Not** see the sessions of others |
 
-To open a session of somebody else, the request needs the header `Pharos-Reason` with 10 to 300 characters. It is written to `access_log` before anything is returned. Without the role, the answer is the same 404 as for a session that does not exist.
+To open a session of somebody else, the request needs the header `Pharos-Reason` with 10 to 300 characters. It is written to `access_log`, with whose session it is, before anything is returned. Without the role, the answer is the same 404 as for a session that does not exist.
 
 ### Devices
 
@@ -929,7 +929,7 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
 
 ### `GET /sessions/{id}`
 
-`{ "session", "steps", "events_missing", "truncated" }`. `session` is like in the list. With `user_id` in the address, it is the session of that person. Without it, one's own comes first. When several other people have this ID, the answer is 409. Steps are in the order of the device, and one device after the other:
+`{ "session", "steps", "events_missing", "truncated", "next_cursor" }`. `session` is like in the list. With `user_id` in the address, it is the session of that person. Without it, one's own comes first. When several other people have this ID, the answer is 409. Steps are in the order of the device, and one device after the other:
 
 ```json
 {
@@ -964,7 +964,7 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
 | `unknown` | It was allowed, and no result has come |
 | `null` | Not an action |
 
-`events_missing` counts the numbers that are missing between the first and the last event of the session on its device. Those events were lost, or are still on their way. A story has at most 5,000 events and about 16 MB, and `truncated` says when there are more. Previews are deleted after 30 days.
+`events_missing` counts the numbers that are missing between the first and the last event of the session on its device. Those events were lost, or are still on their way. One answer has at most 5,000 events and about 16 MB. When there are more, `truncated` is true, and `next_cursor` gets the next part with `cursor`. An action and its result can then be in two parts, as two steps. Previews are deleted after 30 days.
 
 ## 15. Python SDK
 
