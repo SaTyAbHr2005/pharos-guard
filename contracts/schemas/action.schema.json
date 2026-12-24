@@ -290,7 +290,7 @@
             "type": "null"
           },
           "result": {
-            "type": "object"
+            "type": ["object", "null"]
           }
         }
       }

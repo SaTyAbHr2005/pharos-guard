@@ -158,7 +158,7 @@ func newAction(session, command string) (contracts.Action, error) {
 	}
 	cwd := "C:/work/payroll"
 	return contracts.Action{
-		SchemaVersion: "0.1", ActionID: id, Checkpoint: "pre_tool_call",
+		SchemaVersion: contracts.Version, ActionID: id, Checkpoint: "pre_tool_call",
 		OccurredAt: "2026-12-23T09:15:30.120Z", TenantID: ids.LocalTenant, Session: contracts.Session{ID: session},
 		Actor: contracts.Actor{UserID: ids.LocalUser, DeviceID: device, Groups: []string{}, IdentitySource: "os_user"},
 		Agent: contracts.Agent{Vendor: "test", Product: "test", Connector: "test"},

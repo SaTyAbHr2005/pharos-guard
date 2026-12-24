@@ -68,7 +68,7 @@ func checkSettings(settings contracts.Settings) error {
 	// Local settings follow the same rules as the ones from a server. Everything
 	// around them is invented and always correct.
 	_, err := contracts.Encode(contracts.Bundle{
-		SchemaVersion: "0.1", TenantID: ids.LocalTenant, BundleVersion: 1,
+		SchemaVersion: contracts.Version, TenantID: ids.LocalTenant, BundleVersion: 1,
 		CreatedAt: "2026-01-01T00:00:00.000Z", Settings: settings,
 	})
 	return err

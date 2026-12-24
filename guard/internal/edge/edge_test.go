@@ -85,7 +85,7 @@ func text(value any) jsontext.Value {
 func call(t testing.TB, session, kind, name string, input any) contracts.Action {
 	cwd := "C:/work/payroll"
 	return contracts.Action{
-		SchemaVersion: "0.1", ActionID: newID(t, "act"), Checkpoint: "pre_tool_call",
+		SchemaVersion: contracts.Version, ActionID: newID(t, "act"), Checkpoint: "pre_tool_call",
 		OccurredAt: "2026-12-23T09:15:30.120Z", TenantID: ids.LocalTenant,
 		Session: contracts.Session{ID: session},
 		Actor: contracts.Actor{

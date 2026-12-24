@@ -22,7 +22,7 @@ The exact names, fields and rules that every part of Pharos shares. For the big 
 |---|---|
 | Format | JSON, UTF-8, `snake_case` names |
 | Time | RFC 3339, UTC, with milliseconds: `2026-12-23T09:15:30.120Z` |
-| Version | Every top-level message has `schema_version`. All messages share one version. It starts at `"0.1"` and becomes `"1.0"` when M11 passes |
+| Version | Every top-level message has `schema_version`. All messages share one version. It started at `"0.1"`, is `"0.2"` now and becomes `"1.0"` when M11 passes |
 | Checking the version | `contracts/versions.json` holds a hash of all schemas for each version. A test fails when a schema changes and the version does not. Add a line there, and never edit an old one |
 | Changing a message | Before 1.0, every change raises the second number, and readers accept only their own version. From 1.0 on, a new optional field raises the second number and anything else raises the first |
 | Fields | Every field is required unless this document says optional. A field without a value is `null`, never left out |
@@ -58,7 +58,7 @@ What a connector sends to the decision engine. It stays on the machine that made
 
 ```json
 {
-  "schema_version": "0.1",
+  "schema_version": "0.2",
   "action_id": "act_01MAH2YB2WMTB8V4HKF3WM3TB9",
   "checkpoint": "pre_tool_call",
   "occurred_at": "2026-12-23T09:15:30.120Z",
@@ -249,7 +249,7 @@ The engine's answer to one action.
 
 ```json
 {
-  "schema_version": "0.1",
+  "schema_version": "0.2",
   "verdict_id": "ver_01MAH2YB9TVMA89T09V7PS3FF7",
   "action_id": "act_01MAH2YB2WMTB8V4HKF3WM3TB9",
   "decision": "deny",
@@ -323,7 +323,7 @@ The permanent record. This is what the server stores and the dashboard shows.
 
 ```json
 {
-  "schema_version": "0.1",
+  "schema_version": "0.2",
   "event_id": "evt_01MAH2YB410W6R6RDY1D31X88R",
   "event_type": "action_decided",
   "occurred_at": "2026-12-23T09:15:30.268Z",
@@ -430,7 +430,7 @@ The permanent record. This is what the server stores and the dashboard shows.
 
 ```json
 {
-  "schema_version": "0.1",
+  "schema_version": "0.2",
   "approval_id": "apr_01MAH2YB6B9JZAATB9Z45T92ZG",
   "status": "pending",
   "tenant_id": "ten_01MAH2YAY8G7WRS80YJJNESXWN",
@@ -686,7 +686,7 @@ One file for each policy, named after it. It holds a list of tests.
 
 ```json
 {
-  "schema_version": "0.1",
+  "schema_version": "0.2",
   "tenant_id": "ten_01MAH2YAY8G7WRS80YJJNESXWN",
   "bundle_version": 42,
   "created_at": "2026-12-23T09:15:30.120Z",

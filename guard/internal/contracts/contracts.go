@@ -21,6 +21,9 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
+// Version is the version that all messages share. Readers accept only this one.
+const Version = "0.2"
+
 const (
 	maxDepth       = 64
 	maxMessageSize = 1 << 20

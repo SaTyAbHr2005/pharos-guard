@@ -31,7 +31,6 @@ import (
 
 const (
 	timeFormat     = "2006-01-02T15:04:05.000Z"
-	schemaVersion  = "0.1"
 	maxTargetValue = 8192
 	agentNote      = "Company policy stopped this action. Do not try another way. Tell the user what happened."
 )
@@ -300,7 +299,7 @@ func (e *Edge) verdict(action contracts.Action, answer decision.Answer, effects 
 		return contracts.Verdict{}, err
 	}
 	verdict := contracts.Verdict{
-		SchemaVersion: schemaVersion, VerdictID: id, ActionID: action.ActionID,
+		SchemaVersion: contracts.Version, VerdictID: id, ActionID: action.ActionID,
 		Decision: answer.Decision, Transform: transform, ReasonCode: answer.ReasonCode, Message: answer.Message,
 		PolicyIDs: list(answer.PolicyIDs), SilentPolicyIDs: list(answer.SilentPolicyIDs),
 		Effects: redacted(effects), Findings: list(findings), Labels: list(answer.Labels),
@@ -342,7 +341,7 @@ func (e *Edge) event(action contracts.Action, kind string, content jsontext.Valu
 	tool := eventTool(*action.Tool)
 	tool.Name, tool.MCPServer = *cleanName(&tool.Name), cleanName(tool.MCPServer)
 	return contracts.Event{
-		SchemaVersion: schemaVersion, EventID: id, EventType: kind,
+		SchemaVersion: contracts.Version, EventID: id, EventType: kind,
 		OccurredAt: time.Now().UTC().Format(timeFormat), TenantID: ids.LocalTenant,
 		Session: &session,
 		Actor: contracts.Actor{

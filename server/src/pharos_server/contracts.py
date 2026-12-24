@@ -189,7 +189,7 @@ _NEEDS = {  # checkpoint: the parts that must be present. The others must be nul
 class Action(Contract):
     """What a connector sends to the decision engine."""
 
-    schema_version: Literal["0.1"]
+    schema_version: Literal["0.2"]
     action_id: ActionId
     checkpoint: Checkpoint
     occurred_at: Time
@@ -206,7 +206,10 @@ class Action(Contract):
     @model_validator(mode="after")
     def _parts_match_checkpoint(self) -> Self:
         present = {part for part in ("tool", "content", "result") if getattr(self, part)}
-        if present != _NEEDS[self.checkpoint]:
+        needed = _NEEDS[self.checkpoint]
+        if self.checkpoint == "post_tool_call" and self.result is None:
+            needed = {"tool"}  # nobody saw the result, or it was too large
+        if present != needed:
             raise ValueError("the parts do not match the checkpoint")
         return self
 
@@ -265,7 +268,7 @@ class Message(_Model):
 class Verdict(Contract):
     """The engine's answer to one action."""
 
-    schema_version: Literal["0.1"]
+    schema_version: Literal["0.2"]
     verdict_id: VerdictId
     action_id: ActionId
     decision: Decision
@@ -369,7 +372,7 @@ _DETAILS = {
 class Event(Contract):
     """The permanent record of something that happened."""
 
-    schema_version: Literal["0.1"]
+    schema_version: Literal["0.2"]
     event_id: EventId
     event_type: Literal[
         "session_started", "prompt_submitted", "action_decided", "action_finished", "output_sent",
@@ -427,7 +430,7 @@ class ApprovalDecision(_Model):
 class Approval(Contract):
     """A request to allow one exact action once."""
 
-    schema_version: Literal["0.1"]
+    schema_version: Literal["0.2"]
     approval_id: ApprovalId
     status: ApprovalStatus
     tenant_id: TenantId
@@ -469,7 +472,7 @@ class AbilitySet(_Model):
 class Abilities(Contract):
     """What one connector can do."""
 
-    schema_version: Literal["0.1"]
+    schema_version: Literal["0.2"]
     connector: ConnectorName
     abilities: AbilitySet
 
@@ -512,7 +515,7 @@ class Settings(_Model):
 class Bundle(Contract):
     """Policies and settings that a device downloads."""
 
-    schema_version: Literal["0.1"]
+    schema_version: Literal["0.2"]
     tenant_id: TenantId
     bundle_version: Number
     created_at: Time
