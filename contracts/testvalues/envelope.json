@@ -1,0 +1,19 @@
+{
+  "note": "Ed25519 gives the same signature for the same key and text, so both languages must make exactly these.",
+  "seed": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+  "public_key": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=",
+  "other_public_key": "gTl3Dqh9F19Wo1Rmw0x+zMuNipG07jeiXfYPW4/Js5Q=",
+  "payload_type": "application/vnd.pharos.bundle+json",
+  "payload": "{\"text\": \"Grüße\"}",
+  "keyid": "test",
+  "envelope": {
+    "payload": "eyJ0ZXh0IjogIkdyw7zDn2UifQ==",
+    "payloadType": "application/vnd.pharos.bundle+json",
+    "signatures": [
+      {
+        "keyid": "test",
+        "sig": "ugRtN09QtPjZJ/zg+bP5I55I67iMgRQm7Nxgzb0Dt4Imglvafqi6WnkbvBhOhUThPlx51iT16i9v/rjdl4TJDQ=="
+      }
+    ]
+  }
+}

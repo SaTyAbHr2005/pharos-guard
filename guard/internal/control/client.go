@@ -1,0 +1,206 @@
+// Package control speaks to the server of the company: enrolment, event batches
+// and policy bundles (docs/contracts.md, section 14).
+package control
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/envelope"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
+)
+
+const (
+	callTime  = 30 * time.Second
+	maxAnswer = 24 << 20
+	tokenTime = time.Minute
+)
+
+var (
+	// ErrRefused means that the server will never take this batch.
+	ErrRefused = errors.New("the server refuses this batch")
+	// ErrUnknown means that the server does not know this device any more.
+	ErrUnknown = errors.New("the server does not know this device any more")
+	// ErrNoBundle means that nobody has published policies yet.
+	ErrNoBundle = errors.New("the server has no policies yet")
+)
+
+// Client calls the server for one device.
+type Client struct {
+	server local.Server
+	web    *http.Client
+	offset time.Duration // how far the clock of the server is ahead
+}
+
+// New returns a client.
+func New(server local.Server) *Client { return &Client{server: server, web: plainClient()} }
+
+// Answer is what the server says about a batch.
+type Answer struct {
+	Accepted      int      `json:"accepted"`
+	BundleVersion int64    `json:"bundle_version"`
+	Groups        []string `json:"groups"`
+}
+
+// Send gives events to the server. Without an error, it has all of them.
+func (c *Client) Send(ctx context.Context, events []contracts.Event) (Answer, error) {
+	if events == nil {
+		events = []contracts.Event{}
+	}
+	payload, err := json.Marshal(struct {
+		TenantID string            `json:"tenant_id"`
+		DeviceID string            `json:"device_id"`
+		Events   []contracts.Event `json:"events"`
+	}{c.server.TenantID, c.server.DeviceID, events})
+	if err != nil {
+		return Answer{}, err
+	}
+	body, err := envelope.Seal(envelope.EventBatch, c.name(), payload, c.server.Key)
+	if err != nil {
+		return Answer{}, err
+	}
+	data, err := c.call(ctx, http.MethodPost, "/api/v1/event-batches", "", body)
+	if err != nil {
+		return Answer{}, err
+	}
+	var answer Answer
+	if err := json.Unmarshal(data, &answer); err != nil || answer.Accepted != len(events) || answer.BundleVersion < 0 || answer.Groups == nil {
+		return Answer{}, errors.New("the answer of the server cannot be read")
+	}
+	return answer, nil
+}
+
+// Bundle downloads the newest bundle. Nothing in it is checked here.
+func (c *Client) Bundle(ctx context.Context) ([]byte, error) {
+	token, err := c.token(time.Now())
+	if err != nil {
+		return nil, err
+	}
+	data, err := c.call(ctx, http.MethodGet, "/api/v1/bundles/latest", token, nil)
+	if status := (*statusError)(nil); errors.As(err, &status) && status.code == http.StatusNotFound {
+		return nil, ErrNoBundle
+	}
+	return data, err
+}
+
+func (c *Client) name() string { return c.server.TenantID + "/" + c.server.DeviceID }
+
+// token makes a short-lived JWT, signed with the key of the device.
+func (c *Client) token(now time.Time) (string, error) {
+	made := now.Add(c.offset).Unix()
+	claims, err := json.Marshal(struct {
+		Issuer   string `json:"iss"`
+		Audience string `json:"aud"`
+		Made     int64  `json:"iat"`
+		Ends     int64  `json:"exp"`
+	}{c.name(), "pharos-api", made, made + int64(tokenTime.Seconds())})
+	if err != nil {
+		return "", err
+	}
+	text := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"EdDSA","typ":"JWT"}`)) + "." + base64.RawURLEncoding.EncodeToString(claims)
+	return text + "." + base64.RawURLEncoding.EncodeToString(ed25519.Sign(c.server.Key, []byte(text))), nil
+}
+
+type statusError struct{ code int }
+
+func (e *statusError) Error() string { return fmt.Sprintf("the server answered %d", e.code) }
+
+func (c *Client) call(ctx context.Context, method, path, token string, body []byte) ([]byte, error) {
+	data, header, err := call(ctx, c.web, method, c.server.Address+path, token, body)
+	// The clock of this machine can be wrong. The token has to fit the server.
+	if at, wrong := http.ParseTime(header.Get("Date")); wrong == nil {
+		c.offset = time.Until(at)
+	}
+	status := (*statusError)(nil)
+	if !errors.As(err, &status) {
+		return data, err
+	}
+	switch status.code {
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+		return nil, fmt.Errorf("%w: %w", ErrRefused, err)
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return nil, fmt.Errorf("%w: %w", ErrUnknown, err)
+	}
+	return nil, err
+}
+
+// call sends one request. An error never holds an address or a part of the body.
+func call(ctx context.Context, web *http.Client, method, address, token string, body []byte) ([]byte, http.Header, error) {
+	ctx, cancel := context.WithTimeout(ctx, callTime)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(body))
+	if err != nil {
+		return nil, nil, errors.New("the address of the server is wrong")
+	}
+	if token != "" {
+		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	response, err := web.Do(request)
+	if err != nil {
+		if wrong := (*url.Error)(nil); errors.As(err, &wrong) && errors.Is(wrong.Err, errNotSafe) {
+			return nil, nil, errNotSafe
+		}
+		return nil, nil, errors.New("the server does not answer")
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxAnswer+1))
+	if err != nil || len(data) > maxAnswer {
+		return nil, response.Header, errors.New("the answer of the server cannot be read")
+	}
+	if response.StatusCode != http.StatusOK {
+		return nil, response.Header, &statusError{response.StatusCode}
+	}
+	return data, response.Header, nil
+}
+
+var errNotSafe = errors.New("the address needs https. Only a server on this machine can use http")
+
+// CheckAddress returns the address without a slash at its end.
+func CheckAddress(text string) (string, error) {
+	address, err := url.Parse(text)
+	if err != nil || address.Host == "" || address.User != nil || address.Fragment != "" || address.RawQuery != "" {
+		return "", errors.New("this is not a plain web address")
+	}
+	if !isSafe(address) {
+		return "", errNotSafe
+	}
+	return strings.TrimRight(text, "/"), nil
+}
+
+func isSafe(address *url.URL) bool {
+	host := address.Hostname()
+	ip := net.ParseIP(host)
+	return address.Scheme == "https" || address.Scheme == "http" && (host == "localhost" || ip != nil && ip.IsLoopback())
+}
+
+// plainClient follows no redirect and opens only safe addresses.
+func plainClient() *http.Client {
+	return &http.Client{
+		Transport: roundTrip(func(request *http.Request) (*http.Response, error) {
+			if !isSafe(request.URL) {
+				return nil, errNotSafe
+			}
+			return http.DefaultTransport.RoundTrip(request)
+		}),
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (r roundTrip) RoundTrip(request *http.Request) (*http.Response, error) { return r(request) }

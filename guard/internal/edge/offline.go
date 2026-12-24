@@ -18,6 +18,7 @@ import (
 // read something. files may hold only the folder.
 func Offline(files local.Files, program string, action contracts.Action) (contracts.Verdict, error) {
 	start := time.Now()
+	files = files.ForCaller()
 	own, err := newProtection(files.Folder, program, files.Port)
 	if err != nil { // without the program, the folder can still be protected
 		own, err = newProtection(files.Folder, files.Folder, files.Port)

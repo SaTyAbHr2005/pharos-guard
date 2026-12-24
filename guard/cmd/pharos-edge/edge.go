@@ -63,9 +63,13 @@ func runEdge(ctx context.Context, out, problems io.Writer) (err error) {
 }
 
 func openStore(ctx context.Context, files *local.Files, readOnly bool) (*store.Store, error) {
+	user, from := "", ""
+	if files.Server != nil {
+		user, from = files.Server.UserID, ids.LocalTenant
+	}
 	return store.Open(ctx, store.Options{
-		Path: filepath.Join(files.Folder, "edge.db"), TenantID: ids.LocalTenant,
-		DeviceID: files.DeviceID, Key: files.BufferKey, ReadOnly: readOnly,
+		Path: filepath.Join(files.Folder, "edge.db"), TenantID: files.TenantID(),
+		DeviceID: files.DeviceID, Key: files.BufferKey, ReadOnly: readOnly, UserID: user, From: from,
 	})
 }
 
@@ -97,6 +101,9 @@ func showStatus(ctx context.Context, out io.Writer) error {
 	fmt.Fprintf(table, "Pharos\t%s, since %s\n", oneLine(status.Status), oneLine(status.StartedAt))
 	fmt.Fprintf(table, "Mode\t%s\n", oneLine(status.Mode))
 	fmt.Fprintf(table, "Address\t127.0.0.1:%d\n", files.Port)
+	if status.Server != nil {
+		showServer(status, table)
+	}
 	name := "Policies"
 	for _, id := range status.PolicyIDs {
 		fmt.Fprintf(table, "%s\t%s\n", name, oneLine(id))
@@ -128,6 +135,23 @@ func showStatus(ctx context.Context, out io.Writer) error {
 	}[status.KeysProtected]
 	fmt.Fprintf(table, "Keys\t%s\n", protection)
 	return table.Flush()
+}
+
+func showServer(status edge.Status, out io.Writer) {
+	fmt.Fprintf(out, "Server\t%s\n", oneLine(status.Server.Address))
+	switch {
+	case status.Server.Problem != nil:
+		fmt.Fprintf(out, "\t  %s. Events wait here until it works again\n", oneLine(*status.Server.Problem))
+	case status.Server.LastContact != nil:
+		fmt.Fprintf(out, "\t  last contact %s\n", oneLine(*status.Server.LastContact))
+	default:
+		fmt.Fprintf(out, "\t  no contact yet\n")
+	}
+	if status.BundleVersion == 0 {
+		fmt.Fprintf(out, "\t  it has sent no policies yet, so your own are in use\n")
+		return
+	}
+	fmt.Fprintf(out, "\t  policies number %d\n", status.BundleVersion)
 }
 
 // showHidden says which servers have tools that somebody has to look at.

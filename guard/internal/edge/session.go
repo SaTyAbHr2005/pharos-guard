@@ -8,7 +8,6 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/analyse"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/decision"
-	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/leaks"
 )
 
@@ -39,7 +38,7 @@ func (e *Edge) session(ctx context.Context, action contracts.Action, kind string
 }
 
 // prompt answers a message of the person before the agent sees it.
-func (e *Edge) prompt(ctx context.Context, action contracts.Action) (contracts.Verdict, error) {
+func (e *Edge) prompt(ctx context.Context, now *rules, action contracts.Action) (contracts.Verdict, error) {
 	start := time.Now()
 	text, err := json.Marshal(action.Content.Text)
 	if err != nil {
@@ -50,7 +49,7 @@ func (e *Edge) prompt(ctx context.Context, action contracts.Action) (contracts.V
 	if err != nil {
 		e.log.Error("the secret detector failed", "action_id", action.ActionID, "error", err)
 	}
-	effects, named, own := mentioned(e.analyser, e.own, action.Content.Mentions, start)
+	effects, named, own := mentioned(now.analyser, e.own, action.Content.Mentions, start)
 
 	e.turn.Lock()
 	defer e.turn.Unlock()
@@ -61,8 +60,8 @@ func (e *Edge) prompt(ctx context.Context, action contracts.Action) (contracts.V
 		if own {
 			return decision.SelfProtection(union(all, labelsOf(findings)))
 		}
-		answer := e.engine.Decide(decision.Question{
-			UserID: ids.LocalUser, Connector: action.Agent.Connector, AgentProduct: action.Agent.Product, Labels: all,
+		answer := now.engine.Decide(decision.Question{
+			UserID: e.who.Load().UserID, Groups: e.who.Load().Groups, Connector: action.Agent.Connector, AgentProduct: action.Agent.Product, Labels: all,
 			FindingCategories: categories(findings), Degraded: degraded, Prompt: &decision.Prompt{Labels: labelsOf(findings)},
 		})
 		if degraded {
@@ -98,7 +97,7 @@ func (e *Edge) prompt(ctx context.Context, action contracts.Action) (contracts.V
 	}
 	event.Effects, event.Findings, event.Labels = verdict.Effects, findings, verdict.Labels
 	event.LabelsAdded = without(labels, known)
-	event.Verdict, event.Enforcement = eventVerdict(verdict), &enforcement
+	event.Verdict, event.Enforcement = eventVerdict(verdict, now), &enforcement
 	if err := e.record(ctx, event, union(known, labels)); err != nil {
 		answer = decision.Stricter(answer, decision.PromptRiskRule(checked, answer.Labels))
 		return newVerdict(action, answer, effects, findings, transform, true, start)

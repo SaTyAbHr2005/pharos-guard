@@ -43,9 +43,11 @@ type Files struct {
 	Policies       []contracts.Policy
 	Token          string
 	DeviceID       string
-	BufferKey      []byte // 32 bytes, encrypts waiting events
-	FingerprintKey []byte // 32 bytes, for the keyed hash in events
-	KeysProtected  string // "dpapi" or "file"
+	BufferKey      []byte  // 32 bytes, encrypts waiting events
+	FingerprintKey []byte  // 32 bytes, for the keyed hash in events
+	KeysProtected  string  // "dpapi" or "file"
+	Server         *Server // nil in standalone mode
+	BundleVersion  int64   // 0 without a bundle
 }
 
 // parts are the single files in the folder: how each one is made and read.
@@ -126,6 +128,9 @@ func Read(folder string) (*Files, error) {
 	}
 	files.Policies, err = readPolicies(policies, maxPolicies, readPrivate)
 	if err != nil {
+		return nil, err
+	}
+	if err := files.useServer(true); err != nil {
 		return nil, err
 	}
 	return files, nil
@@ -248,11 +253,13 @@ func Unprotect(data []byte) ([]byte, error) { return unprotect(data) }
 func Describe(data []byte, err error) error { return describe(data, err) }
 
 // ReadNote returns what SaveNote kept, or nothing.
-func ReadNote(folder, name string) ([]byte, error) {
+func ReadNote(folder, name string) ([]byte, error) { return readNote(folder, name, maxFileSize) }
+
+func readNote(folder, name string, limit int64) ([]byte, error) {
 	path := notePath(folder, name)
 	var data []byte
 	err := retry(func() (err error) {
-		data, err = readPrivate(path, maxFileSize)
+		data, err = readPrivate(path, limit)
 		return err
 	})
 	if errors.Is(err, fs.ErrNotExist) {

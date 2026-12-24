@@ -22,6 +22,8 @@ const usage = `Usage: pharos-edge <command>
   install <agent> [--scope user|managed]     Watch over claude_code or codex, for you or, as
                                              an administrator, for everybody on this machine
   uninstall <agent> [--scope ...]            Take that back
+  enroll [--no-browser] <address> <company>  Connect this device to the server of a company.
+                                             You sign in with your browser
   mcp [--http]                               Run the MCP gateway. An agent starts it. With
                                              --http, agents connect to it with a token
   mcp list                                   Show the MCP servers and their tools
@@ -77,6 +79,12 @@ func run(ctx context.Context, args []string, out, problems io.Writer) int {
 				change = uninstall
 			}
 			err = change(ctx, args[1], *scope, out)
+		}
+	case len(args) >= 1 && args[0] == "enroll":
+		flags := newFlags("enroll")
+		noBrowser := flags.Bool("no-browser", false, "")
+		if flags.Parse(args[1:]) == nil && flags.NArg() == 2 {
+			err = enroll(ctx, flags.Arg(0), flags.Arg(1), !*noBrowser, out)
 		}
 	case len(args) >= 1 && args[0] == "mcp":
 		err = manageGateway(ctx, args[1:], os.Stdin, out, problems)

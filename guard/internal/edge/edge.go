@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -43,13 +44,16 @@ var ErrCheckpoint = errors.New("this checkpoint is not supported yet")
 
 // Edge answers actions on one machine.
 type Edge struct {
-	files    *local.Files
-	engine   *decision.Engine
-	analyser *analyse.Analyser
-	store    *store.Store
-	own      protection
-	log      *slog.Logger
-	started  time.Time
+	files   *local.Files
+	rules   atomic.Pointer[rules]
+	who     atomic.Pointer[contracts.Actor]
+	store   *store.Store
+	own     protection
+	log     *slog.Logger
+	started time.Time
+
+	// The last contact with the server, on an enrolled device.
+	contact atomic.Pointer[contact]
 
 	// One action at a time, so that no decision misses a label that another
 	// action is adding.
@@ -67,6 +71,23 @@ type Edge struct {
 }
 
 const maxChecked = 10_000
+
+// rules are the policies and settings that count now. A new bundle replaces all
+// of them in one step, and an action keeps the ones that it started with.
+type rules struct {
+	engine   *decision.Engine
+	analyser *analyse.Analyser
+	policies []contracts.Policy
+	version  int64 // of the bundle, 0 without one
+}
+
+func (e *Edge) makeRules(policies []contracts.Policy, settings contracts.Settings, version int64) (*rules, error) {
+	engine, err := decision.New(policies)
+	if err != nil {
+		return nil, err
+	}
+	return &rules{engine, analyse.New(settings, e.own.Own), policies, version}, nil
+}
 
 // connector is what the edge needs to know about one connector.
 type connector struct {
@@ -140,31 +161,42 @@ func library(abilities contracts.AbilitySet, holdsResults bool) connector {
 
 // New returns an edge. program is the file that is running, which agents must not change.
 func New(files *local.Files, events *store.Store, program string, log *slog.Logger) (*Edge, error) {
-	engine, err := decision.New(files.Policies)
-	if err != nil {
-		return nil, err
-	}
 	own, err := newProtection(files.Folder, program, files.Port)
 	if err != nil {
 		return nil, err
 	}
-	return &Edge{
-		files: files, engine: engine, analyser: analyse.New(files.Settings, own.Own), store: events,
+	e := &Edge{
+		files: files, store: events,
 		own: own, log: log, started: time.Now(), missed: map[string][]string{}, checked: map[string]string{},
 		versions: map[string]map[string]time.Time{}, seen: map[string]time.Time{},
-	}, nil
+	}
+	actor := files.Actor()
+	e.who.Store(&actor)
+	first, err := e.makeRules(files.Policies, files.Settings, files.BundleVersion)
+	if err != nil {
+		return nil, err
+	}
+	e.rules.Store(first)
+	return e, nil
 }
 
 // Decide answers one action and records it. An error means that there is no
 // verdict, and the caller applies the risk rule.
 func (e *Edge) Decide(ctx context.Context, action contracts.Action) (contracts.Verdict, error) {
+	now := e.rules.Load()
+	verdict, err := e.decide(ctx, now, action)
+	verdict.BundleVersion = now.version
+	return verdict, err
+}
+
+func (e *Edge) decide(ctx context.Context, now *rules, action contracts.Action) (contracts.Verdict, error) {
 	switch {
 	case action.Checkpoint == "pre_tool_call" && action.Tool != nil:
-		return e.before(ctx, action)
+		return e.before(ctx, now, action)
 	case action.Checkpoint == "post_tool_call" && action.Tool != nil:
-		return e.after(ctx, action)
+		return e.after(ctx, now, action)
 	case action.Checkpoint == "input" && action.Content != nil:
-		return e.prompt(ctx, action)
+		return e.prompt(ctx, now, action)
 	case action.Checkpoint == "agent_startup":
 		return e.session(ctx, action, "session_started")
 	case action.Checkpoint == "agent_shutdown":
@@ -184,9 +216,9 @@ func effectsOf(analyser *analyse.Analyser, agent string, tool contracts.Tool) []
 }
 
 // before answers an action that has not run yet.
-func (e *Edge) before(ctx context.Context, action contracts.Action) (contracts.Verdict, error) {
+func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) (contracts.Verdict, error) {
 	start := time.Now()
-	effects := effectsOf(e.analyser, action.Agent.Connector, *action.Tool)
+	effects := effectsOf(now.analyser, action.Agent.Connector, *action.Tool)
 	findings, err := leaks.InJSON("/tool/input", action.Tool.Input)
 	degraded := err != nil
 	if err != nil {
@@ -198,7 +230,7 @@ func (e *Edge) before(ctx context.Context, action contracts.Action) (contracts.V
 	defer e.turn.Unlock()
 	known, guessed, err := e.labels(ctx, action)
 	degraded = degraded || err != nil
-	answer, transform := e.answer(action, effects, findings, union(known, guessed), degraded)
+	answer, transform := e.answer(now, action, effects, findings, union(known, guessed), degraded)
 	e.reportPolicyError(action, answer)
 	enforcement := "enforced"
 	if answer.Decision == "transform" && connectors[action.Agent.Connector].abilities.CanRewriteToolCall != "yes" {
@@ -226,7 +258,7 @@ func (e *Edge) before(ctx context.Context, action contracts.Action) (contracts.V
 	}
 	event.Effects, event.Findings, event.Labels = verdict.Effects, findings, verdict.Labels
 	event.LabelsAdded = without(labels, known)
-	event.Verdict, event.Enforcement = eventVerdict(verdict), &enforcement
+	event.Verdict, event.Enforcement = eventVerdict(verdict, now), &enforcement
 	if !mayRun {
 		event.Outcome = &contracts.Outcome{Status: "not_run"}
 	}
@@ -257,17 +289,17 @@ func (e *Edge) reportPolicyError(action contracts.Action, answer decision.Answer
 	}
 }
 
-func eventVerdict(verdict contracts.Verdict) *contracts.EventVerdict {
+func eventVerdict(verdict contracts.Verdict, now *rules) *contracts.EventVerdict {
 	return &contracts.EventVerdict{
 		VerdictID: verdict.VerdictID, Decision: verdict.Decision, ReasonCode: verdict.ReasonCode,
 		PolicyIDs: verdict.PolicyIDs, SilentPolicyIDs: verdict.SilentPolicyIDs, Degraded: verdict.Degraded,
-		BundleVersion: verdict.BundleVersion, DecisionMS: verdict.DecisionMS,
+		BundleVersion: now.version, DecisionMS: verdict.DecisionMS,
 	}
 }
 
 // answer asks self-protection first, then the policies, and the risk rule when
 // something does not work.
-func (e *Edge) answer(action contracts.Action, effects []contracts.Effect, findings []contracts.Finding,
+func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.Effect, findings []contracts.Finding,
 	known []string, degraded bool,
 ) (decision.Answer, *contracts.Transform) {
 	ask := func(tool contracts.Tool, effects []contracts.Effect, findings []contracts.Finding) decision.Answer {
@@ -279,8 +311,8 @@ func (e *Edge) answer(action contracts.Action, effects []contracts.Effect, findi
 		for i := range effects {
 			effects[i].Target.Labels = withoutOwn(effects[i].Target.Labels)
 		}
-		answer := e.engine.Decide(decision.Question{
-			UserID: ids.LocalUser, Connector: action.Agent.Connector, AgentProduct: action.Agent.Product,
+		answer := now.engine.Decide(decision.Question{
+			UserID: e.who.Load().UserID, Groups: e.who.Load().Groups, Connector: action.Agent.Connector, AgentProduct: action.Agent.Product,
 			Labels: labels, FindingCategories: categories(findings), Degraded: degraded,
 			Tool: eventTool(tool), Effects: effects,
 		})
@@ -306,7 +338,7 @@ func (e *Edge) answer(action contracts.Action, effects []contracts.Effect, findi
 	if err != nil || len(left) > 0 {
 		return refused, nil
 	}
-	second := ask(tool, effectsOf(e.analyser, action.Agent.Connector, tool), nil)
+	second := ask(tool, effectsOf(now.analyser, action.Agent.Connector, tool), nil)
 	switch second.Decision {
 	case "deny":
 		return second, nil
@@ -319,9 +351,9 @@ func (e *Edge) answer(action contracts.Action, effects []contracts.Effect, findi
 }
 
 // after records what a tool did, and adds labels for what the agent has now read.
-func (e *Edge) after(ctx context.Context, action contracts.Action) (contracts.Verdict, error) {
+func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (contracts.Verdict, error) {
 	start := time.Now()
-	effects := effectsOf(e.analyser, action.Agent.Connector, *action.Tool)
+	effects := effectsOf(now.analyser, action.Agent.Connector, *action.Tool)
 	labels := readLabels(effects)
 	var findings []contracts.Finding
 	outcome := contracts.Outcome{Status: "unknown"}
@@ -358,7 +390,7 @@ func (e *Edge) after(ctx context.Context, action contracts.Action) (contracts.Ve
 			e.log.Error("the result of a search cannot be read", "action_id", action.ActionID)
 			labels = union(labels, []string{"secret"})
 		}
-		labels = union(labels, e.analyser.LabelsIn(shown.String(), folderOf(*action.Tool)))
+		labels = union(labels, now.analyser.LabelsIn(shown.String(), folderOf(*action.Tool)))
 	}
 	if hasUnknownOrigin(action, effects) {
 		// Nobody knows where this result came from.
@@ -377,8 +409,8 @@ func (e *Edge) after(ctx context.Context, action contracts.Action) (contracts.Ve
 	answer, transform := decision.Answer{Decision: "allow", ReasonCode: "policy"}, (*contracts.Transform)(nil)
 	if holds {
 		answer, transform = resultFor(content, checked, findings, func(found []contracts.Finding) decision.Answer {
-			return e.engine.Decide(decision.Question{
-				UserID: ids.LocalUser, Connector: action.Agent.Connector, AgentProduct: action.Agent.Product,
+			return now.engine.Decide(decision.Question{
+				UserID: e.who.Load().UserID, Groups: e.who.Load().Groups, Connector: action.Agent.Connector, AgentProduct: action.Agent.Product,
 				Labels: union(union(known, guessed), labels), FindingCategories: categories(found), Degraded: degraded,
 				Tool: eventTool(*action.Tool), Result: &decision.Result{Labels: labelsOf(found)},
 			})
@@ -403,7 +435,7 @@ func (e *Edge) after(ctx context.Context, action contracts.Action) (contracts.Ve
 	}
 	if verdict.Decision != "allow" {
 		enforcement := "enforced"
-		event.Verdict, event.Enforcement = eventVerdict(verdict), &enforcement
+		event.Verdict, event.Enforcement = eventVerdict(verdict, now), &enforcement
 	}
 	if err := e.record(ctx, event, union(known, labels)); err != nil {
 		verdict.Degraded = true
@@ -562,11 +594,8 @@ func (e *Edge) event(action contracts.Action, kind string, content jsontext.Valu
 	}
 	return contracts.Event{
 		SchemaVersion: contracts.Version, EventID: id, EventType: kind,
-		OccurredAt: time.Now().UTC().Format(timeFormat), TenantID: ids.LocalTenant,
-		Session: &session,
-		Actor: contracts.Actor{
-			UserID: ids.LocalUser, DeviceID: e.files.DeviceID, Groups: []string{}, IdentitySource: "os_user",
-		},
+		OccurredAt: time.Now().UTC().Format(timeFormat), TenantID: e.files.TenantID(),
+		Session: &session, Actor: *e.who.Load(),
 		Agent: &action.Agent, Checkpoint: &action.Checkpoint, ActionID: &action.ActionID,
 		Tool: tool, Content: described,
 		Details: jsontext.Value("null"),

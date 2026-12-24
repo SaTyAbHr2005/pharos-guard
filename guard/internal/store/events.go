@@ -164,7 +164,7 @@ func (s *Store) insertBufferFull(ctx context.Context, tx *sql.Tx, version string
 		EventType:     "edge_health",
 		OccurredAt:    time.Now().UTC().Format(timeFormat),
 		TenantID:      s.tenant,
-		Actor:         contracts.Actor{UserID: ids.LocalUser, DeviceID: s.device, IdentitySource: "os_user"},
+		Actor:         s.actor,
 		Details:       jsontext.Value(fmt.Sprintf(`{"kind":"buffer_full","events_dropped":%d}`, dropped)),
 	}, b)
 	return err
@@ -175,8 +175,23 @@ func (s *Store) Events(ctx context.Context, limit int) ([]contracts.Event, error
 	if limit < 1 || limit > maxRead {
 		return nil, fmt.Errorf("store: the limit must be from 1 to %d", maxRead)
 	}
-	rows, err := s.reader.QueryContext(ctx,
-		"SELECT device_sequence, event_id, ciphertext FROM events WHERE tenant_id = ? ORDER BY device_sequence DESC LIMIT ?", s.tenant, limit)
+	return s.read(ctx, "SELECT device_sequence, event_id, ciphertext FROM events WHERE tenant_id = ? ORDER BY device_sequence DESC LIMIT ?", s.tenant, limit)
+}
+
+// Unsent returns the oldest events, together at most about size bytes, but
+// always one when there is one.
+func (s *Store) Unsent(ctx context.Context, limit int, size int64) ([]contracts.Event, error) {
+	if limit < 1 || limit > maxRead {
+		return nil, fmt.Errorf("store: the limit must be from 1 to %d", maxRead)
+	}
+	return s.read(ctx, `SELECT device_sequence, event_id, ciphertext FROM (
+	SELECT device_sequence, event_id, ciphertext, sum(size) OVER (ORDER BY device_sequence) - size AS before
+	FROM (SELECT device_sequence, event_id, ciphertext, size FROM events WHERE tenant_id = ? ORDER BY device_sequence LIMIT ?)
+) WHERE before < ? ORDER BY device_sequence`, s.tenant, limit, size)
+}
+
+func (s *Store) read(ctx context.Context, query string, values ...any) ([]contracts.Event, error) {
+	rows, err := s.reader.QueryContext(ctx, query, values...)
 	if err != nil {
 		return nil, fmt.Errorf("store: the events cannot be read: %w", err)
 	}
@@ -203,6 +218,39 @@ func (s *Store) Events(ctx context.Context, limit int) ([]contracts.Event, error
 		return nil, fmt.Errorf("store: the events cannot be read: %w", err)
 	}
 	return events, nil
+}
+
+// Forget deletes events that the server has, by their numbers. With lost they
+// count as dropped, because the server never takes them.
+func (s *Store) Forget(ctx context.Context, first, last int64, lost bool) error {
+	if s.writer == nil {
+		return errReadOnly
+	}
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }() // does nothing after a commit
+	const which = " FROM events WHERE tenant_id = ? AND device_sequence BETWEEN ? AND ?"
+	var count, size, dropped int64
+	if err := tx.QueryRowContext(ctx, "SELECT count(*), coalesce(sum(size), 0)"+which, s.tenant, first, last).Scan(&count, &size); err != nil {
+		return fmt.Errorf("store: the sent events cannot be counted: %w", err)
+	}
+	if lost {
+		dropped = count
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE"+which, s.tenant, first, last); err != nil {
+		return fmt.Errorf("store: the sent events cannot be deleted: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		"UPDATE state SET waiting = waiting - ?, waiting_bytes = waiting_bytes - ?, dropped = dropped + ? WHERE tenant_id = ?",
+		count, size, dropped, s.tenant); err != nil {
+		return fmt.Errorf("store: the event counters cannot be stored: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: the sent events cannot be deleted: %w", err)
+	}
+	return nil
 }
 
 func (s *Store) seal(data []byte, sequence int64, id string) []byte {

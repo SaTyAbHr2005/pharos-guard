@@ -784,7 +784,7 @@ They live in `%USERPROFILE%\.pharos\` on Windows and `~/.pharos/` elsewhere. Pha
 | `edge.db` | Unsent events, session labels and the current bundle |
 | `install-*.json` | How the settings of an agent were changed, so that it can be undone exactly. It holds the path of that file and no part of its content |
 | `server.json` | Only on an enrolled device: the address of the server, the IDs of the company, person and device, the person's groups and the public keys for bundles |
-| `server-keys` | The device key and the fingerprint key of the company, protected like the other keys (D-028) |
+| `server-keys.json` | The device key and the fingerprint key of the company, protected like the other keys (D-028) |
 | `bundle.json` | The last bundle that was accepted, in its signed envelope |
 | `policies-known.json` | The built-in policies that this folder has already got. A newer version of Pharos adds its new ones once, and a policy that the person deleted does not come back |
 | `levels.json` | The protection levels that were recorded last |

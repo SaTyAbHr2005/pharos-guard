@@ -16,6 +16,7 @@ import (
 
 	_ "modernc.org/sqlite" // the driver named "sqlite"
 
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
 )
 
@@ -70,6 +71,11 @@ type Options struct {
 	Key       []byte // 32 bytes, encrypts the events
 	MaxEvents int    // 0 means the default
 	ReadOnly  bool
+	// UserID is the person in the events that the store makes itself. Empty means
+	// standalone mode.
+	UserID string
+	// From is a tenant whose session labels this one takes over when it is new.
+	From string
 }
 
 // Store is one open database. It is safe for use by several goroutines.
@@ -79,6 +85,8 @@ type Store struct {
 	sealer    cipher.AEAD
 	tenant    string
 	device    string
+	from      string
+	actor     contracts.Actor
 	maxEvents int64
 	maxBytes  int64
 }
@@ -120,7 +128,11 @@ func Open(ctx context.Context, options Options) (*Store, error) {
 
 	s := &Store{
 		sealer: sealer, tenant: options.TenantID, device: options.DeviceID,
-		maxEvents: int64(options.MaxEvents), maxBytes: defaultMaxBytes,
+		maxEvents: int64(options.MaxEvents), maxBytes: defaultMaxBytes, from: options.From,
+		actor: contracts.Actor{UserID: ids.LocalUser, DeviceID: options.DeviceID, Groups: []string{}, IdentitySource: "os_user"},
+	}
+	if options.UserID != "" {
+		s.actor.UserID, s.actor.IdentitySource = options.UserID, "enrolled"
 	}
 	if s.maxEvents == 0 {
 		s.maxEvents = defaultMaxEvents
@@ -241,13 +253,45 @@ func (s *Store) prepare(ctx context.Context) error {
 			return fmt.Errorf("store: the tables cannot be made: %w", err)
 		}
 	}
-	if _, err := tx.ExecContext(ctx,
+	added, err := tx.ExecContext(ctx,
 		"INSERT INTO state (tenant_id, device_id, key_check) VALUES (?, ?, ?) ON CONFLICT (tenant_id) DO NOTHING",
-		s.tenant, s.device, s.seal([]byte(keyCheck), 0, "key_check")); err != nil {
+		s.tenant, s.device, s.seal([]byte(keyCheck), 0, "key_check"))
+	if err != nil {
 		return fmt.Errorf("store: the key check cannot be stored: %w", err)
+	}
+	if rows, err := added.RowsAffected(); err != nil || rows > 0 && s.from != "" {
+		// Sessions that are open while a device enrols must not forget what they read.
+		_, copyErr := tx.ExecContext(ctx, `INSERT INTO sessions (tenant_id, session_id, parent_session_id, labels)
+SELECT ?, session_id, parent_session_id, labels FROM sessions WHERE tenant_id = ?`, s.tenant, s.from)
+		if err = errors.Join(err, copyErr); err != nil {
+			return fmt.Errorf("store: the sessions cannot be taken over: %w", err)
+		}
+	}
+	if s.from != "" {
+		if err := s.changeDevice(ctx, tx); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: %w", err)
+	}
+	return nil
+}
+
+// changeDevice is for a device that was taken out and enrolled again. Nobody
+// takes the events of the old one any more.
+func (s *Store) changeDevice(ctx context.Context, tx *sql.Tx) error {
+	changed, err := tx.ExecContext(ctx, `UPDATE state SET device_id = ?, key_check = ?, dropped = dropped + waiting,
+	waiting = 0, waiting_bytes = 0, last_sequence = 0 WHERE tenant_id = ? AND device_id <> ?`,
+		s.device, s.seal([]byte(keyCheck), 0, "key_check"), s.tenant, s.device)
+	if err == nil {
+		var rows int64
+		if rows, err = changed.RowsAffected(); err == nil && rows > 0 {
+			_, err = tx.ExecContext(ctx, "DELETE FROM events WHERE tenant_id = ?", s.tenant)
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("store: the new device cannot be stored: %w", err)
 	}
 	return nil
 }

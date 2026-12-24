@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
@@ -58,6 +59,14 @@ type Status struct {
 	Connectors    []ConnectorStatus `json:"connectors"`
 	KeysProtected string            `json:"keys_protected"`
 	Events        EventsStatus      `json:"events"`
+	Server        *ServerStatus     `json:"server"` // nil in standalone mode
+}
+
+// ServerStatus says how the device and its server get along.
+type ServerStatus struct {
+	Address     string  `json:"address"`
+	LastContact *string `json:"last_contact"`
+	Problem     *string `json:"problem"`
 }
 
 // ConnectorStatus says how well one installed connector protects.
@@ -93,7 +102,13 @@ func (e *Edge) Serve(ctx context.Context, listener net.Listener) error {
 	go func() { failed <- server.Serve(listener) }()
 	watch, stop := context.WithCancel(ctx)
 	watched := make(chan struct{})
-	go func() { defer close(watched); e.watchConnectors(watch) }()
+	go func() {
+		defer close(watched)
+		var both sync.WaitGroup
+		both.Go(func() { e.watchConnectors(watch) })
+		both.Go(func() { e.syncWithServer(watch) })
+		both.Wait()
+	}()
 	defer func() { stop(); <-watched }() // the database closes after this
 	select {
 	case err := <-failed:
@@ -189,12 +204,16 @@ func (e *Edge) serveDecide(w http.ResponseWriter, r *http.Request) {
 func (e *Edge) serveStatus(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), decisionTime)
 	defer cancel()
+	now := e.rules.Load()
 	status := Status{
-		Status: "ok", Mode: "standalone", StartedAt: e.started.UTC().Format(timeFormat),
+		Status: "ok", Mode: "standalone", BundleVersion: now.version, Server: e.serverStatus(), StartedAt: e.started.UTC().Format(timeFormat),
 		PolicyIDs: []string{}, Connectors: e.connectorStatus(), KeysProtected: e.files.KeysProtected,
 	}
-	for _, policy := range e.files.Policies {
+	for _, policy := range now.policies {
 		status.PolicyIDs = append(status.PolicyIDs, policy.ID)
+	}
+	if status.Server != nil {
+		status.Mode = "enrolled"
 	}
 	health, err := e.store.Health(ctx)
 	if err != nil {

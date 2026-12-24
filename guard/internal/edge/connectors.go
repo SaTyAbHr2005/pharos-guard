@@ -151,22 +151,24 @@ func (e *Edge) noteConnectors(ctx context.Context) error {
 }
 
 func (e *Edge) recordChange(ctx context.Context, what change) error {
+	_, err := e.note(ctx, "connector_changed", what)
+	return err
+}
+
+// note records something that is not an action of an agent.
+func (e *Edge) note(ctx context.Context, kind string, what any) (contracts.Event, error) {
 	id, err := ids.New("evt")
 	if err != nil {
-		return err
+		return contracts.Event{}, err
 	}
 	details, err := json.Marshal(what)
 	if err != nil {
-		return err
+		return contracts.Event{}, err
 	}
-	_, err = e.store.Record(ctx, contracts.Event{
-		SchemaVersion: contracts.Version, EventID: id, EventType: "connector_changed",
-		OccurredAt: time.Now().UTC().Format(timeFormat), TenantID: ids.LocalTenant,
-		Actor: contracts.Actor{
-			UserID: ids.LocalUser, DeviceID: e.files.DeviceID, Groups: []string{}, IdentitySource: "os_user",
-		},
+	return e.store.Record(ctx, contracts.Event{
+		SchemaVersion: contracts.Version, EventID: id, EventType: kind,
+		OccurredAt: time.Now().UTC().Format(timeFormat), TenantID: e.files.TenantID(), Actor: *e.who.Load(),
 		Effects: []contracts.Effect{}, Findings: []contracts.Finding{}, Labels: []string{}, LabelsAdded: []string{},
 		Details: details,
 	}, nil)
-	return err
 }
