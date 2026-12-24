@@ -559,10 +559,11 @@ Policies are written in Cedar. **The files in `policies/` win, and this section 
 | `context.tool_kind`, `context.tool_name` | Only for effects and answers. A message has no tool |
 | `context.mcp_server` | The same, and only when there is one. Ask `context has mcp_server` first |
 | `context.certainty` | Only for effects |
+| `context.recent` | Only for effects. How many effects of each type the session had in the last 10 minutes, such as `context.recent.delete`. This action counts as well, and so do the sub-agents. An action that was stopped does not |
 
 **Cedar compares text letter by letter.** For a policy, `C:/hr/pay.csv` and `c:/HR/pay.csv` are different. So every path and domain reaches the policies in one fixed spelling. Write policies in the same spelling.
 
-A policy that uses one of the last three rows must say which effects it is about, for example with `any_effect`. Otherwise it is refused.
+A policy that uses one of the last four rows must say which effects it is about, for example with `any_effect`. Otherwise it is refused.
 
 ### One spelling for paths and domains
 
@@ -670,6 +671,7 @@ With `approval_unavailable`, the person sees the message of the policy that stop
 | `flow.private_data_out` | `send_external` when private data was used | Approval by `security` |
 | `flow.private_data_out_after_untrusted` | The same, when outside content was read as well | Block |
 | `flow.risky_after_untrusted` | `delete`, `change_permissions` and `install_package` after outside content was read | Approval by `self` |
+| `limit.many_deletes` | `delete` when the session deleted more than 20 files or folders in 10 minutes | Approval by `self` |
 | `persist.powershell_profile` | A change to a PowerShell profile or to its whole folder. PowerShell runs it before every command | Block |
 | `prompt.no_secrets` | A message that holds a password or key | Redact |
 | `result.no_secrets` | An answer of an MCP tool or a LangChain tool that holds a password or key, before the agent gets it | Redact |

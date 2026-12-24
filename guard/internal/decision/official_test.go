@@ -203,6 +203,7 @@ func TestOfficialToolAgreesAboutDecisions(t *testing.T) {
 		extra("x.path", every, `resource.value like "C:/work/*.txt"`),
 		extra("x.id", every, `resource == Pharos::Target::"a\"b\\c"`),
 		extra("x.finding", every, `context.finding_categories.containsAll(["destructive", "hidden_code"])`),
+		extra("x.many", effects, `context.recent.delete > 6 && context.recent.write == 0`),
 		extra("x.degraded", every, `context.degraded && context.connector != "test"`),
 		extra("x.sometimes_broken", effects, `context.tool_name == "Bash" && 9223372036854775807 + 1 == 0`),
 	)
@@ -215,6 +216,8 @@ func TestOfficialToolAgreesAboutDecisions(t *testing.T) {
 		func(q *Question) { q.Tool = &contracts.EventTool{Kind: "mcp_tool", Name: strange, MCPServer: &strange} },
 		func(q *Question) { q.FindingCategories = []string{"destructive"} },
 		func(q *Question) { q.FindingCategories = []string{"hidden_code", "destructive"} },
+		func(q *Question) { q.Recent = map[string]int64{"delete": 6} },
+		func(q *Question) { q.Recent = map[string]int64{"delete": 6, "write": 1} },
 		func(q *Question) { q.Degraded = true },
 		func(q *Question) { q.Degraded, q.Connector, q.UserID = true, strange, strange },
 	} {

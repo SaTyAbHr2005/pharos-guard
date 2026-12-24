@@ -35,6 +35,7 @@ type Question struct {
 	Labels            []string // what the session has touched so far
 	FindingCategories []string
 	Degraded          bool
+	Recent            map[string]int64 // effects of the session just now, without this action
 	Tool              *contracts.EventTool
 	Effects           []contracts.Effect
 	Prompt            *Prompt
@@ -121,6 +122,28 @@ func (e *Engine) trySilent(requests []request, answer Answer) []string {
 	return unique(changed)
 }
 
+// Count returns how many effects of each type there are.
+func Count(effects []contracts.Effect) map[string]int64 {
+	counts := map[string]int64{}
+	for _, effect := range effects {
+		counts[effect.Type]++
+	}
+	return counts
+}
+
+// recent counts this action as well. Every type is there, so that a policy can
+// ask about it without a check.
+func (e *Engine) recent(q Question) cedar.Record {
+	own, all := Count(q.Effects), cedar.RecordMap{}
+	for uid, action := range e.actions {
+		if action.Parents.Contains(anyEffect) {
+			kind := string(uid.ID)
+			all[cedar.String(kind)] = cedar.Long(max(q.Recent[kind], 0) + own[kind])
+		}
+	}
+	return cedar.NewRecord(all)
+}
+
 // request is one question for Cedar, with the entities it is about.
 type request struct {
 	cedar.Request
@@ -205,6 +228,9 @@ func (e *Engine) requests(q Question) ([]request, []string, bool) {
 		if q.Tool.MCPServer != nil {
 			context["mcp_server"] = cedar.String(*q.Tool.MCPServer)
 		}
+	}
+	if isEffect {
+		context["recent"] = e.recent(q)
 	}
 	var requests []request
 	for _, effect := range effects {

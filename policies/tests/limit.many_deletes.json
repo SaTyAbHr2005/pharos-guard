@@ -1,0 +1,683 @@
+[
+  {
+    "name": "Deleting 21 files at once needs a yes from the person",
+    "given": {
+      "effects": [
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/1.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/2.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/3.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/4.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/5.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/6.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/7.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/8.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/9.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/10.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/11.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/12.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/13.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/14.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/15.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/16.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/17.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/18.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/19.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/20.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/21.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "approvers": [
+        "self"
+      ],
+      "policy_ids": [
+        "limit.many_deletes"
+      ]
+    }
+  },
+  {
+    "name": "Deleting 20 files is allowed",
+    "given": {
+      "effects": [
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/1.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/2.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/3.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/4.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/5.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/6.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/7.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/8.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/9.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/10.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/11.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/12.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/13.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/14.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/15.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/16.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/17.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/18.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/19.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "delete",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/20.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "allow",
+      "policy_ids": [
+        "base.allow"
+      ]
+    }
+  },
+  {
+    "name": "Writing many files is allowed",
+    "given": {
+      "effects": [
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/1.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/2.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/3.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/4.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/5.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/6.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/7.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/8.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/9.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/10.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/11.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/12.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/13.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/14.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/15.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/16.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/17.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/18.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/19.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/20.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/21.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/22.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/23.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/24.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/25.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/26.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/27.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/28.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/29.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": {
+            "kind": "path",
+            "value": "C:/work/old/30.txt",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "allow",
+      "policy_ids": [
+        "base.allow"
+      ]
+    }
+  }
+]
