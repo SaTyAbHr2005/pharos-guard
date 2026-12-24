@@ -35,14 +35,19 @@ func SignIn(ctx context.Context, folder, name string, server Server, browser fun
 		Handler: callback(ctx, listener.Addr().String(), answers), ReadHeaderTimeout: 5 * time.Second, ErrorLog: log.New(io.Discard, "", 0),
 	}
 	go func() { _ = back.Serve(listener) }()
-	defer back.Close()
+	defer stop(back)
 
 	client := plainClient(isHere(server.URL))
 	client.CheckRedirect = nil // the SDK then follows one only on the same server
 	redirect := "http://" + listener.Addr().String() + "/callback"
+	var failed error // the SDK tries again by itself, but the person is asked only once
 	config := &auth.AuthorizationCodeHandlerConfig{
 		RedirectURL: redirect, RequestRefreshToken: true, Client: client,
 		AuthorizationCodeFetcher: func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
+			if failed != nil && !signedIn {
+				return nil, failed
+			}
+			failed = errors.New("the sign-in did not succeed")
 			// The server chose this address, so it must not start a program.
 			if err := checkURL(args.URL, isHere(server.URL)); err != nil {
 				return nil, errors.New("the server sent an address for the sign-in that is not safe")
@@ -53,7 +58,8 @@ func SignIn(ctx context.Context, folder, name string, server Server, browser fun
 			select {
 			case answer := <-answers:
 				if answer.Code == "" {
-					return nil, errors.New("the sign-in was refused")
+					failed = errors.New("the sign-in was refused")
+					return nil, failed
 				}
 				return answer, nil
 			case <-ctx.Done():
@@ -86,6 +92,16 @@ func SignIn(ctx context.Context, folder, name string, server Server, browser fun
 		return false, err
 	}
 	return signedIn, session.Close()
+}
+
+// stop ends the server after the browser has the whole page. A browser can also
+// hold a connection open without asking anything, so it does not wait for long.
+func stop(server *http.Server) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if server.Shutdown(ctx) != nil {
+		_ = server.Close()
+	}
 }
 
 // callback waits for the browser to come back. The SDK checks that the answer

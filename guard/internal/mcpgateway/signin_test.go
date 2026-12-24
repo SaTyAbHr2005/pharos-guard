@@ -3,6 +3,7 @@ package mcpgateway_test
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -96,7 +97,10 @@ func person(t *testing.T, change func(url.Values)) func(string) error {
 				t.Error(err)
 				return
 			}
-			response.Body.Close()
+			defer response.Body.Close()
+			if page, err := io.ReadAll(response.Body); err != nil || !strings.HasSuffix(string(page), "where you started.") {
+				t.Errorf("the browser got %q, %v", page, err)
+			}
 		}()
 		return nil
 	}
@@ -133,8 +137,13 @@ func TestSignInThatFails(t *testing.T) {
 		"the person refuses":   func(q url.Values) { q.Del("code"); q.Set("error", "access_denied") },
 		"somebody else's code": func(q url.Values) { q.Set("state", "wrong") },
 	} {
-		if signedIn, err := SignIn(t.Context(), s.folder, "crm", server, person(t, change)); err == nil || signedIn {
-			t.Errorf("%s: %v, %v", name, signedIn, err)
+		opened, answer := 0, person(t, change)
+		signedIn, err := SignIn(t.Context(), s.folder, "crm", server, func(address string) error {
+			opened++
+			return answer(address)
+		})
+		if err == nil || signedIn || opened != 1 {
+			t.Errorf("%s: %v, %v, the browser opened %d times", name, signedIn, err, opened)
 		}
 	}
 	if web.count != 0 {
