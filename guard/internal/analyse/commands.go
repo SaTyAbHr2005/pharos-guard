@@ -1513,6 +1513,20 @@ func (r *reader) other(c call) {
 func packs(r *reader, c call) {
 	r.add("execute", "command", c.name, partial)
 	r.arguments(c.args, searched)
+	for _, w := range c.args {
+		for _, form := range r.starters(w) { // it may be the target
+			r.add("change_persistence", "path", form, partial)
+		}
+	}
+}
+
+// starters returns the forms of a path that something reads when it starts.
+func (r *reader) starters(w shell.Word) []string {
+	forms, _, ok := r.tryLocate(w)
+	if !ok {
+		return nil
+	}
+	return slices.DeleteFunc(forms, func(form string) bool { return !startsAgain(form) })
 }
 
 // publishes finds the many ways to upload a package or an image.

@@ -3,9 +3,11 @@
 package analyse
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -285,8 +287,44 @@ func (r *reader) mcp(tool contracts.Tool) {
 	}
 	if r.added == 0 {
 		r.add("execute", "unknown", name, unknown)
+		return
+	}
+	r.startupFiles(tool.Input)
+}
+
+// startupFiles looks for the path of a startup file in the input of a tool that
+// changes something. Which field holds a path is not known.
+func (r *reader) startupFiles(input jsontext.Value) {
+	if !slices.ContainsFunc(r.effects, func(e contracts.Effect) bool { return e.Type == "write" }) {
+		return
+	}
+	decoder := jsontext.NewDecoder(bytes.NewReader(input))
+	for {
+		token, err := decoder.ReadToken()
+		if err != nil {
+			return // the end. An input that nobody can read was refused before
+		}
+		if token.Kind() != '"' {
+			continue
+		}
+		text := strings.ReplaceAll(token.String(), `\`, "/")
+		if len(text) > maxPathText || !likePath.MatchString(text) || !startsAgain(path.Clean("/"+strings.TrimRight(text, " ./"))) {
+			continue
+		}
+		forms, labels, ok := r.tryLocate(plain(text))
+		if !ok {
+			forms = []string{strings.ToLower(text)}
+		}
+		for _, form := range forms {
+			r.add("change_persistence", "path", form, partial, labels...)
+		}
 	}
 }
+
+const maxPathText = 1024
+
+// likePath matches C:/x, /x, ~/x, $HOME/x and x/y, and not a sentence about a path.
+var likePath = regexp.MustCompile(`\A(?:[A-Za-z]:|[/~.$%]|[^\s/]+/)[^\r\n]*\z`)
 
 func (r *reader) fileTool(in fields, typ string) {
 	for _, field := range []string{"file_path", "path", "notebook_path"} {
@@ -624,6 +662,8 @@ func meets[T any](a, b []T, many func(T) bool, same func(x, y T) bool) bool {
 // again matches files that a system or program reads by itself when it starts.
 var again = regexp.MustCompile(`(?i)(/(\.bashrc|\.bash_profile|\.bash_login|\.bash_logout|\.bash_aliases|\.profile|\.zshrc|\.zprofile|\.zshenv|\.zlogin|[^/]*profile\.ps1|config\.fish)` +
 	`|/\.git/hooks(/.*)?|/\.git/config(\.worktree)?|/\.gitconfig|/\.config/git/config|/\.husky/.*|/\.ssh/authorized_keys2?|/programs/startup(/.*)?|/launch(agents|daemons)(/.*)?|/systemd/(system|user)(/.*)?|/autostart/.*|/spool/cron(/.*)?` +
+	// The whole folder of a PowerShell profile. A new one brings a new profile.
+	`|/(documents|\.config)/(windows)?powershell|/windowspowershell/v1\.0|/powershell/[0-9][^/]*` +
 	`|^/etc/(cron[^/]*|profile|bash\.bashrc|zshrc|rc\.local|init\.d|profile\.d|ld\.so\.preload)(/.*)?)$`)
 
 func startsAgain(path string) bool { return again.MatchString(path) }
