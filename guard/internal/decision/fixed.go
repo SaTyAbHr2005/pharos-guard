@@ -25,6 +25,25 @@ var (
 	}
 )
 
+// Texts for the hook command, which decides alone when the edge does not answer.
+var (
+	notRunningDeny = contracts.Message{
+		What: "Pharos stopped this action.",
+		Why:  "Pharos is not running, so only reading is allowed right now.",
+		Next: "Start it with: pharos-edge run. Or ask the person who manages Pharos.",
+	}
+	notRunningNotice = contracts.Message{
+		What: "Pharos is not running, so nothing is checked or recorded properly.",
+		Why:  "Only reading is allowed until it runs again.",
+		Next: "Start it with: pharos-edge run. Or ask the person who manages Pharos.",
+	}
+	secretInMessage = contracts.Message{
+		What: "Pharos stopped this message.",
+		Why:  "It contains a password or key, and Pharos is not running.",
+		Next: "Send the cleaned version, and change the password or key if it was real.",
+	}
+)
+
 // SelfProtection is the answer to an action that touches Pharos itself. No
 // policy is asked, so no policy can switch it off.
 func SelfProtection(labels []string) Answer {
@@ -49,6 +68,34 @@ func RiskRule(effects []contracts.Effect, labels []string) Answer {
 	if len(effects) > 0 && !slices.ContainsFunc(effects, func(effect contracts.Effect) bool { return !reads(effect) }) {
 		answer.Decision, answer.Approvers = "allow", nil
 		message = degradedNotice
+	}
+	answer.Message = &message
+	return answer
+}
+
+// PromptRiskRule decides about a person's message when a part of Pharos does not
+// work. A message that nobody could check for passwords is stopped.
+func PromptRiskRule(checked bool, labels []string) Answer {
+	answer := Answer{ReasonCode: "degraded", PolicyIDs: []string{}, SilentPolicyIDs: []string{}, Labels: labels}
+	message := degradedDeny
+	answer.Decision = "deny"
+	if checked {
+		answer.Decision, message = "allow", degradedNotice
+	}
+	answer.Message = &message
+	return answer
+}
+
+// NotRunning puts the right text on an answer that the hook command gave alone.
+func NotRunning(answer Answer, secret bool) Answer {
+	message := notRunningNotice
+	switch {
+	case answer.ReasonCode != "degraded":
+		return answer // self-protection has its own text
+	case secret:
+		answer.Decision, answer.Approvers, message = "deny", nil, secretInMessage
+	case answer.Decision == "deny":
+		message = notRunningDeny
 	}
 	answer.Message = &message
 	return answer
