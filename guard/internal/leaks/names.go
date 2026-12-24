@@ -272,7 +272,10 @@ var (
 	call      = regexp.MustCompile(`^[&*!]?[A-Za-z_$][\w$]*(?:(?:(?:\.|->|::)[A-Za-z_$][\w$]*)+\(|\((?:\)|["'A-Za-z_]|$))`)
 	index     = regexp.MustCompile(`^[&*]?[A-Za-z_$][\w$.]*\[(?:["':]\w|\d+\]|\w+\]$)`)
 	member    = regexp.MustCompile(`^[&*!]?[A-Za-z_$][\w$]*(?:(?:\.|->|::|\?\.)[A-Za-z_$][\w$]*)+$`)
-	owner     = regexp.MustCompile(`^[&*!]?(?:self|this|config|cfg|settings|args|opts|options|props|req|request|env|user|params|data|ctx)\W`)
+	// Keys that the documentation of AWS uses, and the names in minified code.
+	example  = regexp.MustCompile(`^(?:A[KS]IA[A-Z0-9]{9}EXAMPLE|[A-Za-z0-9/+]{30}EXAMPLEKEY)$`)
+	minified = regexp.MustCompile(`^(?:[A-Za-z_$]{1,2}|void 0|![01])$`)
+	owner    = regexp.MustCompile(`^[&*!]?(?:self|this|config|cfg|settings|args|opts|options|props|req|request|env|user|params|data|ctx)\W`)
 )
 
 func set(words string) map[string]bool {
@@ -315,7 +318,7 @@ func harmless(value string, quoted bool) bool {
 		return true
 	case strings.Trim(value, "*") == "", len(value) > 2 && strings.Trim(value, "xX*.-_#?") == "":
 		return true
-	case nothing[strings.Trim(lower, "[]()<>")], typeName(value), yours.MatchString(value):
+	case nothing[strings.Trim(lower, "[]()<>")], typeName(value), yours.MatchString(value), example.MatchString(value):
 		return true
 	case reference.MatchString(value), settings.MatchString(value), template.MatchString(value):
 		return true
@@ -331,6 +334,10 @@ func harmless(value string, quoted bool) bool {
 func isSecret(name, text string, v value) bool {
 	content := text[v.start:v.end]
 	if harmless(content, v.quoted) {
+		return false
+	}
+	// {token:e,password:t} and n.password=e
+	if !v.quoted && v.start > 0 && (text[v.start-1] == ':' || strings.Contains(name, ".")) && minified.MatchString(content) {
 		return false
 	}
 	if !v.quoted && v.start > 0 && text[v.start-1] == ' ' && sentence[strings.ToLower(content)] {
