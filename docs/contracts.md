@@ -628,6 +628,7 @@ The schema cannot catch a misspelled label or site inside a rule, because both a
 5. When Pharos cannot see what a command does: naming the folder `.pharos` in it.
 6. Commands that stop programs and name Pharos, a part of `pharos-edge`, a pattern that fits it, its process number or its port.
 7. Every use of `pharos-edge` by an agent except `hook`, `status` and `policy`.
+8. Changing what starts Pharos at sign-in: its unit for systemd, its launch agent, and its value in the `Run` key of the Windows registry. This also covers `systemctl` and `launchctl` when they name Pharos, deleting the whole key or a folder above it, and the key in which Windows switches such programs off. Reading all of these stays allowed. A command that changes the `Run` key has to name another value with `/v` or `-Name`. Otherwise it is stopped, because it could mean Pharos.
 
 It cannot see everything. A script or a program written for this can still stop Pharos, because an agent has the same rights as the person. Then the connectors allow only reading.
 

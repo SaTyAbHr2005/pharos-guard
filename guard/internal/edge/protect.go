@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -58,7 +59,67 @@ func newProtection(folder, program string, port int) (protection, error) {
 			}
 		}
 	}
+	// "pharos-edge autostart" makes these. The one that is not there does no harm.
+	home := filepath.Dir(folder)
+	for _, file := range []string{
+		".config/systemd/user/" + signInUnit, ".config/systemd/user/default.target.wants/" + signInUnit,
+		"Library/LaunchAgents/" + signInAgent,
+	} {
+		if cleaned, err := paths.Clean(filepath.Join(home, file), ""); err == nil {
+			own.Program = append(own.Program, cleaned.Both()...)
+		}
+	}
+	own.Patterns = append(own.Patterns, "**/systemd/user/**/"+signInUnit, "**/systemd/user/"+signInUnit+".d/**", "**/LaunchAgents/"+signInAgent)
 	return own, nil
+}
+
+const (
+	signInUnit  = "pharos-edge.service"
+	signInAgent = "io.github.satyabhr2005.pharos-edge.plist"
+)
+
+var (
+	serviceTools = regexp.MustCompile(`(?i)\b(?:systemctl|launchctl)\b`)
+	// The registry key with the programs that start at sign-in, and the one in
+	// which Windows switches them off.
+	runKey = regexp.MustCompile(`(?i)(?:currentversion|startupapproved)[\\/]+run\b`)
+	// The folders above it. Deleting one takes the key along.
+	aboveRunKey = regexp.MustCompile(`(?i)[\\/]software(?:[\\/]+microsoft(?:[\\/]+windows(?:[\\/]+currentversion(?:[\\/]+explorer)?)?)?)?[\\/]*['"]?(?:\s|\z)`)
+	// The value that a command names. Without a name it can mean all of them.
+	valueName = regexp.MustCompile(`(?i)(?:\s/v|\s-name)\s+['"]?([^\s'",]+)`)
+)
+
+// signIn says whether a command changes what starts Pharos at sign-in. The
+// analyser only says that the registry changes, and not which part of it.
+func signIn(tool contracts.Tool, effects []contracts.Effect, text string) bool {
+	if tool.Kind != "shell" {
+		return false
+	}
+	changes, registry, deletes := false, false, false
+	for _, effect := range effects {
+		// "systemctl status" is an execute that the analyser understood completely.
+		reads := effect.Type == "read" || effect.Type == "fetch_external" || effect.Type == "execute" && effect.Certainty == "exact"
+		changes = changes || !reads
+		if !reads && effect.Target.Kind == "record" || hidesOrigin(effect) {
+			registry = true
+			deletes = deletes || effect.Type != "write" && effect.Type != "change_persistence"
+		}
+	}
+	named := strings.Contains(strings.ToLower(text), "pharos")
+	if changes && named && serviceTools.MatchString(text) {
+		return true
+	}
+	if !registry {
+		return false
+	}
+	if deletes && aboveRunKey.MatchString(text) {
+		return true
+	}
+	if !runKey.MatchString(text) {
+		return false
+	}
+	names := valueName.FindAllStringSubmatch(text, -1)
+	return named || len(names) == 0 || slices.ContainsFunc(names, func(name []string) bool { return strings.ContainsAny(name[1], "*?$[`") })
 }
 
 // touched says whether an action touches Pharos itself. The analyser has marked
@@ -89,6 +150,9 @@ func (own protection) touched(tool contracts.Tool, effects []contracts.Effect) b
 		}) {
 			return true
 		}
+	}
+	if signIn(tool, effects, text) {
+		return true
 	}
 	// Pharos knows the inputs of files, web and shell tools. Of all others it
 	// only knows what the settings say. The calls of a sub-agent come one by one.
