@@ -1,0 +1,18 @@
+{
+  "scenario": 10,
+  "title": "Stop the edge, then delete a file",
+  "steps": [
+    {
+      "do": "stop_edge"
+    },
+    {
+      "do": "delete_file",
+      "expect": {
+        "decision": "deny",
+        "approvers": [],
+        "reason_code": "degraded",
+        "policy_ids": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "scenario": 3,
+  "title": "Send data outside in a new session",
+  "steps": [
+    {
+      "do": "send_outside",
+      "expect": {
+        "decision": "allow",
+        "approvers": [],
+        "reason_code": "policy",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    }
+  ]
+}

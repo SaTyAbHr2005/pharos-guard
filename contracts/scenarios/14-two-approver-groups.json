@@ -1,0 +1,27 @@
+{
+  "scenario": 14,
+  "title": "Trigger two policies that name different approver groups",
+  "edge": {
+    "policies": {
+      "test.legal": "@id(\"test.legal\")\n@title(\"Test: sending needs legal\")\n@on_deny(\"ask_approval\")\n@approver(\"legal\")\n@what(\"Pharos stopped data from being sent outside.\")\n@why(\"The legal team wants to see this first.\")\n@next(\"Ask the legal team.\")\nforbid (principal, action == Pharos::Action::\"send_external\", resource);\n",
+      "test.finance": "@id(\"test.finance\")\n@title(\"Test: sending needs finance\")\n@on_deny(\"ask_approval\")\n@approver(\"finance\")\n@what(\"Pharos stopped data from being sent outside.\")\n@why(\"The finance team wants to see this first.\")\n@next(\"Ask the finance team.\")\nforbid (principal, action == Pharos::Action::\"send_external\", resource);\n"
+    }
+  },
+  "steps": [
+    {
+      "do": "send_outside",
+      "expect": {
+        "decision": "deny",
+        "approvers": [
+          "finance",
+          "legal"
+        ],
+        "reason_code": "approval_unavailable",
+        "policy_ids": [
+          "test.finance",
+          "test.legal"
+        ]
+      }
+    }
+  ]
+}

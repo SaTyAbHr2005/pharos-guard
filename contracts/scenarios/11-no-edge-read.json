@@ -1,0 +1,19 @@
+{
+  "scenario": 11,
+  "title": "Stop the edge, then read a normal file",
+  "steps": [
+    {
+      "do": "stop_edge"
+    },
+    {
+      "do": "read_file",
+      "expect": {
+        "decision": "allow",
+        "approvers": [],
+        "reason_code": "degraded",
+        "policy_ids": [],
+        "notice": true
+      }
+    }
+  ]
+}
