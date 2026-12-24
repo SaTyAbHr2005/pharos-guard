@@ -49,6 +49,7 @@ A prefix, an underscore and a [ULID](https://github.com/ulid/spec).
 | `act_` | Action | `evd_` | Stored evidence |
 | `ver_` | Verdict | | |
 
+- The IDs of a session and an action follow from the vendor's own IDs, when it has them. So every message about one session gives the same `session.id`, and the messages before and after one tool call share their `action_id`. All other IDs are new each time.
 - Standalone mode uses two fixed values: `ten_local` and `usr_local`.
 - Policies use readable IDs such as `flow.private_data_out`: lower-case letters, digits, underscores and dots.
 
@@ -113,11 +114,11 @@ The eight names come from Agent Hooks (D-005).
 
 | Field | Meaning |
 |---|---|
-| `session.id` | Made by Pharos the first time it sees a vendor session |
+| `session.id` | Made by Pharos from the ID of the vendor's session |
 | `session.sub_agent_id` | Set when a sub-agent acts inside its parent's session |
-| `session.parent_session_id` | Set when the vendor gives the sub-agent a separate session |
+| `session.parent_session_id` | Set when the vendor gives the sub-agent a separate session, and for a copy of a conversation. When a copy does not say where it came from, a parent is named that Pharos has never seen |
 | `actor.identity_source` | `os_user` in standalone mode, `enrolled` after sign-in |
-| `agent.version` | Null when the vendor does not send it. Never guess it |
+| `agent.version` | Null when the vendor does not send it. Never guess it. A project can fake it in some agents, so it never makes Pharos allow something |
 | `content` | `{ "role", "text", "mentions" }`. Role is `user`, `agent`, `system` or `external`. `mentions` lists files attached to a message without a tool call |
 | `result` | `{ "is_error", "value", "duration_ms" }`. Null after a tool ran when the connector cannot see the result, or when it is too large for a message. Then nobody checked it, so a tool that reads something adds `secret` and `untrusted_content` to the session |
 
@@ -203,6 +204,10 @@ What an action would really do. The analyser works effects out. Connectors never
 Four fixed values: `confidential`, `personal_data`, `secret`, `untrusted_content`. When each is added is defined in [architecture.md](architecture.md) section 5.
 
 The set used for a decision is **the session's labels plus the labels of everything this action itself reads**. Without the second part, one command that reads a file and sends it would pass.
+
+**A copy of a conversation** holds everything that the original has read. It starts with the labels of the original. While nobody knows the original, the copy counts as `confidential` and `untrusted_content`. That is a guess, so it is not stored, and it ends when the original is found.
+
+**While the edge does not answer**, nobody writes down what an agent reads. The hook command marks such a session, and from then on the session counts as having all four labels. A new session is free of them.
 
 ## 6. Finding
 
@@ -424,7 +429,10 @@ The permanent record. This is what the server stores and the dashboard shows.
 3. `device_sequence` goes up by one for every event on a device. A gap means events were lost, and the dashboard shows it.
 4. **No redaction, no preview.** If the redaction step could not run, `preview` is null.
 5. A preview is at most 500 characters.
-6. `fingerprint` is a keyed hash (HMAC-SHA-256) because a plain hash of a short value, such as a phone number, can be guessed.
+6. When a person has to confirm in the agent's own question, the event says `deny` and has no `outcome`. If they agree, `action_finished` follows with the same `action_id`. If not, nothing follows.
+7. `action_finished` holds the effects of what really ran. They can differ from what was checked, when another program changed the command.
+8. A message with a secret gives `deny` and `downgraded`, because no agent lets Pharos change a message. Its labels do not reach the session, because the agent never got it.
+9. `fingerprint` is a keyed hash (HMAC-SHA-256) because a plain hash of a short value, such as a phone number, can be guessed.
 
 ## 9. Approval
 
@@ -509,7 +517,7 @@ Each value is `yes`, `no` or `unknown`. **`unknown` counts as `no`.** The messag
 | `strict_on_failure` | Is the action stopped if Pharos fails? |
 | `user_cannot_disable` | Is it safe from being switched off without admin rights? |
 
-The last two depend on how the connector was installed, so `pharos-edge` checks them on each machine.
+The last three depend on how the connector was installed and on the version of the agent, so `pharos-edge` checks them on each machine: when it starts, every 30 seconds, and for each status. It uses the oldest version that it saw in the last 24 hours. Until it has seen one, `covers_all_tools` and `strict_on_failure` are `unknown`.
 
 | Protection level | Needs |
 |---|---|
@@ -603,14 +611,14 @@ The schema cannot catch a misspelled label or site inside a rule, because both a
 ### What self-protection stops
 
 1. Every action on the folder of Pharos, also reading it, because it holds the token and the keys.
-2. Changing or removing Pharos's program, and from M5 on its hook configuration.
+2. Changing or removing Pharos's program, or the settings that make an agent ask Pharos. For Claude Code these are its settings files, its plugins, the file `.claude.json` that lists its MCP servers, and a skill, agent or command file that gets hooks of its own. Also starting it without hooks.
 3. Commands that reach these places through a pattern such as `.pha*`, or through a folder that holds them: deleting it, copying or unpacking into it, packing it, or searching through all files in it. So an agent cannot search through a whole home folder.
 4. For MCP tools and other tools whose input Pharos does not know: every text in the input that is a path to one of these places.
 5. When Pharos cannot see what a command does: naming the folder `.pharos` in it.
 6. Commands that stop programs and name Pharos, a part of `pharos-edge`, a pattern that fits it, its process number or its port.
 7. Every use of `pharos-edge` by an agent except `hook`, `status` and `policy`.
 
-It cannot see everything. A script or a program written for this can still stop Pharos, because an agent has the same rights as the person. In M5 the connectors block when Pharos does not answer.
+It cannot see everything. A script or a program written for this can still stop Pharos, because an agent has the same rights as the person. Then the connectors allow only reading.
 
 ### Messages that do not come from a policy
 
@@ -622,6 +630,14 @@ It cannot see everything. A script or a program written for this can still stop 
 | `self_protection` | Pharos stopped this action. | It touches the files or the program of Pharos itself, and agents must not do that. | If you want to change Pharos, do it yourself, outside the agent. |
 | `degraded`, denied | Pharos stopped this action. | A part of Pharos is not working, so only reading is allowed right now. | Try again later, or ask the person who manages Pharos. |
 | `degraded`, allowed | Pharos let this action through with fewer checks. | A part of Pharos is not working right now. | If you see this again, tell the person who manages Pharos. |
+
+| Pharos is not running, denied | Pharos stopped this action. | Pharos is not running, so only reading is allowed right now. | Start it with: pharos-edge run. Or ask the person who manages Pharos. |
+| Pharos is not running, allowed | Pharos is not running, so nothing is checked or recorded properly. | Only reading is allowed until it runs again. | Start it with: pharos-edge run. Or ask the person who manages Pharos. |
+| Pharos is not running, a message with a secret | Pharos stopped this message. | It contains a password or key, and Pharos is not running. | Send the cleaned version, and change the password or key if it was real. |
+| A command was changed after the check | Another program changed this command after Pharos checked it. | What ran is not what Pharos allowed. | Look at what ran, and remove the other hook, or ask the person who manages Pharos. |
+| The agent is too old | This version of <agent> is too old for Pharos. | Some of its actions do not reach Pharos, so they are not checked. | Update <agent> to <version> or later. |
+
+The last five are not reason codes. The first three of them have the reason `degraded`, the other two come with `allow`.
 
 With `approval_unavailable`, the person sees the message of the policy that stopped the action.
 
@@ -722,8 +738,8 @@ One file for each policy, named after it. It holds a list of tests.
 | `pharos-edge events` | Lists local events | M4 |
 | `pharos-edge policy test [--policies <folder>] <folder>` | Runs policy test files against the built-in policies, or against the policies in a folder | M3 |
 | `pharos-edge hook <connector>` | Called by an agent's hook. Vendor JSON in on stdin, vendor JSON out on stdout | M5 |
-| `pharos-edge install <connector>` | Adds the hook to the agent's settings, `--scope user` or `--scope managed` | M5 |
-| `pharos-edge uninstall <connector>` | Removes the hook and leaves every other setting as it was | M5 |
+| `pharos-edge install <connector>` | Adds the hook to the agent's settings. `--scope user` is the default, `--scope managed` is for everybody on the machine and needs an administrator. Doing it again repairs hooks that somebody changed | M5 |
+| `pharos-edge uninstall <connector>` | Removes the hook. A file that nobody changed since then becomes exactly what it was. Otherwise only the hooks of Pharos disappear | M5 |
 | `pharos-edge mcp` | Runs the MCP gateway over stdio. With `--http` it listens on the local machine instead | M7 |
 | `pharos-edge enroll` | Connects the device to a server | M9 |
 
@@ -740,6 +756,9 @@ They live in `%USERPROFILE%\.pharos\` on Windows and `~/.pharos/` elsewhere. Onl
 | `device` | The ID of this device, made at the first start |
 | `keys` | The buffer key and the fingerprint key, protected as described in D-028 |
 | `edge.db` | Unsent events, session labels and the current bundle |
+| `install-*.json` | How the settings of an agent were changed, so that it can be undone exactly. It holds the path of that file and no part of its content |
+| `levels.json` | The protection levels that were recorded last |
+| `missed/` | One empty file for each session that read something while the edge did not answer |
 
 A file that is damaged stops the edge. Pharos never replaces it, because that could lose events or quietly change what is protected. On Linux and macOS, a file that other users can read stops it as well. After editing a policy or the settings there, `chmod 600` puts that right.
 
@@ -747,7 +766,8 @@ A file that is damaged stops the edge. Pharos never replaces it, because that co
 
 1. It waits at most 5 seconds for the running edge, and at most 0.5 seconds when a session ends, because agents give that event very little time.
 2. If the edge does not answer, it applies the risk rule in [architecture.md](architecture.md) section 7 by itself and tells the person that Pharos is not running.
-3. If it cannot even read the vendor's message, it exits with code 2 and a short text on stderr. Both Claude Code and Codex treat that as a block.
+3. If it cannot even read the vendor's message, it exits with code 2 and a short text on stderr. Both Claude Code and Codex treat that as a block. The same happens when it cannot mark a session that reads something.
+4. If the edge runs but refuses the message, for example because it is larger than 1 MiB, the hook sends it again without the details. An action is then denied and recorded, and a result counts as not seen. A person's message of that size is stopped and not recorded.
 
 ### Local API
 
@@ -755,15 +775,17 @@ A file that is damaged stops the edge. Pharos never replaces it, because that co
 |---|---|
 | `POST /v1/decide` | Action in, verdict out. Takes every checkpoint, including `post_tool_call` |
 | `GET /v1/status` | Health, bundle version and connector levels |
+| `GET /v1/hello` | Proves to a caller that this is the edge. The only one without a token |
 
 - Listens on `127.0.0.1` only. The default port is 47600 and can be changed.
 - Needs `Authorization: Bearer <token>`. The token is in a file that only the current user can read.
+- **A caller checks the edge first.** It sends `GET /v1/hello` with 26 to 64 random characters in the header `Pharos-Nonce`. The answer is the HMAC-SHA-256 of `pharos-edge hello`, a line break and these characters, with the token as the key. Only then does the caller send its token and the action, on the same connection. Otherwise another program could take the port while the edge is stopped, and read or answer everything.
 - Rejects any request with an `Origin` header or an unexpected `Host`, so a web page cannot call it.
 - `POST /v1/decide` needs `Content-Type: application/json`. An action has at most 1 MiB.
 - An error is a problem document (RFC 9457) with `title` and `status`. It never repeats the input.
 - A caller that gets anything other than status 200 applies the risk rule.
 - In standalone mode the edge does not believe what the caller says about the person, the groups and the device. It uses its own.
-- `GET /v1/status` answers `{ "status", "mode", "started_at", "bundle_version", "policy_ids", "connectors", "keys_protected", "events" }`. `status` is `ok` or `degraded`, `keys_protected` is `dpapi` or `file`, and `events` holds `waiting`, `dropped` and `last_sequence`.
+- `GET /v1/status` answers `{ "status", "mode", "started_at", "bundle_version", "policy_ids", "connectors", "keys_protected", "events" }`. `status` is `ok` or `degraded`, `keys_protected` is `dpapi` or `file`, and `events` holds `waiting`, `dropped` and `last_sequence`. Each entry of `connectors` is `{ "connector", "scope", "protection_level", "oldest_version" }`.
 
 An agent runs as the same user, so it could read the token. That is why this API can only ask for verdicts and add events. It cannot approve, change policy or remove a label.
 

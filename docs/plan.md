@@ -196,13 +196,13 @@ These five connectors come first because they can be tested without a company co
 
 **Goal:** Pharos sees and controls a real Claude Code session.
 
-**Depends on:** M4. **Answer first:** F-1 to F-6. **Read first:** connectors sections 2 and 3, decisions D-017 to D-020.
+**Depends on:** M4. **Read first:** connectors sections 2 and 3, decisions D-017 to D-020.
 
 **Tasks**
 
 - [ ] M5.1 Read the source pages again and update connectors section 3
 - [ ] M5.2 Capture one real message for each event, remove private details, and save them in `testdata/`
-- [ ] M5.3 Test F-1 to F-6 and record the answers
+- [ ] M5.3 Test the open questions about Claude Code and record the answers
 - [ ] M5.4 Turn each event into an action. Send `result: null` when a result is too large, and split an MCP tool name into server and tool, because the settings name them separately
 - [ ] M5.5 Turn each verdict into Claude Code's answer, including the fallbacks
 - [ ] M5.6 Handle files mentioned with `@` and shell commands run by skills
