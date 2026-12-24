@@ -16,7 +16,12 @@ def event(kind, action=None, decision=None, status=None, **parts):
         "labels": parts.pop("labels", []),
         "labels_added": parts.pop("added", []),
         "verdict": decision
-        and {"decision": decision, "reason_code": "policy", "policy_ids": [f"rule.{decision}"]},
+        and {
+            "decision": decision,
+            "reason_code": "policy",
+            "policy_ids": [f"rule.{decision}"],
+            "degraded": False,
+        },
         "outcome": status and {"status": status, "duration_ms": 7},
     }
 
@@ -123,3 +128,19 @@ def test_the_newest_level_counts():
         ]
     )
     assert [row[:3] for row in rows] == [("dev_1", "codex", "protected"), ("dev_2", "codex", None)]
+
+
+def test_answers_that_the_agent_did_not_get():
+    decided, asked = event("action_decided", "a", "allow"), event("action_decided", "b", "deny")
+    held = event("action_finished", "a", "deny", "succeeded")
+    held["verdict"]["degraded"] = True
+    broken = event("action_finished", "b", "allow", "failed")
+    alone = event("action_finished", "c", "transform", "succeeded")
+    steps = build([decided, asked, held, broken, alone])
+    assert [(one["result"], one["asked"], one["answer"], one["degraded"]) for one in steps] == [
+        ("ran", False, "held_back", True),
+        ("failed", True, None, False),
+        ("ran", False, "cleaned", False),
+    ]
+    assert summaries([held])[0][8] is True
+    assert summaries([alone])[0][8] is False

@@ -4,8 +4,10 @@ import base64
 import json
 import re
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 import httpx
 import jwt
@@ -565,6 +567,10 @@ def test_a_huge_session_is_cut_and_not_refused(people):
 
     steps = wait_for(everything)
     assert len(steps) == 26 and len({step["action_id"] for step in steps}) == 26
+    small = people["priya"].get(path, limit=2).json()
+    assert len(small["steps"]) == 2 and small["truncated"] is True
+    for wrong in (0, 5001, "x"):
+        assert people["priya"].get(path, limit=wrong).status_code == 422
     for wrong in ("x", base64.urlsafe_b64encode(b"a b c").decode()):
         assert people["priya"].get(path, cursor=wrong).status_code == 422
     # A hacked device gives all of its events the same number.
@@ -702,13 +708,16 @@ def test_the_overview_counts(people):
         return people[name].get("/api/v1/overview", **query).json()
 
     agent, label = "agent " + new_id("ses"), "secret"
+    # The last second of yesterday belongs to yesterday.
+    today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    yesterday = (today - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     before = {name: ask(name, days=2) for name in ("priya", "leo", "sam", "gita")}
     device = people["priya"].enroll()
     sessions = [new_id("ses") for _ in range(3)]
     events = [
         device.action(sessions[0], "stopped", "deny"),
         device.action(sessions[1]),
-        {**device.action(sessions[2]), "occurred_at": now(-30 * 3600)},
+        {**device.action(sessions[2]), "occurred_at": yesterday},
     ]
     events[0]["labels"] = [label]
     for one in events:
@@ -737,6 +746,22 @@ def test_the_overview_counts(people):
     assert len(ask("leo")["days"]) == 7 and len(ask("leo", days=90)["days"]) == 90
     for wrong in (0, 91, "x"):
         assert people["leo"].get("/api/v1/overview", days=wrong).status_code == 422
+    for wrong in ("Moon/Base", "", "a b", "x" * 65, "'; DROP TABLE users"):
+        assert people["leo"].get("/api/v1/overview", zone=wrong).status_code == 422, wrong
+    there = ask("priya", days=90, zone="America/New_York")
+    assert people["leo"].get("/api/v1/overview", zone="Asia/Calcutta").status_code == 200
+    starts = [datetime.fromisoformat(day["from"]) for day in there["days"]]
+    here = [one.astimezone(ZoneInfo("America/New_York")) for one in starts]
+    assert len(here) == 90 and {(one.hour, one.minute) for one in here} == {(0, 0)}
+    assert {(b.date() - a.date()).days for a, b in pairwise(here)} == {1}
+
+
+def test_a_clock_that_is_ahead_counts_today(people):
+    before = people["ada"].get("/api/v1/overview").json()["days"][-1]["sessions"]
+    device, session = people["ada"].enroll(), new_id("ses")
+    device.send([{**device.action(session), "occurred_at": now(3 * 86_400)}])
+    story(people["ada"], session, 1)
+    assert people["ada"].get("/api/v1/overview").json()["days"][-1]["sessions"] == before + 1
 
 
 def test_the_agents_and_their_levels(people):

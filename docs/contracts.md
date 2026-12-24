@@ -926,7 +926,7 @@ The server refuses a batch when an event names another company, device or person
 
 ### `GET /sessions`
 
-Filters: `session_id`, `user_id`, `agent`, `from`, `to`, `stopped` (`true` or `false`), `limit` (1 to 200, 50 when left out) and `cursor`. The answer is `{ "sessions", "next_cursor" }`, newest first. A session is `{ "id", "parent_session_id", "user": { "id", "name" }, "device_ids", "agent", "started_at", "last_event_at", "ended_at", "stopped", "labels" }`. Previews are never in the list.
+Filters: `session_id`, `user_id`, `agent`, `from`, `to`, `stopped` (`true` or `false`), `limit` (1 to 200, 50 when left out) and `cursor`. The answer is `{ "sessions", "next_cursor" }`, newest first. A session is `{ "id", "parent_session_id", "user": { "id", "name" }, "device_ids", "agent", "started_at", "last_event_at", "ended_at", "stopped", "labels" }`. Previews are never in the list. `stopped` is true when an action or a message was stopped, or when the answer of a tool was held back.
 
 The ID of a session follows from the vendor's own (section 2). So a session can go on at another device of the same person, and stays one session. When two people have the same ID, each has a session of their own.
 
@@ -946,6 +946,9 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
   "reason_code": "policy",
   "policy_ids": ["flow.private_data_out"],
   "result": "stopped",
+  "asked": false,
+  "answer": null,
+  "degraded": false,
   "duration_ms": null,
   "labels_added": []
 }
@@ -967,9 +970,11 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
 | `unknown` | It was allowed, and no result has come |
 | `null` | Not an action |
 
+`asked` is true when the person was asked before the action, also when it then failed. `answer` is `held_back` when the agent did not get the answer of the tool, `cleaned` when something was removed from it, and otherwise null. `degraded` is true when a part of Pharos did not work during one of the checks.
+
 `policies` holds the words of the policies in these steps: `{ "<policy ID>": { "title", "what", "why", "next" } }`. The last three are null for a policy without a message. The words are the newest published ones, so they can be newer than the action. A policy that was never published by this server is left out.
 
-`events_missing` counts the numbers that are missing between the first and the last event of the session on its device. Those events were lost, or are still on their way. One answer has at most 5,000 events and about 16 MB. When there are more, `truncated` is true, and `next_cursor` gets the next part with `cursor`. An action and its result can then be in two parts, as two steps. Previews are deleted after 30 days.
+`events_missing` counts the numbers that are missing between the first and the last event of the session on its device. Those events were lost, or are still on their way. They can belong to another session of the same device, and nobody can say where in the story they were. One answer has at most `limit` events (1 to 5,000, and 5,000 when left out) and about 16 MB. When there are more, `truncated` is true, and `next_cursor` gets the next part with `cursor`. An action and its result can then be in two parts, as two steps. Previews are deleted after 30 days.
 
 ### `GET /me`
 
@@ -977,7 +982,7 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
 
 ### `GET /overview`
 
-`days` is 1 to 90, and 7 when left out. The answer is `{ "scope", "from", "days", "agents", "labels" }`. `scope` is `company` for the role `pharos-security`, and `own` for everybody else. `from` is the start of the first day. A day is 24 hours, and the last one ends now, so no time zone is needed.
+`days` is 1 to 90, and 7 when left out. `zone` is a time zone such as `Asia/Kolkata`, and `UTC` when left out. The answer is `{ "scope", "from", "days", "agents", "labels" }`. `scope` is `company` for the role `pharos-security`, and `own` for everybody else. The days are days of the calendar in that zone, and the last one is today. `from` is the start of the first day. A session from a device whose clock is ahead counts today.
 
 | Field | Holds |
 |---|---|

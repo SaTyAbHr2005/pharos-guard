@@ -1,18 +1,40 @@
 """Who is signed in, the numbers of the last days, and the agents."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Annotated, Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Query
+from starlette.exceptions import HTTPException
 
 from .callers import ADMIN, SECURITY, Services, SignedIn, write_time
 
 router = APIRouter()
 
 _MOST = 20
-_DAY = timedelta(days=1)
 _WHERE = """FROM sessions WHERE tenant_id = $1 AND ($2::text IS NULL OR user_id = $2)
-    AND last_event_at >= $3 AND last_event_at < $4"""
+    AND last_event_at >= $3"""
+# The last day has no end, for devices whose clock is ahead.
+_DAYS = """
+SELECT starts, count(session_id) AS sessions, count(session_id) FILTER (WHERE stopped) AS stopped
+FROM (SELECT starts, lead(starts) OVER (ORDER BY starts) AS ends
+    FROM unnest($3::timestamptz[]) AS starts) AS day
+LEFT JOIN sessions ON tenant_id = $1 AND ($2::text IS NULL OR user_id = $2)
+    AND last_event_at >= starts AND (ends IS NULL OR last_event_at < ends)
+GROUP BY starts ORDER BY starts"""
+
+
+def day_starts(now: datetime, days: int, zone: str) -> list[datetime]:
+    """Return when each of the last days began in a time zone.
+
+    Browsers still use old names such as Asia/Calcutta. The database does not know
+    them everywhere, and the package tzdata does. It also knows the days with 23
+    and 25 hours.
+    """
+    place = ZoneInfo(zone)
+    today = now.astimezone(place).date()
+    midnights = (today - timedelta(days=back) for back in reversed(range(days)))
+    return [datetime.combine(day, time(), place).astimezone(UTC) for day in midnights]
 
 
 @router.get("/me")
@@ -35,42 +57,44 @@ async def show_me(person: SignedIn, outside: Services) -> dict[str, Any]:
 
 @router.get("/overview")
 async def show_overview(
-    person: SignedIn, outside: Services, days: Annotated[int, Query(ge=1, le=90)] = 7
+    person: SignedIn,
+    outside: Services,
+    days: Annotated[int, Query(ge=1, le=90)] = 7,
+    zone: Annotated[str, Query(max_length=64, pattern=r"^[A-Za-z0-9_+/-]+$")] = "UTC",
 ) -> dict[str, Any]:
     """Count sessions. No names of people, and nothing for each person."""
     everybody = SECURITY in person.roles
-    end = datetime.now(UTC)
-    start = end - days * _DAY
-    asked = (person.tenant_id, None if everybody else person.user_id, start, end)
+    who = (person.tenant_id, None if everybody else person.user_id)
+    try:
+        starts = day_starts(datetime.now(UTC), days, zone)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        raise HTTPException(422, "This time zone is not known.") from None
+    start = starts[0]
     async with outside.database.company(person.tenant_id) as connection:
-        found = await connection.fetch(
-            f"""SELECT floor(extract(epoch FROM last_event_at - $3) / 86400)::int AS day,
-                    count(*) AS sessions, count(*) FILTER (WHERE stopped) AS stopped
-                {_WHERE} GROUP BY 1""",  # noqa: S608
-            *asked,
-        )
+        found = await connection.fetch(_DAYS, *who, starts)
         agents = await connection.fetch(
             f"""SELECT agent, count(*) AS sessions, count(*) FILTER (WHERE stopped) AS stopped
                 {_WHERE} GROUP BY agent ORDER BY sessions DESC, agent LIMIT {_MOST}""",  # noqa: S608
-            *asked,
+            *who,
+            start,
         )
         labels = await connection.fetch(
             f"""SELECT label, count(*) AS sessions
                 FROM (SELECT unnest(labels) AS label {_WHERE}) AS one
                 GROUP BY label ORDER BY sessions DESC, label LIMIT {_MOST}""",  # noqa: S608
-            *asked,
+            *who,
+            start,
         )
-    known = {row["day"]: row for row in found}
     return {
         "scope": "company" if everybody else "own",
         "from": write_time(start),
         "days": [
             {
-                "from": write_time(start + day * _DAY),
-                "sessions": known[day]["sessions"] if day in known else 0,
-                "stopped": known[day]["stopped"] if day in known else 0,
+                "from": write_time(row["starts"]),
+                "sessions": row["sessions"],
+                "stopped": row["stopped"],
             }
-            for day in range(days)
+            for row in found
         ],
         "agents": [dict(row) for row in agents],
         "labels": [dict(row) for row in labels],

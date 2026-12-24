@@ -46,7 +46,7 @@ FOR SELECT USING tenant_id = getSetting('pharos_tenant_id') AND tenant_id != '' 
 )
 
 
-_MAX_EVENTS = 5000
+MOST_EVENTS = 5000
 _MAX_STORY = 16 << 20  # letters
 _SIZES = """
 SELECT device_id, device_sequence, event_id, size FROM pharos.events FINAL
@@ -138,16 +138,21 @@ class History:
         return [json.loads(line) for line in answer.splitlines()]
 
     async def session(
-        self, tenant_id: str, session_id: str, user_id: str, after: Place | None = None
+        self,
+        tenant_id: str,
+        session_id: str,
+        user_id: str,
+        after: Place | None = None,
+        most: int = MOST_EVENTS,
     ) -> Found:
         """Return a part of one person's session, in the order of each device."""
         after = after or Place()
         who = {"session_id": session_id, "user_id": user_id}
-        rows = await self.find(tenant_id, _SIZES, **who, **after._asdict(), most=_MAX_EVENTS + 1)
+        rows = await self.find(tenant_id, _SIZES, **who, **after._asdict(), most=most + 1)
         # What one answer can hold is limited, so a huge session comes in parts.
         chosen: dict[str, list[Place]] = {}
         size, end = 0, None
-        for row in rows[:_MAX_EVENTS]:
+        for row in rows[:most]:
             size += row["size"]
             if size > _MAX_STORY and end:
                 break

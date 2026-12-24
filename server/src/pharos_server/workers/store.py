@@ -137,7 +137,8 @@ def summaries(events: list[dict[str, Any]]) -> list[tuple]:
             row["ended_at"] = max(row["ended_at"] or at, at)
         outcome, verdict = event["outcome"] or {}, event["verdict"] or {}
         if verdict.get("decision") == "deny" and (
-            outcome.get("status") == "not_run" or event["event_type"] == "prompt_submitted"
+            outcome.get("status") == "not_run"
+            or event["event_type"] in ("prompt_submitted", "action_finished")
         ):
             row["stopped"] = True
         row["labels"] |= {*event["labels"], *event["labels_added"]}

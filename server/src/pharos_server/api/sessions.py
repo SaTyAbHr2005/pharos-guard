@@ -10,7 +10,7 @@ from fastapi import APIRouter, Query, Request
 from starlette.exceptions import HTTPException
 
 from ..contracts import SessionId, UserId
-from ..history import Place
+from ..history import MOST_EVENTS, Place
 from ..ids import is_valid_id
 from ..signin import Person
 from ..story import build
@@ -88,6 +88,7 @@ async def show_session(
     outside: Services,
     user_id: UserId | None = None,
     cursor: Annotated[str | None, Query(max_length=200)] = None,
+    limit: Annotated[int, Query(ge=1, le=MOST_EVENTS)] = MOST_EVENTS,
 ) -> dict[str, Any]:
     """Return the story of one session."""
     after = _story_cursor(cursor)
@@ -108,7 +109,9 @@ async def show_session(
             opened = (session_id, rows[0]["user_id"], _reason(request))
             await _write_down(connection, person, "open_session", *opened)
     row = (own or rows)[0]
-    found = await outside.history.session(person.tenant_id, session_id, row["user_id"], after)
+    found = await outside.history.session(
+        person.tenant_id, session_id, row["user_id"], after, limit
+    )
     steps = build(found.events)
     async with outside.database.company(person.tenant_id) as connection:
         words = await connection.fetch(

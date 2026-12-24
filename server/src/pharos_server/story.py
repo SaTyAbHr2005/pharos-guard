@@ -46,6 +46,9 @@ def _step(kind: str, event: dict[str, Any]) -> dict[str, Any]:
         "reason_code": verdict.get("reason_code"),
         "policy_ids": verdict.get("policy_ids", []),
         "result": _result(event) if kind == "action" else None,
+        "asked": kind == "action" and _result(event) == "asked",
+        "answer": _answer(event) if event["event_type"] == "action_finished" else None,
+        "degraded": verdict.get("degraded", False),
         "duration_ms": outcome.get("duration_ms"),
         "labels_added": event["labels_added"],
     }
@@ -68,5 +71,13 @@ def _finish(step: dict[str, Any], event: dict[str, Any]) -> None:
     step["effects"] = event["effects"] or step["effects"]  # of what really ran
     step["labels_added"] = sorted({*step["labels_added"], *event["labels_added"]})
     verdict = event["verdict"]
-    if verdict is not None:  # the answer of the tool was held back or cleaned
+    if verdict is not None:
+        step["answer"] = _answer(event)
+        step["degraded"] = step["degraded"] or verdict["degraded"]
         step["policy_ids"] = list(dict.fromkeys([*step["policy_ids"], *verdict["policy_ids"]]))
+
+
+def _answer(event: dict[str, Any]) -> str | None:
+    """Say what happened to the answer of a tool on its way to the agent."""
+    decision = (event["verdict"] or {}).get("decision")
+    return {"deny": "held_back", "transform": "cleaned"}.get(decision)
