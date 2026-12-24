@@ -239,7 +239,7 @@ A quiet line under the title always says what is shown: "Your own sessions" or "
 - Works from 360 px wide. No sideways scrolling, except inside a long command.
 - Everything works with the keyboard, with a visible focus ring of 2 px and a link to skip the navigation.
 - WCAG 2.2 AA. Checked with axe on every page in light and dark, and by hand with the keyboard.
-- Lighthouse performance of 90 or more on every page. **Measured on 24 December 2026** on one computer, with an empty cache and Lighthouse's slow phone: 98 or 99 for speed and 100 for accessibility on the six pages.
+- Lighthouse performance of 90 or more on every page. **Measured on 24 December 2026** on one computer, with an empty cache and Lighthouse's slow phone: 96 to 99 for speed and 100 for accessibility on the six pages.
 - A strict content security policy without `unsafe-inline` for scripts.
 - Works with text at 200% and with reduced motion.
 - Reads well when printed: a story is one document in black on white.

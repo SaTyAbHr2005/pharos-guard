@@ -51,7 +51,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M7 | [MCP gateway](#m7-mcp-gateway) | M4 | Done 24 December 2026 |
 | M8 | [Python SDK and LangChain](#m8-python-sdk-and-langchain) | M4 | Done 24 December 2026 |
 | M9 | [Control plane](#m9-control-plane) | M5 | Done 24 December 2026 |
-| M10 | [Session story dashboard](#m10-session-story-dashboard) | M9 | In progress |
+| M10 | [Session story dashboard](#m10-session-story-dashboard) | M9 | Done 24 December 2026 |
 | M11 | [Stage 1 check](#m11-stage-1-check) | M5 to M10 | Not started |
 | **Stage 2** | **Detection** | | |
 | M12 | [Pretend company](#m12-pretend-company) | M11 | Not started |
@@ -335,19 +335,21 @@ These five connectors come first because they can be tested without a company co
 **Tasks**
 
 - [x] M10.1 Study 5 to 10 real products and write `DESIGN.md`: concept, references, colours, type, layout, motion, visuals, components, experience and quality bar. No screen is built before this exists
-- [ ] M10.2 Create the Next.js project and add it to `scripts/check.py`
-- [ ] M10.3 Add sign-in and roles, and the endpoints that the overview and the agent list need
-- [ ] M10.4 Build the session story timeline, the main screen
-- [ ] M10.5 Build the overview
-- [ ] M10.6 Build the agent list with protection levels
-- [ ] M10.7 Build the loading, empty, error and no-access states
-- [ ] M10.8 Check accessibility and speed
+- [x] M10.2 Create the Next.js project and add it to `scripts/check.py`
+- [x] M10.3 Add sign-in and roles, and the endpoints that the overview and the agent list need
+- [x] M10.4 Build the session story timeline, the main screen
+- [x] M10.5 Build the overview
+- [x] M10.6 Build the agent list with protection levels
+- [x] M10.7 Build the loading, empty, error and no-access states
+- [x] M10.8 Check accessibility and speed
 
 **Done when**
 
 - Someone who did not see the session can say what was asked, what the agent did and what was stopped.
 - Script code placed in a prompt or file name is shown as plain text.
 - It works at 360 px wide and with a keyboard only, meets WCAG AA contrast, and scores 90 or more for performance in Lighthouse.
+
+**How the first line was checked:** a browser test finds all three answers on the page, without opening anything. Nobody from outside the project has read a story yet. M11 is a good moment for that.
 
 ## M11: Stage 1 check
 
