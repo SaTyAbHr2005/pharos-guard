@@ -1,6 +1,7 @@
 package edge
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -196,27 +197,66 @@ func answer(w http.ResponseWriter, status int, kind string, data []byte) {
 	_, _ = w.Write(data) // the caller is gone when this fails, and then nobody can be told
 }
 
-// Ask calls a running edge. It is used by the status command.
+// ErrRefused means that something answered, but not with what was asked for.
+var ErrRefused = errors.New("the edge refused the message, or another program uses its port")
+
+// Ask gets the status of a running edge.
 func Ask(ctx context.Context, port int, token string) (Status, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		"http://127.0.0.1:"+strconv.Itoa(port)+"/v1/status", nil)
+	data, err := fromEdge(ctx, port, token, http.MethodGet, "/v1/status", nil)
 	if err != nil {
 		return Status{}, err
 	}
-	request.Header.Set("Authorization", "Bearer "+token)
-	// No proxy: the token must not leave this machine.
-	client := http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}}
-	response, err := client.Do(request)
-	if err != nil {
-		return Status{}, errors.New("the edge does not answer")
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return Status{}, errors.New("another program or another edge answers on this port")
-	}
 	var status Status
-	if err := json.UnmarshalRead(io.LimitReader(response.Body, maxRequest), &status); err != nil {
+	if err := json.Unmarshal(data, &status); err != nil {
 		return Status{}, errors.New("the answer cannot be read")
 	}
 	return status, nil
+}
+
+// Send gives an action to a running edge and returns its verdict.
+func Send(ctx context.Context, port int, token string, action contracts.Action) (contracts.Verdict, error) {
+	body, err := json.Marshal(action)
+	if err != nil {
+		return contracts.Verdict{}, errors.New("the action cannot be written as JSON")
+	}
+	data, err := fromEdge(ctx, port, token, http.MethodPost, "/v1/decide", body)
+	if err != nil {
+		return contracts.Verdict{}, err
+	}
+	verdict, err := contracts.Decode[contracts.Verdict](data)
+	if err != nil {
+		return contracts.Verdict{}, err
+	}
+	if verdict.ActionID != action.ActionID {
+		return contracts.Verdict{}, errors.New("the verdict is about another action")
+	}
+	return verdict, nil
+}
+
+func fromEdge(ctx context.Context, port int, token, method, path string, body []byte) ([]byte, error) {
+	request, err := http.NewRequestWithContext(ctx, method, "http://127.0.0.1:"+strconv.Itoa(port)+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Content-Type", "application/json")
+	client := http.Client{
+		// No proxy: the token must not leave this machine.
+		Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true},
+		// Another program on this port must not send the token somewhere else.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, errors.New("the edge does not answer")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, ErrRefused
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxRequest))
+	if err != nil {
+		return nil, errors.New("the answer cannot be read")
+	}
+	return data, nil
 }

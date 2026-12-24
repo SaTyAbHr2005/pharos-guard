@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/claudecode"
 )
 
 const usage = `Usage: pharos-edge <command>
@@ -17,6 +19,8 @@ const usage = `Usage: pharos-edge <command>
   run                                        Watch over the agents on this machine
   status                                     Show if Pharos is running, and its policies
   events [--limit <number>] [--json]         Show the newest events
+  hook claude_code                           Answer a message of Claude Code. Its settings
+                                             call this, not a person
   policy test [--policies <folder>] <folder> Run the policy test files in a folder.
                                              Without --policies, they test the
                                              built-in policies
@@ -27,6 +31,9 @@ The commands are explained in docs/contracts.md, section 13.
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if len(os.Args) == 3 && os.Args[1] == "hook" && os.Args[2] == claudecode.ID {
+		os.Exit(runHook(ctx, os.Stdin, os.Stdout, os.Stderr))
+	}
 	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
 }
 

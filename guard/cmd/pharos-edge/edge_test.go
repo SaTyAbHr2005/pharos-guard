@@ -345,3 +345,15 @@ func TestDescribeHasFiveColumns(t *testing.T) {
 		t.Errorf("got %q", columns)
 	}
 }
+
+// pretendEdge answers every request with the same text.
+func pretendEdge(t *testing.T, port int, answer string) *http.Server {
+	t.Helper()
+	listener, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, answer) })}
+	go server.Serve(listener)
+	return server
+}
