@@ -215,6 +215,7 @@
   ],
   "users": [
     {
+      "id": "327e2712-9e87-5f62-a10e-4ad00654a2dc",
       "username": "priya",
       "enabled": true,
       "email": "priya@example.com",
@@ -233,6 +234,7 @@
       ]
     },
     {
+      "id": "371c3c62-e913-5fae-97f8-3680b3f56b92",
       "username": "sam",
       "enabled": true,
       "email": "sam@example.com",
@@ -253,6 +255,7 @@
       ]
     },
     {
+      "id": "489ad832-b4df-5741-bace-765dae1662f1",
       "username": "ada",
       "enabled": true,
       "email": "ada@example.com",
@@ -273,6 +276,7 @@
       ]
     },
     {
+      "id": "5e479b55-31f2-5523-87e6-0f89738ff330",
       "username": "leo",
       "enabled": true,
       "email": "leo@example.com",

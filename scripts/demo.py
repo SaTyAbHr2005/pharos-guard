@@ -2,6 +2,8 @@
 
 Run it while "py -3.11 scripts/dev.py serve" runs. The events are made up, and
 they arrive in the same way as those of a real computer: enrolled and signed.
+Only one of them holds an answer of the agent, because no connector records
+answers yet.
 It prints the IDs of the sessions as JSON, which the browser tests use.
 """
 
@@ -86,7 +88,7 @@ class Tale:
         return like["verdict"] | {"policy_ids": list(policies), "reason_code": code}
 
     def act(self, tool: dict, text: str, effects: list, **how) -> None:  # noqa: D417
-        """Let the agent do something. how: stopped, asked, ran, labels, policies, code, seconds."""
+        """Let the agent do something. how: see the uses below."""
         action, policies = new_id("act"), how.get("policies", ())
         stopped, asked = how.get("stopped", False), how.get("asked", False)
         event = self.add(
@@ -108,7 +110,7 @@ class Tale:
         if stopped:
             event["outcome"] = {"status": "not_run", "duration_ms": None}
             return
-        if asked and not how.get("ran", False):
+        if (asked and not how.get("ran", False)) or how.get("silent", False):
             return
         labels = [one for one in how.get("labels", ()) if one not in self.labels]
         done = self.add(
@@ -122,7 +124,11 @@ class Tale:
             enforcement="enforced",
             labels_added=labels,
         )
-        done["verdict"] = self.verdict("allow")
+        held = how.get("held", False)
+        done["verdict"] = self.verdict("deny" if held else "allow", (), "degraded")
+        done["verdict"]["degraded"] = held
+        if not held:
+            done["verdict"]["reason_code"] = "policy"
         status = "failed" if how.get("failed", False) else "succeeded"
         done["outcome"] = {"status": status, "duration_ms": int(how.get("seconds", 1) * 1000)}
         self.labels += labels
@@ -160,10 +166,6 @@ def salaries(device) -> str:
         stopped=True,
         policies=("flow.private_data_out",),
     )
-    tale.answer(
-        "I could not send the list. Company policy does not allow sending confidential files to"
-        " files.example.net. You can remove the private parts, or ask for approval."
-    )
     tale.add("session_ended", 30, checkpoint="agent_shutdown")
     return tale.send()
 
@@ -198,7 +200,6 @@ def refactoring(device) -> str:
         [effect("read", "tool", "crm/find_customer", "personal_data")],
         labels=("personal_data",),
     )
-    tale.answer("Done. All tests pass, and three customers still get the old invoices.")
     return tale.send()
 
 
@@ -236,10 +237,23 @@ def password(device) -> str:
 
 
 def short(device, hours: float, product: str = "claude_code") -> str:
-    """A question and an answer."""
+    """One question and one normal action."""
     tale = Tale(device, -hours * 3600, product)
     tale.ask("How do I read a CSV file in Go?")
-    tale.answer("Use the package encoding/csv from the standard library.")
+    tale.act(READ, "go.mod", [effect("read", "path", "C:/work/shop/go.mod")])
+    return tale.send()
+
+
+def unclear(device, session: str | None = None) -> str:
+    """Actions that did not go the normal way. Two people can have the same session."""
+    tale = Tale(device, -6 * 3600)
+    tale.id = session or tale.id
+    tale.ask("Look up what the customers wrote last week.")
+    find = [effect("read", "tool", "crm/find_customer")]
+    tale.act(CRM, '{"week":51}', find, held=True)
+    many = [effect("read", "path", f"C:/work/mail/{number}.txt") for number in range(14)]
+    many.append(effect("send_external", "domain", "files.example.net", certainty="partial"))
+    tale.act(BASH, "sh collect.sh", many, silent=True)
     return tale.send()
 
 
@@ -258,8 +272,10 @@ def main() -> int:
     server = SimpleNamespace(url=url, companies={"acme": (company, issuer)})
     people = {name: live.Person(server, "acme", name) for name in ("priya", "leo", "ada")}
     priya, leo, ada = (people[name].enroll() for name in ("priya", "leo", "ada"))
+    shared = unclear(priya)
     found = {
         "company": company,
+        "shared": unclear(leo, shared),
         "priya": priya.user_id,
         "leo": leo.user_id,
         "salaries": salaries(priya),
