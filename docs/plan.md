@@ -50,7 +50,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M6 | [Codex connector](#m6-codex-connector) | M5 | Done 24 December 2026 |
 | M7 | [MCP gateway](#m7-mcp-gateway) | M4 | Done 24 December 2026 |
 | M8 | [Python SDK and LangChain](#m8-python-sdk-and-langchain) | M4 | Done 24 December 2026 |
-| M9 | [Control plane](#m9-control-plane) | M5 | In progress |
+| M9 | [Control plane](#m9-control-plane) | M5 | Done 24 December 2026 |
 | M10 | [Session story dashboard](#m10-session-story-dashboard) | M9 | Not started |
 | M11 | [Stage 1 check](#m11-stage-1-check) | M5 to M10 | Not started |
 | **Stage 2** | **Detection** | | |
