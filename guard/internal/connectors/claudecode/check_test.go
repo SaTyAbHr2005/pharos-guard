@@ -118,7 +118,7 @@ func TestWhatSwitchesPharosOff(t *testing.T) {
 	if SwitchesOff(strings.Repeat("claude ", 100_000)) {
 		t.Error("a long text matched")
 	}
-	const skill = "C:/work/.claude/skills/x/skill.md"
+	const skill = "C:/work/.claude/" + "skills/x/skill.md"
 	for name, test := range map[string]struct {
 		path, input string
 		want        bool

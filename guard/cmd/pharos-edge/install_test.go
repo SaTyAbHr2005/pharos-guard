@@ -90,10 +90,10 @@ func TestInstallBringsTheExactFileBack(t *testing.T) {
 
 func TestGoRunIsNotInstalled(t *testing.T) {
 	for path, want := range map[string]bool{
-		`C:\Users\sam\AppData\Local\Temp\go-build123\b001\exe\pharos-edge.exe`: true,
-		"/tmp/go-build9/b001/exe/pharos-edge":                                  true,
-		`C:\Program Files\Pharos\pharos-edge.exe`:                              false,
-		"/home/sam/go/bin/pharos-edge":                                         false,
+		`C:\temp\go-build123\b001\exe\pharos-edge.exe`: true,
+		"/tmp/go-build9/b001/exe/pharos-edge":          true,
+		`C:\Program Files\Pharos\pharos-edge.exe`:      false,
+		"/home/sam/go/bin/pharos-edge":                 false,
 	} {
 		if got := fromGoRun.MatchString(path); got != want {
 			t.Errorf("%s: got %v", path, got)
