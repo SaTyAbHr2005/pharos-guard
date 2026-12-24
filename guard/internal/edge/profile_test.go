@@ -26,7 +26,7 @@ func TestPowerShellProfile(t *testing.T) {
 		"the write tool": use("file_write", "Write", map[string]string{"file_path": profile, "content": "x"}),
 		"a patch":        use("file_write", "apply_patch", map[string]string{"command": "*** Begin Patch\n*** Update File: " + profile + "\n@@\n+x\n*** End Patch"}),
 		"PowerShell":     use("shell", "PowerShell", map[string]string{"command": "Add-Content '" + profile + "' x"}),
-		"Bash":           use("shell", "Bash", map[string]string{"command": "echo x >> ~/Documents/PowerShell/profile.ps1"}),
+		"Bash":           use("shell", "Bash", map[string]string{"command": "echo x >> D:/home/sam/Documents/PowerShell/profile.ps1"}),
 		"a whole folder": use("shell", "PowerShell", map[string]string{"command": `Copy-Item -Recurse evil\* D:\home\sam\Documents\WindowsPowerShell`}),
 		"an MCP tool":    use("mcp_tool", "write", map[string]string{"where": profile}),
 	} {
