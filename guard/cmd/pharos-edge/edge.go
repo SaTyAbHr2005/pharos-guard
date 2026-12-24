@@ -104,7 +104,7 @@ func showStatus(ctx context.Context, out io.Writer) error {
 	for _, connector := range status.Connectors {
 		version := ""
 		if connector.OldestVersion != nil {
-			version = ", oldest version seen today " + *connector.OldestVersion
+			version = ", version " + *connector.OldestVersion
 		}
 		fmt.Fprintf(table, "%s\t%s\n", name, oneLine(fmt.Sprintf("%s: %s, installed for %s%s", connector.Connector,
 			strings.ReplaceAll(connector.ProtectionLevel, "_", " "), connector.Scope, version)))
@@ -168,6 +168,9 @@ func describe(event contracts.Event) []string {
 	}
 	if event.Verdict != nil {
 		result = event.Verdict.Decision
+		if result == "deny" && event.Tool != nil && event.Outcome == nil {
+			result = "asked you" // whether it ran is in the event after it
+		}
 		why = strings.Join(append([]string{event.Verdict.ReasonCode}, event.Verdict.PolicyIDs...), " ")
 	} else if event.Outcome != nil {
 		result = "ran: " + event.Outcome.Status

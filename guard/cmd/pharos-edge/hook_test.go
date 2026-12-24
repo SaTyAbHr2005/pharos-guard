@@ -88,6 +88,9 @@ func TestHookWithTheEdge(t *testing.T) {
 			t.Errorf("%s: %s", step.name, out)
 		}
 	}
+	if table := m.output(t, 0, "events"); strings.Count(table, "asked you") != 1 {
+		t.Errorf("the table is\n%s", table)
+	}
 	var kinds []string
 	for line := range strings.Lines(m.output(t, 0, "events", "--json")) {
 		event, err := contracts.Decode[contracts.Event]([]byte(line))
