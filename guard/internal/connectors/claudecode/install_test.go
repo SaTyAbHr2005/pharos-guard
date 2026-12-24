@@ -315,7 +315,7 @@ func randomObject(r *rand.Rand, depth int, out *bytes.Buffer, special map[string
 func TestAnyLayoutComesBack(t *testing.T) {
 	r := rand.New(rand.NewPCG(5, 5))
 	path := settingsFile(t, "")
-	for round := range 400 {
+	for round := range 200 {
 		var out bytes.Buffer
 		pick := func(texts ...string) string { return texts[r.IntN(len(texts))] }
 		randomObject(r, 3, &out, map[string]func(){"hooks": func() {

@@ -27,14 +27,22 @@ const (
 
 // Status is the answer of GET /v1/status.
 type Status struct {
-	Status        string       `json:"status"`
-	Mode          string       `json:"mode"`
-	StartedAt     string       `json:"started_at"`
-	BundleVersion int64        `json:"bundle_version"`
-	PolicyIDs     []string     `json:"policy_ids"`
-	Connectors    []string     `json:"connectors"`
-	KeysProtected string       `json:"keys_protected"`
-	Events        EventsStatus `json:"events"`
+	Status        string            `json:"status"`
+	Mode          string            `json:"mode"`
+	StartedAt     string            `json:"started_at"`
+	BundleVersion int64             `json:"bundle_version"`
+	PolicyIDs     []string          `json:"policy_ids"`
+	Connectors    []ConnectorStatus `json:"connectors"`
+	KeysProtected string            `json:"keys_protected"`
+	Events        EventsStatus      `json:"events"`
+}
+
+// ConnectorStatus says how well one installed connector protects.
+type ConnectorStatus struct {
+	Connector       string  `json:"connector"`
+	Scope           string  `json:"scope"`
+	ProtectionLevel string  `json:"protection_level"`
+	OldestVersion   *string `json:"oldest_version"` // of the agent, seen in the last day
 }
 
 // EventsStatus counts the events on this machine.
@@ -59,6 +67,10 @@ func (e *Edge) Serve(ctx context.Context, listener net.Listener) error {
 	}
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(listener) }()
+	watch, stop := context.WithCancel(ctx)
+	watched := make(chan struct{})
+	go func() { defer close(watched); e.watchConnectors(watch) }()
+	defer func() { stop(); <-watched }() // the database closes after this
 	select {
 	case err := <-failed:
 		return err
@@ -151,7 +163,7 @@ func (e *Edge) serveStatus(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	status := Status{
 		Status: "ok", Mode: "standalone", StartedAt: e.started.UTC().Format(timeFormat),
-		PolicyIDs: []string{}, Connectors: []string{}, KeysProtected: e.files.KeysProtected,
+		PolicyIDs: []string{}, Connectors: e.connectorStatus(), KeysProtected: e.files.KeysProtected,
 	}
 	for _, policy := range e.files.Policies {
 		status.PolicyIDs = append(status.PolicyIDs, policy.ID)

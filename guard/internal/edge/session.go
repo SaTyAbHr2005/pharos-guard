@@ -31,7 +31,11 @@ func (e *Edge) session(ctx context.Context, action contracts.Action, kind string
 	if err := e.record(ctx, event, known); err != nil {
 		degraded = true
 	}
-	return newVerdict(action, decision.Answer{Decision: "allow", ReasonCode: "policy", Labels: event.Labels}, nil, nil, nil, degraded, start)
+	answer := decision.Answer{Decision: "allow", ReasonCode: "policy", Labels: event.Labels}
+	if kind == "session_started" {
+		answer.Message = e.saw(action.Agent)
+	}
+	return newVerdict(action, answer, nil, nil, nil, degraded, start)
 }
 
 // prompt answers a message of the person before the agent sees it.

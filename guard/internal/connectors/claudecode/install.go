@@ -88,17 +88,17 @@ func UserSettings() (string, error) {
 	return filepath.Join(home, ".claude", "settings.json"), nil
 }
 
+// managedFolder is where an administrator puts settings for everybody.
+var managedFolder = map[string]string{
+	"windows": `C:\Program Files\ClaudeCode`,
+	"darwin":  "/Library/Application Support/ClaudeCode",
+	"linux":   "/etc/claude-code",
+}[runtime.GOOS]
+
 // ManagedFile returns the file that a company uses. It is one of Pharos alone,
 // so the settings of other teams stay as they are.
 func ManagedFile() string {
-	folder := "/etc/claude-code"
-	switch runtime.GOOS {
-	case "windows":
-		folder = `C:\Program Files\ClaudeCode`
-	case "darwin":
-		folder = "/Library/Application Support/ClaudeCode"
-	}
-	return filepath.Join(folder, "managed-settings.d", "pharos.json")
+	return filepath.Join(managedFolder, "managed-settings.d", "pharos.json")
 }
 
 // Record remembers how the settings were changed, so that the change can be
@@ -234,6 +234,38 @@ func Managed(program string) ([]byte, error) {
 		jsontext.WithIndent("  "), json.Deterministic(true))
 }
 
+// InstallManaged writes the file for a whole company. It needs admin rights.
+func InstallManaged(program string) error {
+	path := ManagedFile()
+	before, exists, err := readSettings(path)
+	if err != nil {
+		return err
+	}
+	after, err := Managed(program)
+	if err != nil {
+		return err
+	}
+	if bytes.Equal(before, after) {
+		return ErrInstalled
+	}
+	if !exists {
+		// Everybody has to be able to read it.
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return err
+		}
+	}
+	return replace(path, before, after)
+}
+
+// UninstallManaged removes that file again.
+func UninstallManaged() error {
+	err := os.Remove(ManagedFile())
+	if errors.Is(err, fs.ErrNotExist) {
+		return ErrNotInstalled
+	}
+	return err
+}
+
 func readSettings(path string) (text []byte, exists bool, err error) {
 	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -272,6 +304,9 @@ func replace(path string, before, after []byte) error {
 		path = real
 	}
 	mode := fs.FileMode(0o600)
+	if path == ManagedFile() {
+		mode = 0o644
+	}
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()
 	} else if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -280,7 +315,7 @@ func replace(path string, before, after []byte) error {
 	temporary := path + ".pharos-" + rand.Text()
 	file, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
-		return errors.New("the settings cannot be written")
+		return fmt.Errorf("the settings cannot be written: %w", err)
 	}
 	_, err = file.Write(after)
 	err = errors.Join(err, file.Sync(), file.Close())

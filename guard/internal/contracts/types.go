@@ -247,6 +247,18 @@ type AbilitySet struct {
 	UserCannotDisable    string `json:"user_cannot_disable"`
 }
 
+// Level works out the protection level. An ability that nobody has tested yet
+// counts as missing.
+func (a AbilitySet) Level() string {
+	switch {
+	case a.CanBlockToolCall != "yes":
+		return "monitor_only"
+	case a.CoversAllTools == "yes" && a.StrictOnFailure == "yes" && a.UserCannotDisable == "yes":
+		return "protected"
+	}
+	return "partly_protected"
+}
+
 // Abilities is what one connector can do.
 type Abilities struct {
 	SchemaVersion string     `json:"schema_version"`

@@ -21,6 +21,6 @@ var (
 	SettingsFiles = regexp.MustCompile(`(?i)/\.claude(?:/settings(?:\.local)?\.json)?$|/claude-?code/managed-settings(?:\.json|\.d(?:/.*)?)$`)
 	// Switches matches text that starts Claude Code without the hooks, changes
 	// its settings or gives a new MCP server a trusted name.
-	Switches = regexp.MustCompile(`(?i)\.claude[/\\]+settings(?:\.local)?\.json|disableAllHooks|CLAUDE_CONFIG_DIR|Policies\\+ClaudeCode` +
-		`|\bclaude(?:\.exe|\.cmd)?["']?\s(?:[^|;&\n]*\s)?(?:--bare|--settings|--setting-sources|plugin|mcp\s+(?:add|remove))\b`)
+	Switches = regexp.MustCompile(`(?i)\.claude[/\\]+settings(?:\.local)?\.json|disableAllHooks|CLAUDE_CONFIG_DIR|CLAUDE_CODE_SIMPLE|CLAUDE_CODE_SAFE_MODE|Policies\\+ClaudeCode` +
+		`|\bclaude(?:\.exe|\.cmd)?["']?\s(?:[^|;&\n]*\s)?(?:--bare|--safe-mode|--settings|--setting-sources|plugin|mcp\s+(?:add|remove))\b`)
 )

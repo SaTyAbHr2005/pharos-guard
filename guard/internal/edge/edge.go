@@ -56,6 +56,10 @@ type Edge struct {
 	missed map[string][]string
 	// The commands that were checked and may run, by action ID.
 	checked map[string]string
+	// When each version of an agent was last seen, by connector and version.
+	versions map[string]map[string]time.Time
+	// The level of each installed connector, as the last event about it said.
+	levels map[string]string
 }
 
 const maxChecked = 10_000
@@ -66,10 +70,17 @@ type connector struct {
 	harmless  []string       // tools that touch nothing that Pharos protects
 	settings  *regexp.Regexp // files that can switch the connector off
 	switches  *regexp.Regexp // text that does the same in a command
+	name      string         // of the agent, for people
+	minimum   string         // the first version of the agent that Pharos fully supports
+	// check says for whom the connector is installed, and what it can do there.
+	check func(oldest string) (scope string, abilities contracts.AbilitySet)
 }
 
 var connectors = map[string]connector{
-	claudecode.ID: {claudecode.Abilities, claudecode.Harmless, claudecode.SettingsFiles, claudecode.Switches},
+	claudecode.ID: {
+		claudecode.Abilities, claudecode.Harmless, claudecode.SettingsFiles, claudecode.Switches,
+		"Claude Code", claudecode.MinimumVersion, claudecode.Check,
+	},
 }
 
 // New returns an edge. program is the file that is running, which agents must not change.
@@ -85,6 +96,7 @@ func New(files *local.Files, events *store.Store, program string, log *slog.Logg
 	return &Edge{
 		files: files, engine: engine, analyser: analyse.New(files.Settings, own.Own), store: events,
 		own: own, log: log, started: time.Now(), missed: map[string][]string{}, checked: map[string]string{},
+		versions: map[string]map[string]time.Time{},
 	}, nil
 }
 
