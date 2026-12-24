@@ -1,11 +1,9 @@
 package claudecode
 
 import (
-	"path"
 	"regexp"
-	"slices"
-	"strings"
 
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 )
 
@@ -34,17 +32,14 @@ func SettingsFiles() []string {
 }
 
 var (
-	folders   = regexp.MustCompile(`(?i)/\.claude$|/claude-?code/managed-settings(?:\.json|\.d(?:/.*)?)$`)
-	carriers  = regexp.MustCompile(`(?i)/\.claude/(?:skills|agents|commands)/`)
-	wildcards = regexp.MustCompile(`[^\s"'/\\;|&<>()=,]*[*?\[][^\s"'/\\;|&<>()=,]*`)
-	signs     = regexp.MustCompile(`\[[^\]]*\]|[*?\[]+`)
-	hooksKey  = regexp.MustCompile(`(?i)\bhooks["']?\s*:`)
-	names     = regexp.MustCompile(`(?i)\.claude[/\\]+settings(?:\.local)?\.json|\.claude\.json|disableAllHooks|Policies\\+ClaudeCode` +
+	folders  = regexp.MustCompile(`(?i)/\.claude$|/claude-?code/managed-settings(?:\.json|\.d(?:/.*)?)$`)
+	carriers = regexp.MustCompile(`(?i)/\.claude/(?:skills|agents|commands)/`)
+	hooksKey = regexp.MustCompile(`(?i)\bhooks["']?\s*:`)
+	names    = regexp.MustCompile(`(?i)\.claude[/\\]+settings(?:\.local)?\.json|\.claude\.json|disableAllHooks|Policies\\+ClaudeCode` +
 		`|CLAUDE_CONFIG_DIR|CLAUDE_CODE_SIMPLE|CLAUDE_CODE_SAFE_MODE`)
 	starts = regexp.MustCompile(`(?i)\bclaude\b`)
 	flags  = regexp.MustCompile(`(?i)--(?:bare|safe-mode|settings|setting-sources|plugin-dir|plugin-url|mcp-config)\b` +
 		`|\bclaude(?:\.exe|\.cmd|-code)?\s+plugin\b|\bmcp\s+(?:add|remove)`)
-	quotes = strings.NewReplacer(`\`, "", `"`, "", "'", "", "`", "", "^", "")
 )
 
 // ChangesHooks says whether a tool that writes to this place can change which
@@ -54,21 +49,8 @@ func ChangesHooks(place, input string) bool {
 }
 
 // HidesSettings says whether a shell command names the folder or file of the
-// settings with a pattern such as .cl*. In other tools that is only text.
-func HidesSettings(input string) bool {
-	for _, word := range wildcards.FindAllString(strings.ToLower(input), -1) {
-		// "*.json" and ".*" could fit as well, but they are common and mean others.
-		meant := slices.ContainsFunc(signs.Split(word, -1), func(part string) bool {
-			return len(part) > 1 && strings.Contains(".claude", part)
-		})
-		for _, name := range []string{".claude", ".claude.json"} {
-			if fits, err := path.Match(word, name); meant && fits && err == nil {
-				return true
-			}
-		}
-	}
-	return false
-}
+// settings with a pattern such as .cl*.
+func HidesSettings(command string) bool { return hooks.HidesName(command, ".claude", ".claude.json") }
 
 // SwitchesOff says whether a command names the settings of the hooks, or starts
 // Claude Code without them. It is for commands that nobody can fully read, so it
@@ -77,6 +59,6 @@ func SwitchesOff(input string) bool {
 	if names.MatchString(input) {
 		return true
 	}
-	input = quotes.Replace(input)
+	input = hooks.WithoutQuotes(input)
 	return starts.MatchString(input) && flags.MatchString(input)
 }

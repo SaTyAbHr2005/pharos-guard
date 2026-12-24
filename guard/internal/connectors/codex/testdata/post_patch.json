@@ -1,0 +1,24 @@
+{
+  "captured": {
+    "version": "0.180.0",
+    "date": "2026-12-24",
+    "changed": "paths and IDs were replaced",
+    "model": "a stand-in, so the content of the calls was chosen by a test"
+  },
+  "message": {
+    "session_id": "00000000-0000-7000-8000-000000000001",
+    "turn_id": "00000000-0000-7000-8000-000000000002",
+    "transcript_path": "C:\\home\\.codex\\sessions\\2026\\12\\24\\rollout-1.jsonl",
+    "cwd": "C:\\work\\payroll",
+    "hook_event_name": "PostToolUse",
+    "model": "gpt-6-luna",
+    "permission_mode": "bypassPermissions",
+    "tool_name": "apply_patch",
+    "tool_input": {
+      "command": "*** Begin Patch\n*** Add File: sub/new.txt\n+hello\n*** Update File: old.txt\n@@\n-one\n+two\n*** Delete File: gone.txt\n*** Update File: from.txt\n*** Move to: to.txt\n@@\n-a\n+b\n*** End Patch"
+    },
+    "tool_response": "Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nA sub/new.txt\nM old.txt\nM to.txt\nD gone.txt\n",
+    "tool_use_id": "exec-00000000-0000-7000-8000-000000000003",
+    "tool_target_is_remote": false
+  }
+}
