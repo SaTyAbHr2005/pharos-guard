@@ -61,7 +61,7 @@ type Content struct {
 
 // Result is what a tool returned.
 type Result struct {
-	IsError    bool           `json:"is_error"`
+	IsError    *bool          `json:"is_error"` // nil when the agent does not say
 	Value      jsontext.Value `json:"value"`
 	DurationMS *int64         `json:"duration_ms"`
 }

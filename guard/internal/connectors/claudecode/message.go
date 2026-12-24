@@ -283,12 +283,13 @@ func splitMCP(name string, server *mcpServer) (string, string) {
 }
 
 func (in hookMessage) result() *contracts.Result {
-	result := contracts.Result{Value: in.ToolResponse}
+	failed := in.Event == "PostToolUseFailure"
+	result := contracts.Result{IsError: &failed, Value: in.ToolResponse}
 	if in.DurationMS != nil && *in.DurationMS >= 0 && *in.DurationMS < 1<<53 {
 		duration := int64(*in.DurationMS)
 		result.DurationMS = &duration
 	}
-	if in.Event == "PostToolUseFailure" {
+	if failed {
 		if in.Error == nil {
 			return nil
 		}
@@ -296,7 +297,7 @@ func (in hookMessage) result() *contracts.Result {
 		if err != nil {
 			return nil
 		}
-		result.IsError, result.Value = true, value
+		result.Value = value
 	}
 	if len(result.Value) == 0 {
 		return nil

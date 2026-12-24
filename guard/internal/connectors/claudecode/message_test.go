@@ -218,7 +218,7 @@ func TestTools(t *testing.T) {
 }
 
 func TestResults(t *testing.T) {
-	if got := read(t, "post_failure", nil).Result; !got.IsError || !strings.Contains(string(got.Value), "no-such-folder") || got.DurationMS == nil {
+	if got := read(t, "post_failure", nil).Result; !*got.IsError || !strings.Contains(string(got.Value), "no-such-folder") || got.DurationMS == nil {
 		t.Errorf("a failure is %+v", got)
 	}
 	if got := string(read(t, "post_read_image", nil).Result.Value); got != `{"type":"image"}` {

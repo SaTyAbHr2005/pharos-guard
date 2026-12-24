@@ -286,7 +286,9 @@ func (e *Edge) after(ctx context.Context, action contracts.Action) (contracts.Ve
 	} else {
 		content = action.Result.Value
 		outcome = contracts.Outcome{Status: "succeeded", DurationMS: action.Result.DurationMS}
-		if action.Result.IsError {
+		if action.Result.IsError == nil {
+			outcome.Status = "unknown"
+		} else if *action.Result.IsError {
 			outcome.Status = "failed"
 		}
 		var err error

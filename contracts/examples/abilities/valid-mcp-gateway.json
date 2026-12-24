@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.2",
+  "schema_version": "0.3",
   "connector": "mcp_gateway",
   "abilities": {
     "sees_prompt": "no",

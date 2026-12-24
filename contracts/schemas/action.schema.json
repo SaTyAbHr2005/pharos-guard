@@ -150,7 +150,7 @@
           ],
           "properties": {
             "is_error": {
-              "type": "boolean"
+              "type": ["boolean", "null"]
             },
             "value": true,
             "duration_ms": {
