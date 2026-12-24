@@ -90,6 +90,7 @@ func init() {
 	for name := range strings.FieldsSeq("bash sh zsh dash ksh ash rbash rzsh rksh mksh lksh oksh pdksh yash posh") {
 		commands[name] = shellProgram
 	}
+	commands["apply_patch"], commands["applypatch"] = applyPatch, applyPatch
 	commands["pwsh"], commands["powershell"], commands["cmd"] = powershellProgram, powershellProgram, cmdProgram
 	addRunners()
 }

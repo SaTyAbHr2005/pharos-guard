@@ -210,6 +210,10 @@ func (r *reader) tool(tool contracts.Tool) {
 	case "file_read":
 		r.fileTool(in, "read")
 	case "file_write":
+		if in.values["command"] != nil {
+			r.patch(in.need("command"))
+			return
+		}
 		r.fileTool(in, "write")
 	case "file_search":
 		r.search(tool.Name, in)
