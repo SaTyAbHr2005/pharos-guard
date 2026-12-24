@@ -2,7 +2,7 @@
 
 One place to see what people ask AI agents and what the agents do, to stop risky actions, and to explain why in plain words. It is designed for many agents, not for one vendor.
 
-> **Status: early.** Pharos works on your own machine with two agents, Claude Code and OpenAI Codex. There is no server and no dashboard yet. The [plan](docs/plan.md) shows what is built.
+> **Status: early.** Pharos works on your own machine with Claude Code, OpenAI Codex, agents that use MCP, and agents that you build in Python. There is no server and no dashboard yet. The [plan](docs/plan.md) shows what is built.
 
 ## What it is for
 
@@ -26,6 +26,8 @@ One place to see what people ask AI agents and what the agents do, to stop risky
 This was [tested in real sessions](docs/testing.md#4-the-marker-test) of Claude Code 2.1.357 on Windows 11: a blocked command never ran in any permission mode, in a sub-agent or with Pharos stopped, and the same command did run without the policy. A shorter version of the same test passed with Codex 0.180.0, mostly with a stand-in for OpenAI's model, because the hooks belong to the program and not to the model. Linux and macOS only have automatic tests so far.
 
 **For agents without hooks there is an MCP gateway.** It stands between an agent and its MCP servers, checks every tool call, removes passwords and keys from the answers, and hides a tool when its server changes the text that the agent reads. It was tested with Claude Code and Codex as agents, and with servers and clients made with the Go and TypeScript kits for MCP.
+
+**For agents that you build yourself there is a Python kit.** It protects single functions, whole [LangChain](https://www.langchain.com/langchain) agents and LangGraph graphs. A blocked function never starts, and passwords are removed before the model reads an answer. It was tested with a scripted model, normal and `async`.
 
 ### Try it
 
@@ -103,6 +105,20 @@ Then start Pharos again, and give the agent only one MCP server: the program `ph
 
 An agent that can only use a web address needs `pharos-edge mcp --http` and a token from `pharos-edge mcp token <agent>`.
 
+### Protect an agent you build in Python
+
+One line protects a function, and one line protects a LangChain agent. Start Pharos, then try the example. It needs no paid model:
+
+```powershell
+py -3.11 -m pip install "./sdk/python[langchain]"
+```
+
+```powershell
+py -3.11 sdk/python/examples/office_agent.py
+```
+
+The [README of the Python kit](sdk/python/README.md) shows how to use it in your own code.
+
 Good to know before you start:
 
 - **While Pharos is stopped, the agents can only read.** Everything else is blocked until you start Pharos again or uninstall it.
@@ -132,8 +148,7 @@ Its answers were [compared with Cedar's own tool](docs/decisions.md#d-026-check-
 
 ## Planned agents
 
-- **Works now:** Claude Code, OpenAI Codex and any agent that uses MCP.
-- **Next:** agents built in Python, including with LangChain.
+- **Works now:** Claude Code, OpenAI Codex, any agent that uses MCP, and agents built in Python, including with LangChain and LangGraph.
 - **Later:** Claude apps for Enterprise, Microsoft Copilot Studio, GitHub Copilot, Cursor, ChatGPT Enterprise (history only), OpenAI Agents SDK and AI chat websites.
 
 What each one lets Pharos see and stop is listed in [connector facts](docs/connectors.md).

@@ -49,7 +49,7 @@ The last column says which module adds each command. A command exists only when 
 | Speed of the hook command | `go test -run=NONE -bench=Hook -benchtime=200x ./cmd/pharos-edge` in `guard/` | M5 |
 | Speed of a whole decision | `go test -run=NONE -bench=Decide -benchtime=1000x ./internal/edge` in `guard/` | M4 |
 | Speed of the policy engine | `go test -run=NONE -bench=Benchmark -benchtime=1000x ./internal/decision` in `guard/` | M3 |
-| Python SDK | `py -3.11 -m pytest sdk/python/tests` | M8 |
+| Python SDK | `py -3.11 -m pytest sdk/python/tests`. It needs Go, because it starts a real edge in a pretend home folder. The first time, `py -3.11 -m pip install -r sdk/python/requirements-dev.txt` | M8 |
 | Dashboard | `npm test` in `dashboard/` | M10 |
 | Benchmarks | Written in M17 | M17 |
 
