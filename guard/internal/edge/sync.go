@@ -23,6 +23,7 @@ const (
 var (
 	syncTime      = 5 * time.Second // between two looks for new events
 	heartbeatTime = 5 * time.Minute
+	askTime       = time.Minute // a quiet device asks for new policies this often
 )
 
 // health is the content of an edge_health event.
@@ -80,6 +81,7 @@ type link struct {
 	client    *control.Client
 	server    local.Server
 	heartbeat time.Time
+	asked     time.Time // the last answer of the server
 	refused   time.Time // when a bundle was refused last
 	reported  string    // why, so that it is recorded once
 }
@@ -97,13 +99,19 @@ func (l *link) once(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if len(events) == 0 {
+		if len(events) == 0 && time.Since(l.asked) < askTime {
 			return nil
 		}
-		answer, err := l.send(ctx, events)
+		var answer control.Answer
+		if len(events) > 0 {
+			answer, err = l.send(ctx, events)
+		} else {
+			answer, err = l.client.Send(ctx, nil)
+		}
 		if err != nil {
 			return err
 		}
+		l.asked = time.Now()
 		if err := l.follow(ctx, answer); err != nil {
 			return err
 		}

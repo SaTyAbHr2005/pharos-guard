@@ -137,7 +137,7 @@ func again(t *testing.T, s setup) setup {
 }
 
 func (e enrolled) linked() enrolled {
-	e.link = &link{Edge: e.Edge, client: control.New(*e.files.Server), server: *e.files.Server, heartbeat: time.Now()}
+	e.link = &link{Edge: e.Edge, client: control.New(*e.files.Server), server: *e.files.Server, heartbeat: time.Now(), asked: time.Now()}
 	return e
 }
 
@@ -315,10 +315,23 @@ func TestNewPoliciesCountAtOnce(t *testing.T) {
 	if err != nil || events[0].Verdict.BundleVersion != 3 {
 		t.Errorf("the event: %+v, %v", events, err)
 	}
+	// A quiet device asks as well, but not all the time.
+	e.once(t, "")
+	e.publish(t, 4, nil)
+	e.once(t, "")
+	if got := e.rules.Load().version; got != 3 {
+		t.Errorf("it asked again at once: %d", got)
+	}
+	e.link.asked = time.Time{}
+	e.once(t, "")
+	if got := e.rules.Load().version; got != 4 {
+		t.Errorf("got version %d", got)
+	}
+	e.publish(t, 3, nil)
 	// Also after the next start, without the server.
 	e.company.Close()
 	e.setup = again(t, e.setup)
-	if verdict := read(); verdict.BundleVersion != 3 || !slices.Equal(verdict.Effects[0].Target.Labels, []string{"confidential"}) {
+	if verdict := read(); verdict.BundleVersion != 4 || !slices.Equal(verdict.Effects[0].Target.Labels, []string{"confidential"}) {
 		t.Errorf("after a new start: %+v", verdict)
 	}
 }

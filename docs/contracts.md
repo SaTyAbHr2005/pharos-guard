@@ -911,7 +911,7 @@ To open a session of somebody else, the request needs the header `Pharos-Reason`
 
 For `GET /bundles/latest` the device makes a token by itself: a JWT with the algorithm `EdDSA`, `iss` `<company ID>/<device ID>`, `aud` `pharos-api`, `iat`, and `exp` at most 120 seconds later.
 
-`POST /event-batches` answers `{ "accepted", "bundle_version", "groups" }` with status 200 when the queue has stored every event on its disk. Only then may the device forget them. The device asks for the bundle when `bundle_version` is higher than its own. An empty batch is allowed.
+`POST /event-batches` answers `{ "accepted", "bundle_version", "groups" }` with status 200 when the queue has stored every event on its disk. Only then may the device forget them. The device asks for the bundle when `bundle_version` is higher than its own. An empty batch is allowed. A quiet device sends one every minute, so new policies reach every device within about a minute.
 
 | Status | Meaning for the device |
 |---|---|
