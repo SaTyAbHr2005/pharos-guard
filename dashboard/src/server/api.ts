@@ -1,0 +1,132 @@
+/** The API of Pharos. It alone decides what a person may see. */
+
+import "server-only";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { cache } from "react";
+import { open } from "./cookies";
+import { settings } from "./settings";
+
+const TIME = 15_000; // milliseconds
+
+export type Result = "ran" | "failed" | "stopped" | "asked" | "confirmed" | "unknown";
+export type Level = "protected" | "partly_protected" | "monitor_only";
+
+export interface Me {
+  user: { id: string; name: string };
+  company: { id: string; name: string };
+  roles: ("pharos-security" | "pharos-admin")[];
+}
+
+export interface SessionSummary {
+  id: string;
+  parent_session_id: string | null;
+  user: { id: string; name: string };
+  device_ids: string[];
+  agent: string;
+  started_at: string;
+  last_event_at: string;
+  ended_at: string | null;
+  stopped: boolean;
+  labels: string[];
+}
+
+export interface SessionList {
+  sessions: SessionSummary[];
+  next_cursor: string | null;
+}
+
+export interface Effect {
+  type: string;
+  target: { kind: string; value: string; labels: string[] };
+  certainty: "exact" | "partial" | "unknown";
+}
+
+export interface Step {
+  kind: "started" | "prompt" | "action" | "answer" | "ended";
+  at: string;
+  action_id: string | null;
+  tool: { kind: string; name: string; mcp_server: string | null } | null;
+  preview: string | null;
+  effects: Effect[];
+  decision: "allow" | "transform" | "deny" | null;
+  reason_code: string | null;
+  policy_ids: string[];
+  result: Result | null;
+  duration_ms: number | null;
+  labels_added: string[];
+}
+
+export interface PolicyWords {
+  title: string;
+  what: string | null;
+  why: string | null;
+  next: string | null;
+}
+
+export interface Story {
+  session: SessionSummary;
+  steps: Step[];
+  policies: Record<string, PolicyWords>;
+  events_missing: number;
+  truncated: boolean;
+  next_cursor: string | null;
+}
+
+export interface Overview {
+  scope: "own" | "company";
+  from: string;
+  days: { from: string; sessions: number; stopped: number }[];
+  agents: { agent: string; sessions: number; stopped: number }[];
+  labels: { label: string; sessions: number }[];
+}
+
+export interface Agents {
+  scope: "own" | "company";
+  connectors: {
+    connector: string;
+    devices: Record<Level, number>;
+    last_seen_at: string | null;
+  }[];
+}
+
+/** `status` is 0 when there was no answer at all. */
+export type Answer<T> = { ok: true; value: T } | { ok: false; status: number };
+
+type Query = Record<string, string | number | boolean | undefined>;
+
+async function get<T>(path: string, query: Query = {}, reason?: string): Promise<Answer<T>> {
+  const jar = await cookies();
+  const session = await open("session", (name) => jar.get(name)?.value);
+  if (!session) redirect("/sign-in");
+  const address = new URL(`/api/v1${path}`, settings().api);
+  for (const [name, value] of Object.entries(query)) {
+    if (value !== undefined) address.searchParams.set(name, String(value));
+  }
+  const headers: Record<string, string> = { Authorization: `Bearer ${session.access}` };
+  if (reason) headers["Pharos-Reason"] = encodeURIComponent(reason);
+  let status = 0;
+  try {
+    const answer = await fetch(address, {
+      headers,
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(TIME),
+    });
+    status = answer.status;
+    if (answer.ok) return { ok: true, value: (await answer.json()) as T };
+  } catch {
+    // The reason can hold the address, and the address says what somebody looks at.
+    console.error("the API did not answer");
+    return { ok: false, status: 0 };
+  }
+  if (status === 401) redirect("/sign-in?again=1");
+  return { ok: false, status };
+}
+
+export const getMe = cache(() => get<Me>("/me"));
+export const getOverview = (days: number) => get<Overview>("/overview", { days });
+export const getAgents = () => get<Agents>("/agents");
+export const getSessions = (query: Query) => get<SessionList>("/sessions", query);
+export const getStory = (id: string, query: Query, reason?: string) =>
+  get<Story>(`/sessions/${encodeURIComponent(id)}`, query, reason);

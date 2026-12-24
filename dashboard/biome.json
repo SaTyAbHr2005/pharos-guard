@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": ["**", "!.next", "!next-env.d.ts", "!test-results", "!playwright-report"]
+  },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
+  "linter": {
+    "rules": {
+      "preset": "recommended",
+      "security": { "noDangerouslySetInnerHtml": "error" },
+      "a11y": { "noSvgWithoutTitle": "off" },
+      "complexity": { "noImportantStyles": "off" },
+      "style": { "noDescendingSpecificity": "off" }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["src/text.ts"],
+      "linter": { "rules": { "suspicious": { "noMisleadingCharacterClass": "off" } } }
+    }
+  ]
+}

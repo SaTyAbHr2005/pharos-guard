@@ -37,3 +37,9 @@ Thumbs.db
 
 # Passwords and keys of the development services
 /deploy/local/
+
+# Tests in a browser. They hold cookies
+test-results/
+playwright-report/
+*.tsbuildinfo
+next-env.d.ts
