@@ -646,6 +646,7 @@ It cannot see everything. A script or a program written for this can still stop 
 | Pharos is not running, a message with a secret | Pharos stopped this message. | It contains a password or key, and Pharos is not running. | Send the cleaned version, and change the password or key if it was real. |
 | A command was changed after the check | Another program changed this command after Pharos checked it. | What ran is not what Pharos allowed. | Look at what ran, and remove the other hook, or ask the person who manages Pharos. |
 | A secret in the answer of a tool, while Pharos is not running | Pharos removed a password or key from the answer of a tool. | The agent does not need it, and could pass it on. | If this task needs it, use it yourself, outside the agent. |
+| An action that the Python kit cannot check | Pharos stopped this action. | It is too large to be checked, or it changed during the check. | Try it again with less at once. |
 | An answer of a tool that could not be checked | Pharos held back the answer of a tool. | It could not be checked for passwords and keys. The tool has already run. | Ask the agent for a smaller part of the answer. |
 | The agent is too old | This version of <agent> is too old for Pharos. | Some of its actions do not reach Pharos, so they are not checked. | Update <agent> to <version> or later. |
 
@@ -893,21 +894,21 @@ with guard.session(user="priya"):
 
 1. The function body never starts when the verdict is `deny`.
 2. It works the same for normal and `async` functions.
-3. If the edge cannot be reached, the call is stopped. A developer can choose the risk rule instead with `Guard(on_failure="risk_rule")`: a function that only has the effects `read` and `fetch_external` then runs, and the session is marked like a missed one.
+3. If the edge cannot be reached, the call is stopped. A developer can choose the risk rule instead with `Guard(on_failure="risk_rule")`: a function that only has the effects `read` and `fetch_external` then runs, and the session is marked like a missed one. This is only for an edge that cannot be reached. A message that the edge refuses, such as one above 1 MiB, always stops the call.
 4. The developer states the effects. Policies still decide.
 5. `labels` say what kind of data the function reads or fetches. So they need one of the effects `read` and `fetch_external`. A wrong name, or no effect at all, is an error when the program starts.
-6. The arguments go to the edge as JSON. Of a value that JSON does not know, only its type is sent, never its text. A dataclass or a Pydantic model is sent with its fields.
+6. The arguments go to the edge as JSON. Dates, paths, sets, bytes with text and similar values are sent as text or lists, and a dataclass or a Pydantic model with its fields. Of any other value only its type is sent, never its text. Arguments that are nested more than 50 levels deep, or have more than 200,000 parts, stop the call. So do arguments that change during the check.
 7. When a policy cleans the arguments, the function gets the cleaned ones. When a cleaned value cannot be put back exactly, the call is stopped.
 8. The result goes to the edge, so labels are added to the session. The caller gets it unchanged. The error of a function counts as its result, and the caller gets the same error.
-9. The result of a generator is not seen. A result that is larger than 1 MiB counts as not seen.
+9. A result counts as not seen when a part of it is of an unknown type, when it is a generator, or when it is too large. Pharos then expects the worst: the session gets the labels `secret` and `untrusted_content` when the function reads something.
 
 ### Sessions
 
 | Call | Session |
 |---|---|
 | Inside `with guard.session():` or `async with guard.session():` | That block. Tasks that start inside belong to it |
-| Outside of every block | One session for the whole program |
-| Outside, while a block is open somewhere, such as in a thread that did not get the context | The program's session, as a copy of an unknown conversation. It counts as `confidential` and `untrusted_content`, because a label could be missing |
+| Outside of every block | One session for the whole program, whatever number of `Guard` objects it has |
+| Outside, in a place that could have lost its session: while a block is open or an agent's tool runs somewhere else, or later in a thread that is not the main one | A copy of an unknown conversation. It counts as `confidential` and `untrusted_content`, because a label could be missing. What it reads counts as the worst for every session that is open at that moment |
 
 `user` is only a name for the records. In standalone mode the edge uses its own user.
 
@@ -924,14 +925,14 @@ agent = create_agent(
 )
 ```
 
-1. A tool whose function has `guard.tool` brings its effects along, and it is checked only once. All others are listed in `tools`. A tool that is in neither place is unknown, and a policy stops it.
+1. A tool whose function has `guard.tool` brings its effects along, and it is checked only once. All others are listed in `tools`. A tool in both places has both statements. A tool that is in neither place is unknown, and a policy stops it.
 2. A refused tool never starts. The model gets a `ToolMessage` with the status `error`, the `agent_note` and the text for the person.
 3. **`PharosMiddleware` must be the last in the list.** Otherwise another one could change a call after the check. Pharos notices that at the first tool call and stops the run with `WrongOrder`, before any tool has started.
-4. The tool gets exactly the arguments that were checked.
-5. The answer of a tool is checked before the model reads it. Secrets are replaced. An answer that cannot be checked or cleaned is held back.
-6. A message of the person that holds a password or key ends the run before the model is called. The message is replaced in the saved conversation as well, otherwise the model would read it in the next turn.
-7. With `ask=True`, an action that only needs the person's own yes pauses the agent with LangGraph's `interrupt()`. The value is `{ "type": "pharos_approval", "tool", "what", "why", "next" }`. Only `Command(resume=True)` lets the tool run. The developer's program must show the question to the person, and never answer it by itself. It needs a checkpointer. Without `ask=True`, the tool does not run, and the record looks as if the person had said no.
-8. The session is the `thread_id`. Without one it is the session from the table above.
+4. The tool gets the arguments that were checked. LangChain then converts their types and adds default values and injected ones, such as `InjectedState`. Pharos does not see those.
+5. The answer of a tool is checked before the model reads it. Secrets are replaced. An answer that cannot be checked or cleaned is held back. The same holds for the error of a tool, because LangGraph can show it to the model, and for a `Command`: its `update` and what `goto` sends along are checked, and one with a secret is held back as a whole.
+6. A message of the person that holds a password or key ends the run before the model is called. The message is replaced in the conversation as well, otherwise the model would read it in the next turn. Older checkpoints still hold it. Messages before the last answer, which a program can bring along itself, are only replaced, and the run goes on. Only text is checked, not files and pictures.
+7. With `ask=True`, an action that only needs the person's own yes pauses the agent with LangGraph's `interrupt()`. The value is `{ "type": "pharos_approval", "tool", "input", "what", "why", "next", "yes" }`. Only `Command(resume=question["yes"])` lets the tool run. `yes` is a hash of this exact action, so an answer never counts for another one, also after a restart. The check runs again after the answer. Both records have the same action ID. The developer's program must show the question to the person, and never answer it by itself. It needs a checkpointer. Without `ask=True`, the tool does not run, and the record looks as if the person had said no.
+8. The session is the `thread_id`. Without one it is the session from the table above. A `guard.session` around the agent needs the same name, `guard.session(name=thread_id)`. With another one the run stops with `WrongSession`, because the labels of one of them would be missing. A graph node that calls a protected function by itself, not as a tool, needs such a block as well.
 9. A graph that is built by hand uses the same two functions: `ToolNode(tools, wrap_tool_call=pharos.wrap_tool_call, awrap_tool_call=pharos.awrap_tool_call)`. There the messages of the person are not checked.
 
 ## 16. Storage and queue names

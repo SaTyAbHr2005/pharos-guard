@@ -61,7 +61,8 @@ agent = create_agent(
 - `PharosMiddleware` must be the last one in the list. Otherwise the run stops with `WrongOrder` before any tool starts.
 - A tool that has no `guard.tool` and is not in `tools` does not run.
 - Passwords and keys are removed from the answers of tools before the model reads them.
-- With `ask=True`, the agent pauses with LangGraph's `interrupt()` when an action needs a yes from the person. Your program shows the question and resumes with `Command(resume=True)`. This needs a checkpointer.
+- With a `thread_id`, that conversation is the session. A `guard.session` around the agent then needs the same name.
+- With `ask=True`, the agent pauses with LangGraph's `interrupt()` when an action needs a yes from the person. Your program shows the question (`tool`, `input`, `what`, `why`, `next`) and resumes with `Command(resume=question["yes"])`. Any other answer is a no. This needs a checkpointer.
 
 For a graph that you build by hand:
 
@@ -87,12 +88,13 @@ Answer (error): Company policy stopped this action. Do not try another way. Tell
 
 ## When the edge is not running
 
-Every call is stopped. With `Guard(on_failure="risk_rule")`, functions that only read still run, and the session is then treated as if it had read private data.
+Every call is stopped after about one second. With `Guard(on_failure="risk_rule")`, functions that only read still run, and the session is then treated as if it had read private data.
 
 ## What it does not cover
 
 - Functions without `guard.tool`, and agents without the middleware.
 - Tools that a model provider runs on its own servers.
+- Tracing and `astream_events`. They show the answer of a tool before it is cleaned.
 - A developer who switches it off. The package protects against an agent, not against the person who writes the program.
 
 All rules are in [section 15 of the contracts](https://github.com/SaTyAbHr2005/pharos-guard/blob/main/docs/contracts.md).

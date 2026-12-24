@@ -4,7 +4,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pharos_guard
+
 HERE = Path(__file__).parents[1]
+SOURCE = str(Path(pharos_guard.__file__).parents[1])  # or the installed package
 
 CODE = """
 import runpy, sys
@@ -19,7 +22,7 @@ runpy.run_path(sys.argv[3], run_name="__main__")
 def test_example(machine):
     example = HERE / "examples/office_agent.py"
     done = subprocess.run(  # noqa: S603
-        [sys.executable, "-c", CODE, str(HERE / "src"), str(machine.home), str(example)],
+        [sys.executable, "-c", CODE, SOURCE, str(machine.home), str(example)],
         capture_output=True,
         text=True,
         timeout=60,

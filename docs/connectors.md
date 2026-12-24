@@ -531,7 +531,7 @@ Reads activity afterwards through `GET /v1/compliance/activities`, up to 600 req
 | The check crashes | The tool did not run, and the agent stopped with the error |
 | Changing a call or its result | `request.override(tool_call=...)` changes the input. The returned message can be changed too |
 | The person's message | `before_agent` can clean it, or end the run before the model is called |
-| Asking a person | `interrupt()` pauses the agent, and the tool ran only after a yes. The developer's app must show the question. The check then runs a second time, so one action must not be recorded twice. When conversations were not saved with a checkpointer, the tool did not run |
+| Asking a person | `interrupt()` pauses the agent, and the tool ran only after a yes. The developer's app must show the question. The check then runs a second time, for the same tool call ID. In a graph built by hand, several calls share one node, and LangGraph gives the answers out in the order of the questions, so an answer must name its action. When conversations were not saved with a checkpointer, the tool did not run |
 | Order | **Pharos must be the last middleware in the list.** When it was first, another middleware changed the call after the check, and the changed call ran. The vendor's page advises putting critical middleware first |
 | Finding a wrong order | A middleware does not see the others. But the function that it gets to run the tool is the one of `ToolNode` itself only for the last middleware (read in the source of `langgraph-prebuilt` 1.1.3) |
 | Session | `request.runtime.config["configurable"]["thread_id"]`. It is missing when the developer sets none |

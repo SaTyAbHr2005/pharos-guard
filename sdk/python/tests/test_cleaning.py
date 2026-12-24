@@ -19,7 +19,9 @@ when { context.labels.contains("secret") };
 
 @pytest.fixture
 def strict(stopped):
-    (stopped.folder / "policies" / "company.clean.cedar").write_text(POLICY, encoding="utf-8")
+    policy = stopped.folder / "policies" / "company.clean.cedar"
+    policy.write_text(POLICY, encoding="utf-8")
+    policy.chmod(0o600)  # the edge takes nothing that others can read
     stopped.start(must=True)
     yield stopped.guard()
     stopped.stop()

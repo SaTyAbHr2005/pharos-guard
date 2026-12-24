@@ -13,12 +13,17 @@ from typing import Any
 
 _TIME = 5.0  # seconds for one question
 _TIME_TO_CONNECT = 1.0  # Windows tries a closed port again and again
-_MAX_ANSWER = 1 << 20
+_MAX_MESSAGE = 1 << 20  # the edge takes no more
+_MAX_ANSWER = 4 << 20
 _MAX_FILE = 4 << 20
 
 
 class EdgeError(Exception):
     """There is no verdict, so nobody checked the action."""
+
+
+class RefusedError(EdgeError):
+    """The edge runs, but it does not take this message. No risk rule helps here."""
 
 
 class Edge:
@@ -34,11 +39,13 @@ class Edge:
             token = self._read("token").decode("ascii")
             action["actor"]["device_id"] = self._read("device").decode("ascii")
             body = json.dumps(action, ensure_ascii=False, allow_nan=False).encode()
+            if len(body) > _MAX_MESSAGE:
+                raise RefusedError("the message is too large")
             verdict = _exchange(port, token, body)
             if verdict["action_id"] != action["action_id"]:
-                raise EdgeError("the verdict is about another action")
+                raise RefusedError("the verdict is about another action")
             if verdict["decision"] not in ("allow", "transform", "deny"):
-                raise EdgeError("the verdict cannot be understood")
+                raise RefusedError("the verdict cannot be understood")
         except EdgeError:
             raise
         except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as problem:
@@ -86,7 +93,7 @@ def _answer(connection: http.client.HTTPConnection) -> bytes:
     response = connection.getresponse()
     data = response.read(_MAX_ANSWER)
     if response.status != http.client.OK or response.read(1):
-        raise EdgeError("Pharos refused the message")
+        raise RefusedError("Pharos refused the message")
     return data
 
 

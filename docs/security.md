@@ -70,7 +70,10 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-39 | An agent writes a line into a PowerShell profile, and PowerShell runs it before every later command | A policy blocks changes to the file and to its folder, also through copies, links, archives, patches and MCP tools. A script or program that writes it by itself is not seen | After M7 |
 | T-40 | Another middleware changes a call after Pharos checked it | Pharos stops the run unless it is the last one, and the tool gets the checked arguments | M8 |
 | T-41 | A developer states the wrong effects for a function | The policies then decide about something else. Pharos cannot find that out | M8 |
-| T-42 | A thread or task loses its session, and with it the labels | It then counts as the copy of an unknown conversation | M8 |
+| T-42 | A thread or task loses its session, and with it the labels | It then counts as the copy of an unknown conversation, and what it reads counts for every open session | M8 |
+| T-43 | The yes of a person is used for another action: the call changed, its ID was used again, or the answers were mixed up | The yes is a hash of the exact action, and the check runs again | M8 |
+| T-44 | An agent makes a message too large or too deep to be checked | The call is stopped, also with the risk rule. An answer like this is held back or counts as the worst | M8 |
+| T-45 | Tools that show the inside of a LangChain program, such as `astream_events` and tracing, get the answer of a tool before it is cleaned | Not solved. The model does not read them, but whoever sees them does | M8 |
 
 When a module adds a new way in, add a row here.
 

@@ -12,7 +12,7 @@ from jsonschema import Draft202012Validator
 from referencing import Registry
 from referencing.jsonschema import DRAFT202012
 
-from pharos_guard import Guard
+from pharos_guard import Guard, _guard
 from pharos_guard._edge import Edge
 
 ROOT = Path(__file__).parents[3]
@@ -94,6 +94,12 @@ REGISTRY = Registry().with_resources((s["$id"], DRAFT202012.create_resource(s)) 
 ACTION = Draft202012Validator(
     next(s for s in SCHEMAS if s["$id"].endswith("action.schema.json")), registry=REGISTRY
 )
+
+
+@pytest.fixture(autouse=True)
+def program_session(monkeypatch):
+    """Give each test its own program."""
+    monkeypatch.setattr(_guard, "program", _guard.Program())
 
 
 @pytest.fixture(autouse=True)

@@ -1,41 +1,104 @@
 """Turn Python values into JSON for the edge, and cleaned JSON back into arguments."""
 
 import dataclasses
+import datetime
+import decimal
+import enum
 import inspect
 import math
+import pathlib
+import uuid
+from collections.abc import Mapping
+from collections.abc import Set as AnySet
 from typing import Any
 
 _MAX_DEPTH = 50  # the contract allows 64 for the whole message
+_MAX_PARTS = 200_000
 _MAX_SAFE = 2**53 - 1
+_AS_TEXT = (
+    datetime.date,
+    datetime.time,
+    datetime.timedelta,
+    decimal.Decimal,
+    pathlib.PurePath,
+    uuid.UUID,
+)
 
 
-def to_json(value: Any, depth: int = 0) -> Any:
-    """Return the value as JSON. Of a value that JSON does not know, only the type is shown."""
-    if depth > _MAX_DEPTH:
-        return {"python_type": "too deep"}
-    if value is None or isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        # Half a character cannot be written as UTF-8.
-        return str(value).encode("utf-8", "replace").decode("utf-8")
-    if isinstance(value, int):
-        return int(value) if abs(value) <= _MAX_SAFE else str(int(value))
-    if isinstance(value, float):
-        return float(value) if math.isfinite(value) else {"python_type": "float"}
-    if isinstance(value, dict) and all(isinstance(name, str) for name in value):
-        return {to_json(name): to_json(inner, depth + 1) for name, inner in value.items()}
-    if isinstance(value, list | tuple):
-        return [to_json(inner, depth + 1) for inner in value]
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return {
-            field.name: to_json(getattr(value, field.name, None), depth + 1)
-            for field in dataclasses.fields(value)
-        }
-    fields = getattr(type(value), "model_fields", None)  # a Pydantic model
-    if isinstance(fields, dict):
-        return {name: to_json(getattr(value, name, None), depth + 1) for name in fields}
-    kind = type(value)
-    return {"python_type": f"{kind.__module__}.{kind.__qualname__}"}
+class TooMuchError(ValueError):
+    """The value is too deep or has too many parts to be checked."""
+
+
+def to_json(value: Any) -> tuple[Any, bool]:
+    """Return the value as JSON, and whether all of it can be seen there.
+
+    Of a value that JSON does not know, only the type is shown.
+    """
+    reader = _Reader()
+    return reader.read(value, 0), reader.complete
+
+
+class _Reader:
+    def __init__(self) -> None:
+        self.complete = True
+        self._left = _MAX_PARTS
+
+    def read(self, value: Any, depth: int) -> Any:
+        self._left -= 1
+        if depth > _MAX_DEPTH or self._left < 0:
+            raise TooMuchError
+        if value is None or isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            # Half a character cannot be written as UTF-8. A subclass can print something else.
+            return str.encode(value, "utf-8", "replace").decode("utf-8")
+        if isinstance(value, enum.Enum):
+            return self.read(value.value, depth + 1)
+        if isinstance(value, int):
+            whole = int(value)
+            return whole if abs(whole) <= _MAX_SAFE else self._large(whole)
+        if isinstance(value, float):
+            return float(value) if math.isfinite(value) else {"python_type": "float"}
+        if isinstance(value, _AS_TEXT):
+            return str(value)
+        if isinstance(value, bytes | bytearray):
+            try:
+                return bytes(value).decode("utf-8")
+            except UnicodeDecodeError:
+                return self._hidden(value)
+        if isinstance(value, Mapping):
+            return self._fields(value.items(), len(value), depth)
+        if isinstance(value, list | tuple | AnySet):
+            return [self.read(inner, depth + 1) for inner in value]
+        if dataclasses.is_dataclass(value) and not isinstance(value, type):
+            names = [field.name for field in dataclasses.fields(value)]
+            return self._fields(((n, getattr(value, n, None)) for n in names), len(names), depth)
+        names = getattr(type(value), "model_fields", None)  # a Pydantic model
+        if isinstance(names, dict):
+            found = {name: getattr(value, name, None) for name in names}
+            found |= getattr(value, "model_extra", None) or {}
+            return self._fields(found.items(), len(found), depth)
+        return self._hidden(value)
+
+    def _fields(self, items: Any, count: int, depth: int) -> dict[str, Any]:
+        found = {}
+        for name, inner in items:
+            key = self.read(name, depth + 1)
+            found[key if isinstance(key, str) else str(key)] = self.read(inner, depth + 1)
+        if len(found) != count:
+            self.complete = False  # two names look the same
+        return found
+
+    def _large(self, value: int) -> Any:
+        try:
+            return str(value)
+        except ValueError:  # Python does not print thousands of digits
+            return self._hidden(value)
+
+    def _hidden(self, value: Any) -> dict[str, str]:
+        self.complete = False
+        kind = type(value)
+        return {"python_type": f"{kind.__module__}.{kind.__qualname__}"}
 
 
 class Arguments:
@@ -47,7 +110,7 @@ class Arguments:
 
     def to_json(self) -> dict[str, Any]:
         """Return what the edge checks."""
-        return {name: to_json(value) for name, value in self._bound.arguments.items()}
+        return to_json(self._bound.arguments)[0]
 
     def replace(self, cleaned: dict[str, Any]) -> bool:
         """Use the cleaned arguments. Return False when one cannot be put back exactly."""

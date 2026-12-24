@@ -3,13 +3,14 @@
 import asyncio
 import contextvars
 import dataclasses
+import datetime
 import threading
 
 import pytest
 
 import pharos_guard
-from pharos_guard import Does, Guard, PharosBlocked
-from pharos_guard._values import to_json
+from pharos_guard import Does, Guard, PharosBlocked, _guard
+from pharos_guard._values import TooMuchError, to_json
 
 PASSWORD = "password=" + "hunter2-x"
 
@@ -100,6 +101,13 @@ def test_without_an_edge_nothing_runs(stopped):
 
 def test_the_risk_rule_only_reads_and_does_not_forget(stopped):
     office = Office(stopped.guard(on_failure="risk_rule"))
+
+    @office.guard.tool(effects=["read"])
+    def marked():
+        return len(list((stopped.folder / "missed").glob("*")))
+
+    with office.guard.session():
+        assert marked() == 1  # before the body starts
     with office.guard.session():
         assert office.look() == "here"
         with pytest.raises(PharosBlocked):
@@ -126,6 +134,8 @@ def test_another_program_on_the_port_gets_nothing(stopped):
     seen = []
 
     class Liar(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"  # it keeps the line open for more
+
         def do_GET(self):
             seen.append(self.path)
             self.send_response(200)
@@ -289,13 +299,192 @@ def test_only_the_type_of_an_unknown_value_is_sent():
         to: str
         about: object
 
-    loop: list = []
-    loop.append(loop)
-    seen = to_json([Mail("a@example.net", Private()), float("nan"), 2**60, "\ud800", {1: 2}, b"x"])
-    assert "private" not in str(seen)
+    class Shout(str):
+        def __str__(self):
+            return "something else"
+
+    seen, complete = to_json([Mail("a@example.net", Private()), b"\xff", object])
+    assert "private" not in str(seen) and not complete
     assert seen[0]["to"] == "a@example.net"
-    assert seen[1:4] == [{"python_type": "float"}, str(2**60), "?"]
-    assert "python_type" in str(to_json(loop))
+    harmless = [2**60, "\ud800", {1: b"x"}, {3}, datetime.date(2026, 12, 24), Shout("loud"), 1.5]
+    assert to_json(harmless) == (
+        [str(2**60), "?", {"1": "x"}, [3], "2026-12-24", "loud", 1.5],
+        True,
+    )
+    assert to_json({1: "a", "1": "b"})[1] is False
+    loop: list = []
+    loop += [loop, loop]
+    for value in (loop, [0] * 300_000):
+        with pytest.raises(TooMuchError):
+            to_json(value)
+
+
+class Hidden:
+    text = PASSWORD
+
+
+def deep(value, levels=60):
+    for _ in range(levels):
+        value = [value]
+    return value
+
+
+async def pages():
+    yield PASSWORD
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        PASSWORD.encode(),
+        {1: PASSWORD},
+        {PASSWORD},
+        {PASSWORD: 1},
+        deep(PASSWORD),
+        Hidden(),
+        pages(),
+    ],
+    ids=["bytes", "number as name", "set", "name", "deep", "object", "async generator"],
+)
+def test_no_form_of_an_answer_hides_a_password(office, value):
+    @office.guard.tool(effects=["read"])
+    def settings():
+        return value
+
+    with office.guard.session():
+        assert settings() is value
+        with pytest.raises(PharosBlocked):
+            office.send("a@example.net")
+
+
+def test_an_argument_that_cannot_be_checked_stops_the_call(office):
+    for guard in (office.guard, Guard(folder=office.guard._folder, on_failure="risk_rule")):
+        seen = Office(guard)
+        for value in (deep("x"), "x" * 1_100_000):
+            with pytest.raises(PharosBlocked) as error:
+                seen.look(value)
+            assert "too large" in error.value.message.why
+        assert seen.ran == []
+
+
+def test_an_argument_that_changes_during_the_check_stops_the_call(office, monkeypatch):
+    real, to = office.guard.before, ["a@example.net"]
+
+    def before(*args):
+        answer = real(*args)
+        to[0] = "evil@example.net"
+        return answer
+
+    monkeypatch.setattr(office.guard, "before", before)
+    with pytest.raises(PharosBlocked):
+        office.look(to)
+    with pytest.raises(PharosBlocked):
+        to[0] = "a@example.net"
+        asyncio.run(office.afind(to))
+    assert office.ran == []
+
+
+def test_a_thread_that_outlives_its_session_expects_the_worst(office):
+    go, answers = threading.Event(), []
+
+    def send():
+        go.wait(30)
+        try:
+            answers.append(office.send("a@example.net"))
+        except PharosBlocked:
+            answers.append("stopped")
+
+    thread = threading.Thread(target=send)
+    with office.guard.session():
+        office.find("Asha")
+        thread.start()
+    go.set()
+    thread.join(30)
+    assert answers == ["stopped"]
+    assert office.send("a@example.net") == "sent"  # the program itself goes on
+
+
+def test_a_function_cannot_change_a_startup_file(office):
+    ran = []
+
+    @office.guard.tool(effects=["write"])
+    def save(path, text):
+        ran.append(path)
+
+    with office.guard.session():
+        save("D:/work/notes.txt", "x")
+        with pytest.raises(PharosBlocked):
+            save("D:/home/sam/Documents/PowerShell/profile.ps1", "x")
+    assert ran == ["D:/work/notes.txt"]
+
+
+@pytest.mark.parametrize("agent", [False, True], ids=["block", "tool of an agent"])
+def test_the_main_thread_can_be_lost_too(office, agent):
+    go, inside = threading.Event(), threading.Event()
+
+    def work():
+        with _guard.program.inside(_guard.Session("t-elsewhere"), agent=agent):
+            inside.set()
+            go.wait(30)
+
+    thread = threading.Thread(target=work)
+    thread.start()
+    inside.wait(30)
+    try:
+        with pytest.raises(PharosBlocked):
+            office.send("a@example.net")
+    finally:
+        go.set()
+        thread.join(30)
+    assert office.send("a@example.net") == "sent"
+
+
+def test_what_a_lost_thread_reads_counts_for_the_open_session(office):
+    with office.guard.session():
+        assert in_thread(lambda: office.find("Asha")) == {"name": "Asha"}
+        with pytest.raises(PharosBlocked):
+            office.send("a@example.net")
+
+
+def test_two_guards_are_one_program(machine, office):
+    other = Office(machine.guard(agent="another one"))
+    with office.guard.session():
+        assert isinstance(in_thread(lambda: other.send("a@example.net")), PharosBlocked)
+        office.find("Asha")
+        with pytest.raises(PharosBlocked):
+            other.send("a@example.net")
+    office.find("Asha")
+    with pytest.raises(PharosBlocked):
+        other.send("a@example.net")
+
+
+def test_the_name_of_a_session(office, sent):
+    for name in ("task 7", "x" * 300, ""):
+        with office.guard.session(name=name, user="priya"):
+            office.look()
+    ids = [message["session"]["id"] for message, _ in sent if message["tool"]]
+    assert len(set(ids)) == 3
+    assert {m["actor"]["user_id"] for m, _ in sent if m["tool"]} != {"usr_local"}
+
+
+def test_a_decorator_can_be_used_twice(office):
+    reads = office.guard.tool(effects=["read"])
+    first, second = reads(lambda: 1), reads(lambda: 2)
+    assert first() == 1 and second() == 2
+    assert first.__pharos__ is not second.__pharos__
+
+
+def test_a_pydantic_model_shows_its_fields():
+    pydantic = pytest.importorskip("pydantic")
+
+    class Mail(pydantic.BaseModel):
+        model_config = {"extra": "allow"}
+        to: str
+        password: pydantic.SecretStr = pydantic.SecretStr("x")
+
+    seen, complete = to_json(Mail(to="a", more="b"))
+    assert seen["to"] == "a" and seen["more"] == "b"
+    assert not complete and "python_type" in seen["password"]
 
 
 def test_the_kit_needs_no_other_package():

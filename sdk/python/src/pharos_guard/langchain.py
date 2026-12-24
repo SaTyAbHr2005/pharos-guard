@@ -5,6 +5,9 @@ It only translates. The edge decides, as for every other agent.
 
 import asyncio
 import copy
+import hashlib
+import json
+import threading
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping
@@ -12,16 +15,18 @@ from contextlib import contextmanager
 from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware, hook_config
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langgraph.config import get_config
-from langgraph.errors import GraphBubbleUp
-from langgraph.types import interrupt
+from langgraph.errors import GraphInterrupt, ParentCommand
+from langgraph.types import Command, Send, interrupt
 
+from . import _guard
 from . import guard as default_guard
-from ._edge import EdgeError
+from ._edge import EdgeError, RefusedError
 from ._guard import (
     HELD_BACK,
     NOT_RUNNING,
+    UNCHECKED,
     Does,
     Guard,
     Message,
@@ -32,11 +37,13 @@ from ._guard import (
     describe,
     outcome,
     refusal,
+    short,
+    told,
 )
 from ._ids import id_from, new_id
-from ._values import to_json
+from ._values import TooMuchError, to_json
 
-__all__ = ["Does", "PharosMiddleware", "WrongOrder"]
+__all__ = ["Does", "PharosMiddleware", "WrongOrder", "WrongSession"]
 
 _NAME = "langchain"
 _MAX_KEPT = 10_000
@@ -52,6 +59,10 @@ _LAST = {
 
 class WrongOrder(RuntimeError):  # noqa: N818 - the name is part of the contract
     """Another middleware could change a call after Pharos checked it."""
+
+
+class WrongSession(RuntimeError):  # noqa: N818 - the name is part of the contract
+    """The conversation of an agent and the session around it are not the same."""
 
 
 class PharosMiddleware(AgentMiddleware):
@@ -72,9 +83,8 @@ class PharosMiddleware(AgentMiddleware):
         self._ask = ask
         self._guard = guard
         self._sessions: OrderedDict[str, Session] = OrderedDict()
-        # Questions that a person has not answered yet. LangGraph runs the check
-        # again after the answer, and one action must not be recorded twice.
-        self._waiting: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        self._allowed: OrderedDict[str, None] = OrderedDict()  # hashes of checked messages
+        self._lock = threading.Lock()
 
     # Tool calls
 
@@ -90,7 +100,7 @@ class PharosMiddleware(AgentMiddleware):
         with call.running() as allowed:
             try:
                 answer = handler(allowed)
-            except GraphBubbleUp:
+            except GraphInterrupt:
                 raise  # the tool waits for a person, so it is not done
             except Exception as problem:
                 error = problem
@@ -108,7 +118,7 @@ class PharosMiddleware(AgentMiddleware):
         with call.running() as allowed:
             try:
                 answer = await handler(allowed)
-            except GraphBubbleUp:
+            except GraphInterrupt:
                 raise
             except Exception as problem:
                 error = problem
@@ -128,56 +138,75 @@ class PharosMiddleware(AgentMiddleware):
 
     def _messages(self, state: Any, session: Session) -> dict[str, Any] | None:
         messages = state["messages"] if isinstance(state, dict) else state.messages
-        new: list[HumanMessage] = []
-        for message in reversed(messages):
-            if isinstance(message, AIMessage):
-                break
-            if isinstance(message, HumanMessage):
-                new.append(message)
+        last = max((n for n, one in enumerate(messages) if isinstance(one, AIMessage)), default=-1)
         changed, reasons = [], []
-        for message in reversed(new):
+        for number, message in enumerate(messages):
+            if not isinstance(message, HumanMessage):
+                continue
             text = _text(message.content)
-            said, cleaned = self._message(session, message, text)
-            if said is not None:
+            known = hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
+            # A program can bring the whole conversation itself, with messages that nobody checked.
+            if number < last and known in self._allowed:
+                continue
+            said, cleaned = self._message(session, message, text, known)
+            if said is None:
+                continue
+            if number > last or cleaned is None:
                 reasons.append(str(said))
-                # The model must not read it in the next turn either.
-                others = [] if isinstance(message.content, str) else _others(message.content)
-                content = [*others, {"type": "text", "text": cleaned}] if others else cleaned
-                changed.append(HumanMessage(content=content, id=message.id))
-        if not reasons:
-            return None
-        return {"messages": [*changed, AIMessage(" ".join(reasons))], "jump_to": "end"}
+            # The model must not read it in the next turn either.
+            others = [] if isinstance(message.content, str) else _others(message.content)
+            stays = cleaned or "[A message that Pharos stopped]"
+            content = [*others, {"type": "text", "text": stays}] if others else stays
+            changed.append(HumanMessage(content=content, id=message.id))
+        if reasons:
+            return {"messages": [*changed, AIMessage(" ".join(reasons))], "jump_to": "end"}
+        return {"messages": changed} if changed else None
 
     def _message(
-        self, session: Session, message: HumanMessage, text: str
-    ) -> tuple[Message | None, str]:
-        """Return why a message is stopped, and what stays of it."""
-        gone = "[A message that Pharos stopped]"
+        self, session: Session, message: HumanMessage, text: str, known: str
+    ) -> tuple[Message | None, str | None]:
+        """Return why a message is stopped, and its cleaned text if there is one."""
         action = id_from("act", _NAME, session.vendor_id, "prompt", message.id or new_id("act"))
         content = {"role": "user", "text": text, "mentions": []}
         try:
             self._guard.start(session, _NAME)
             verdict = self._guard.ask(session, "input", action, content=content, connector=_NAME)
+        except RefusedError:
+            return UNCHECKED, None
         except EdgeError:
             if self._guard.on_failure == "risk_rule":
                 self._guard.missed(session)
                 return None, text
-            return NOT_RUNNING, gone
+            return NOT_RUNNING, None
         if verdict["decision"] == "allow":
+            with self._lock:
+                self._allowed[known] = None
+                if len(self._allowed) > _MAX_KEPT:
+                    self._allowed.popitem(last=False)
             return None, text
-        if verdict.get("transform"):
-            gone = verdict["transform"]["value"]["text"]
-        return refusal(verdict).message, gone
+        change = verdict.get("transform")
+        return refusal(verdict).message, change["value"]["text"] if change else None
 
     def session(self, config: Mapping[str, Any]) -> Session:
         """Return the session of a conversation."""
         thread = (config.get("configurable") or {}).get("thread_id")
         if thread is None:
-            return self._guard.session_now()
-        name = str(thread)
-        if not 0 < len(name) <= 256:
-            name = id_from("ses", _NAME, "long", name)
-        return _keep(self._sessions, name, lambda: Session(name, connector=_NAME))
+            return _guard.program.session_now(agent=True)
+        name = short(str(thread))
+        now = current.get()
+        if now is not None:
+            if now.vendor_id != name:
+                raise WrongSession(
+                    "This agent has a thread_id, but it runs inside another session. Use "
+                    "guard.session(name=thread_id), or leave one of them out. No tool was run."
+                )
+            return now
+        with self._lock:
+            session = self._sessions.setdefault(name, Session(name))
+            self._sessions.move_to_end(name)
+            if len(self._sessions) > _MAX_KEPT:
+                self._sessions.popitem(last=False)
+            return session
 
 
 class _ToolCall:
@@ -197,22 +226,29 @@ class _ToolCall:
         self._session = pharos.session(getattr(request.runtime, "config", None) or {})
         self._name = self._call["name"]
         self._arguments = copy.deepcopy(self._call["args"])
-        self._function = _protected(request.tool)
-        does = pharos._does.get(self._name) or getattr(self._function, "__pharos__", None)
-        self._tool = describe(self._name, does, to_json(self._arguments))
+        functions = [getattr(request.tool, part, None) for part in ("func", "coroutine")]
+        self._ticket = [f.__pharos__ for f in functions if hasattr(f, "__pharos__")]
+        does = list(self._ticket)
+        if self._name in pharos._does:
+            does.append(pharos._does[self._name])
+        try:
+            self._tool = describe(self._name, _together(does), to_json(self._arguments)[0])
+        except TooMuchError:
+            self._tool = None
         call = self._call.get("id")
         self._id = (
             id_from("act", _NAME, self._session.vendor_id, "tool", call) if call else new_id("act")
         )
+        exact = json.dumps([self._session.to_json()["id"], self._id, self._tool], sort_keys=True)
+        self._yes = hashlib.sha256(exact.encode()).hexdigest()  # for this action only
         self._question: dict[str, Any] | None = None
         self._start = 0.0
 
     def check(self) -> ToolMessage | None:
         """Ask the edge. Return an answer when the tool must not run."""
-        self._question = self._pharos._waiting.get(self._id)
-        if self._question is not None:
-            return None  # it was checked before the person was asked
         try:
+            if self._tool is None:
+                raise PharosBlocked(UNCHECKED)
             cleaned, verdict = self._guard.before(self._session, self._tool, self._id, _NAME)
             if verdict["decision"] == "deny":
                 stopped = refusal(verdict)
@@ -222,11 +258,12 @@ class _ToolCall:
                 self._question = {
                     "type": "pharos_approval",
                     "tool": self._name,
+                    "input": self._tool["input"],
                     "what": stopped.message.what,
                     "why": stopped.message.why,
                     "next": stopped.message.next,
+                    "yes": self._yes,
                 }
-                _keep(self._pharos._waiting, self._id, lambda: self._question)
         except PharosBlocked as stopped:
             return self._says(f"{stopped.agent_note} {stopped.message}")
         if cleaned is not None:
@@ -235,53 +272,61 @@ class _ToolCall:
         return None
 
     def confirm(self) -> ToolMessage | None:
-        """Ask the person when that is needed. The first time, this pauses the agent."""
+        """Ask the person when that is needed. The first time, this pauses the agent.
+
+        LangGraph then runs everything again, so an answer never skips the check.
+        """
         if self._question is None:
             return None
         answer = interrupt(self._question)
-        self._pharos._waiting.pop(self._id, None)
-        if answer is True:
+        if answer == self._yes:
             return None
         return self._says("The user said no, so this did not run. Do not try another way.")
 
     @contextmanager
     def running(self) -> Any:
         """Give the checked call, and keep its session for everything inside the tool."""
-        now = current.set(self._session)
-        ticket = [self._function] if self._function is not None else None
-        allowed = checked.set(ticket)
-        self._start = time.monotonic()
-        try:
-            yield self._request.override(tool_call={**self._call, "args": self._arguments})
-        finally:
-            checked.reset(allowed)
-            current.reset(now)
+        with _guard.program.inside(self._session, agent=True):
+            allowed = checked.set(self._ticket)
+            self._start = time.monotonic()
+            try:
+                yield self._request.override(tool_call={**self._call, "args": self._arguments})
+            finally:
+                checked.reset(allowed)
 
     def finish(self, answer: Any, error: Exception | None) -> Any:
-        """Check the answer before the model reads it."""
+        """Check the answer before the model reads it. ToolNode can show it an error as well."""
         simple = isinstance(answer, ToolMessage)
-        value = {"content": answer.content} if simple else {"update": _update(answer)}
-        result = outcome(value, error, self._start)
         if simple:
-            result["is_error"] = answer.status == "error"
-        verdict = self._guard.after(self._session, self._tool, self._id, result, _NAME)
-        if error is not None:
-            raise error
-        if verdict is None:
-            return answer if self._guard.on_failure == "risk_rule" else self._says(str(HELD_BACK))
-        if verdict["decision"] == "allow":
-            return answer
-        if verdict["decision"] == "deny" or not simple:
-            message = refusal(verdict).message if verdict["decision"] == "deny" else HELD_BACK
-            return self._says(str(message))
-        content = verdict["transform"]["value"]["content"]
-        note = _NOTE + str(Message(**verdict["message"]))
-        if isinstance(content, str):
-            content = f"{content}\n\n{note}"
+            value = {"content": answer.content}
+        elif error is not None and not isinstance(error, ParentCommand):
+            value = {"content": told(error)}
         else:
-            content = [*content, {"type": "text", "text": note}]
+            value = {"command": _visible(answer if error is None else error.args[0])}
+        failed = answer.status == "error" if simple else error is not None
+        result = outcome(value, failed, self._start)
+        verdict = self._guard.after(self._session, self._tool, self._id, result, _NAME)
+        if verdict is None:
+            unchecked = self._guard.on_failure != "risk_rule"
+            verdict = {"decision": "deny" if unchecked else "allow", "message": vars(HELD_BACK)}
+        if verdict["decision"] == "allow":
+            if error is not None:
+                raise error
+            return answer
+        if verdict["decision"] == "deny":
+            return self._says(str(Message(**verdict["message"])))
+        cleaned = verdict["transform"]["value"].get("content")
+        if cleaned is None:
+            return self._says(str(HELD_BACK))  # a command that is changed could do anything
+        note = _NOTE + str(Message(**verdict["message"]))
+        if isinstance(cleaned, str):
+            cleaned = f"{cleaned}\n\n{note}"
+        else:
+            cleaned = [*cleaned, {"type": "text", "text": note}]
+        if not simple:
+            return self._says(cleaned)
         # The artifact can hold the same secret in another form.
-        return answer.model_copy(update={"content": content, "artifact": None})
+        return answer.model_copy(update={"content": cleaned, "artifact": None})
 
     def _says(self, text: str) -> ToolMessage:
         return ToolMessage(
@@ -289,20 +334,28 @@ class _ToolCall:
         )
 
 
-def _protected(tool: Any) -> Any:
-    """Return the function of a tool when it has guard.tool."""
-    for part in ("func", "coroutine"):
-        function = getattr(tool, part, None)
-        if hasattr(function, "__pharos__"):
-            return function
-    return None
+def _together(does: list[Does]) -> Does | None:
+    """Return everything that was said about a tool, in both places."""
+    if not does:
+        return None
+    effects = [effect for one in does for effect in one.effects]
+    return Does(*effects, labels=[label for one in does for label in one.labels])
 
 
-def _update(answer: Any) -> Any:
-    """Return what a Command changes. The model can read all of it."""
-    if isinstance(answer, list):
-        return [_update(one) for one in answer]
-    return getattr(answer, "update", answer)
+def _visible(value: Any) -> Any:
+    """Return what the model can read of an answer that changes the state."""
+    if isinstance(value, dict):
+        return {name: _visible(inner) for name, inner in value.items()}
+    if isinstance(value, list | tuple):
+        return [_visible(inner) for inner in value]
+    if isinstance(value, Command):
+        return {"update": _visible(value.update), "goto": _visible(value.goto)}
+    if isinstance(value, Send):
+        return _visible(value.arg)
+    if isinstance(value, BaseMessage):
+        fields = type(value).model_fields
+        return {name: getattr(value, name) for name in fields if name != "artifact"}
+    return value
 
 
 def _text(content: Any) -> str:
@@ -314,14 +367,3 @@ def _text(content: Any) -> str:
 
 def _others(content: list) -> list:
     return [one for one in content if isinstance(one, dict) and "text" not in one]
-
-
-def _keep(kept: OrderedDict, name: str, make: Callable[[], Any]) -> Any:
-    """Return what belongs to a name. The oldest one goes when there are too many."""
-    found = kept.setdefault(name, None)
-    if found is None:
-        found = kept[name] = make()
-    kept.move_to_end(name)
-    if len(kept) > _MAX_KEPT:
-        kept.popitem(last=False)
-    return found
