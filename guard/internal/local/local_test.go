@@ -458,3 +458,29 @@ func TestReadForCaller(t *testing.T) {
 		t.Error("a damaged token was accepted")
 	}
 }
+
+func TestRecords(t *testing.T) {
+	folder := open(t).Folder
+	want := func(text string) {
+		t.Helper()
+		if data, err := ReadRecord(folder, "a"); err != nil || string(data) != text {
+			t.Errorf("got %q, %v", data, err)
+		}
+	}
+	want("")
+	for _, text := range []string{"one", "two"} {
+		if err := SaveRecord(folder, "a", []byte(text)); err != nil {
+			t.Fatal(err)
+		}
+		want(text)
+	}
+	if _, err := Read(folder); err != nil {
+		t.Errorf("the folder cannot be read any more: %v", err)
+	}
+	for range 2 {
+		if err := RemoveRecord(folder, "a"); err != nil {
+			t.Fatal(err)
+		}
+		want("")
+	}
+}

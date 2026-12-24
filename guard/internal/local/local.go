@@ -201,3 +201,37 @@ func parseKeys(files *Files, data []byte) error {
 	files.BufferKey, files.FingerprintKey = keys[:keySize:keySize], keys[keySize:]
 	return nil
 }
+
+// SaveRecord keeps how a connector was installed, so that it can be undone.
+func SaveRecord(folder, connector string, data []byte) error {
+	if err := RemoveRecord(folder, connector); err != nil {
+		return err
+	}
+	return create(recordPath(folder, connector), func(temporary string) error { return writeNew(temporary, data) })
+}
+
+// ReadRecord returns what SaveRecord kept, or nothing.
+func ReadRecord(folder, connector string) ([]byte, error) {
+	path := recordPath(folder, connector)
+	data, err := readPrivate(path, maxFileSize)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, named(path, err)
+	}
+	return data, nil
+}
+
+// RemoveRecord forgets it.
+func RemoveRecord(folder, connector string) error {
+	path := recordPath(folder, connector)
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return named(path, err)
+	}
+	return nil
+}
+
+func recordPath(folder, connector string) string {
+	return filepath.Join(folder, "install-"+connector+".json")
+}
