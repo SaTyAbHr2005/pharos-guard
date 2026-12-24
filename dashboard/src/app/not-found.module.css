@@ -1,0 +1,12 @@
+.words {
+  align-self: center;
+  padding: 2rem clamp(1.25rem, 7vw, 7rem);
+}
+.words h1 {
+  font-size: clamp(2.5rem, 9vw, 5rem);
+  line-height: 1;
+}
+.words p {
+  margin: 1rem 0 1.5rem;
+  color: var(--ink-quiet);
+}

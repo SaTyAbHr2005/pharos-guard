@@ -1,0 +1,77 @@
+.page {
+  display: grid;
+  gap: 1.5rem;
+}
+.sentence {
+  margin-top: 0.5rem;
+  font-size: clamp(1.75rem, 4.6vw, 2.5rem);
+  line-height: 1.16;
+  overflow-wrap: anywhere;
+}
+/* As if somebody had used a highlighter. */
+.sentence mark {
+  padding: 0 0.12em;
+  margin: 0 -0.12em;
+  color: var(--stopped);
+  background: linear-gradient(transparent 58%, var(--stopped-bg) 58% 94%, transparent 94%);
+  box-decoration-break: clone;
+}
+.sentence mark[data-state="asked"] {
+  color: var(--asked);
+  background: linear-gradient(transparent 58%, var(--asked-bg) 58% 94%, transparent 94%);
+}
+.facts {
+  padding: 1rem;
+  border-radius: 10px;
+  background: var(--surface);
+}
+.facts dl {
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.43;
+}
+.facts dt {
+  margin-top: 0.75rem;
+  color: var(--ink-quiet);
+}
+.facts dd {
+  overflow-wrap: anywhere;
+}
+.id {
+  font-family: var(--font-code), monospace;
+}
+.gap {
+  margin: 1rem 0;
+  padding: 0.75rem 0;
+  border-block: 1px dashed var(--line);
+}
+.steps {
+  margin: 0.5rem 0 1.5rem;
+}
+.gate {
+  display: grid;
+  gap: 1rem;
+  max-width: 38rem;
+}
+.why {
+  display: grid;
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+.why button {
+  justify-self: start;
+}
+@media (min-width: 1024px) {
+  .page {
+    grid-template-columns: minmax(0, 47.5rem) minmax(14rem, 17.5rem);
+    grid-template-rows: auto 1fr;
+    gap: 1.5rem 3rem;
+  }
+  .facts {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: start;
+    position: sticky;
+    top: 2.5rem;
+  }
+}

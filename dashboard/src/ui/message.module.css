@@ -1,0 +1,31 @@
+.message {
+  max-width: 34rem;
+  padding: clamp(2rem, 10vh, 6rem) 0;
+}
+.message svg {
+  color: var(--ink-quiet);
+}
+.message h1,
+.message h2 {
+  margin: 1rem 0 0.75rem;
+  font-size: clamp(1.5rem, 5vw, 2rem);
+}
+.message p + p {
+  margin-top: 0.75rem;
+}
+.next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+.code {
+  display: block;
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  background: var(--sunken);
+  font-family: var(--font-code), monospace;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}

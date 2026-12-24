@@ -1,0 +1,206 @@
+import type { Metadata } from "next";
+import { cookies } from "next/headers";
+import Link from "next/link";
+import { type Answer, getMe, getSessions, getStory, type Me, type Story } from "@/server/api";
+import { open } from "@/server/cookies";
+import { one, zone } from "@/server/person";
+import { entries, sentence } from "@/story";
+import { clock, exact, length, weekday } from "@/time";
+import { Hostile } from "@/ui/hostile";
+import { Message, NoAccess, Problem } from "@/ui/message";
+import { Rhythm } from "@/ui/rhythm";
+import { StoryEntry } from "@/ui/story-entry";
+import { agentName, count, labelName, resultWords, stateOf, titleOf } from "@/words";
+import css from "./page.module.css";
+import { ReasonForm } from "./reason";
+
+export const metadata: Metadata = { title: "Session" };
+
+export default async function StoryPage({ params, searchParams }: PageProps<"/sessions/[id]">) {
+  const [{ id }, asked, me, zoneName] = await Promise.all([params, searchParams, getMe(), zone()]);
+  if (!me.ok) return <Problem status={me.status} again="/sessions" />;
+  const user = one(asked, "user");
+  const cursor = one(asked, "cursor");
+  const again = `/sessions/${encodeURIComponent(id)}`;
+  const jar = await cookies();
+  const reason = await open("reason", (name) => jar.get(name)?.value);
+  const given = reason?.session === id && reason.user === user ? reason.text : undefined;
+  const found: Answer<Story> = await getStory(id, { user_id: user, cursor }, given);
+  if (!found.ok) {
+    if (found.status === 403 || found.status === 409) {
+      return <Gate id={id} user={user} me={me.value} zoneName={zoneName} />;
+    }
+    return <Problem status={found.status} again={again} />;
+  }
+
+  const story = found.value;
+  const { session, steps } = story;
+  const own = session.user.id === me.value.user.id;
+  const who = own ? "You" : session.user.name;
+  const strokes = steps.map((step) => {
+    const words = [titleOf(step, who), resultWords(step)].filter(Boolean).join(". ");
+    return { state: stateOf(step), words: `${words}, ${clock(step.at, zoneName)}` };
+  });
+  const more = new URLSearchParams({
+    ...(user && { user }),
+    ...(story.next_cursor && { cursor: story.next_cursor }),
+  });
+
+  return (
+    <article className={css.page}>
+      <header className={css.head}>
+        <nav aria-label="Where you are" className="small quiet">
+          <Link href="/sessions" prefetch={false}>
+            Sessions
+          </Link>{" "}
+          / {weekday(session.started_at, zoneName)}, {clock(session.started_at, zoneName)}
+          {cursor && ", a later part"}
+        </nav>
+        <h1 className={css.sentence}>
+          {sentence(story, who).map((part) =>
+            part.mark ? (
+              <mark key={part.text} data-state={part.mark}>
+                {part.text}
+              </mark>
+            ) : (
+              <Hostile key={part.text}>{part.text}</Hostile>
+            ),
+          )}
+        </h1>
+      </header>
+
+      <div className={css.story}>
+        {steps.length > 1 && <Rhythm strokes={strokes} />}
+        {story.events_missing > 0 && (
+          <p className={css.gap}>
+            {count(story.events_missing, "event")} {story.events_missing === 1 ? "is" : "are"}{" "}
+            missing in this story or {story.events_missing === 1 ? "is" : "are"} still on the way.
+          </p>
+        )}
+        {steps.length === 0 && <p>Nothing has arrived from this session yet.</p>}
+        <ol className={css.steps}>
+          {entries(steps, story.policies).map((entry) => (
+            <StoryEntry
+              key={entry.first}
+              entry={entry}
+              who={who}
+              zone={zoneName}
+              policies={story.policies}
+              started={session.started_at}
+            />
+          ))}
+        </ol>
+        {story.truncated && (
+          <p>
+            <Link href={`${again}?${more}`} prefetch={false}>
+              This session goes on. Show the next part
+            </Link>
+          </p>
+        )}
+      </div>
+
+      <Facts story={story} zoneName={zoneName} />
+    </article>
+  );
+}
+
+function Facts({ story, zoneName }: { story: Story; zoneName: string }) {
+  const { session } = story;
+  const used = new Set(story.steps.flatMap((step) => step.policy_ids));
+  const policies = Object.entries(story.policies).filter(
+    ([id, words]) => used.has(id) && words.what,
+  );
+  return (
+    <aside className={css.facts} aria-label="Facts">
+      <h2>Facts</h2>
+      <dl>
+        <dt>Person</dt>
+        <dd>
+          <Hostile>{session.user.name}</Hostile>
+        </dd>
+        <dt>Agent</dt>
+        <dd>
+          <Hostile>{agentName(session.agent)}</Hostile>
+        </dd>
+        <dt>Started</dt>
+        <dd>
+          <time dateTime={session.started_at} title={exact(session.started_at, zoneName)}>
+            {weekday(session.started_at, zoneName)}, {clock(session.started_at, zoneName)}
+          </time>
+        </dd>
+        <dt>Length</dt>
+        <dd>
+          {length(session.started_at, session.last_event_at)}
+          {!session.ended_at && <span className="quiet">, no end seen</span>}
+        </dd>
+        <dt>Touched</dt>
+        <dd>
+          {session.labels.length === 0 ? (
+            "Nothing marked as private"
+          ) : (
+            <Hostile>{session.labels.map(labelName).join(", ")}</Hostile>
+          )}
+        </dd>
+        {policies.length > 0 && (
+          <>
+            <dt>{policies.length === 1 ? "Policy" : "Policies"}</dt>
+            {policies.map(([id, words]) => (
+              <dd key={id}>
+                <Hostile>{words.title}</Hostile>
+              </dd>
+            ))}
+          </>
+        )}
+        <dt>{session.device_ids.length === 1 ? "Computer" : "Computers"}</dt>
+        {session.device_ids.map((device) => (
+          <dd key={device} className={css.id}>
+            {device}
+          </dd>
+        ))}
+      </dl>
+    </aside>
+  );
+}
+
+/** Whose session it is, and the question why. Nothing of the story was loaded before. */
+async function Gate(given: { id: string; user: string | undefined; me: Me; zoneName: string }) {
+  const { id, user, me, zoneName } = given;
+  if (!me.roles.includes("pharos-security")) return <NoAccess />;
+  const listed = await getSessions({ session_id: id, user_id: user });
+  if (!listed.ok) return <Problem status={listed.status} again={`/sessions/${id}`} />;
+  const { sessions } = listed.value;
+  const [session] = sessions;
+  if (!session) return <NoAccess />;
+  if (sessions.length > 1) {
+    return (
+      <Message title="Several people have this session.">
+        <p>Choose the one you want to open.</p>
+        <ul>
+          {sessions.map((row) => (
+            <li key={row.user.id}>
+              <Link href={`/sessions/${id}?user=${row.user.id}`} prefetch={false}>
+                <Hostile>{row.user.name}</Hostile>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Message>
+    );
+  }
+  return (
+    <section className={css.gate}>
+      <p className="small quiet">
+        <Hostile>{agentName(session.agent)}</Hostile>, {weekday(session.started_at, zoneName)},{" "}
+        {clock(session.started_at, zoneName)}
+      </p>
+      <h1 className={css.sentence}>
+        This is a session of <Hostile>{session.user.name}</Hostile>.
+      </h1>
+      <p>
+        It can hold private things. Say why you need to read it. Your name, the time and this reason
+        are kept.
+      </p>
+      <ReasonForm session={id} user={session.user.id} />
+    </section>
+  );
+}

@@ -1,0 +1,84 @@
+.box {
+  overflow-x: clip;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 0.25rem 1.5rem;
+  padding: 0.75rem 0 0.5rem;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.rhythm {
+  position: relative;
+  flex: 1 1 14rem;
+  height: 2.5rem;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+.rhythm svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transform-origin: bottom;
+  animation: rise 400ms var(--ease) backwards;
+}
+.rhythm path {
+  fill: none;
+  stroke: var(--ink-quiet);
+  stroke-width: 2px;
+}
+.rhythm [data-state="talk"] {
+  stroke: var(--ink);
+}
+.rhythm [data-state="stopped"] {
+  stroke: var(--stopped);
+  stroke-width: 4px;
+}
+.rhythm [data-state="asked"] {
+  stroke: var(--asked);
+  stroke-width: 3px;
+}
+.rhythm [data-state="confirmed"] {
+  stroke: var(--good);
+  stroke-width: 3px;
+}
+/* The light of the lighthouse: it stands on the step that is being read. */
+.beam {
+  position: absolute;
+  inset: -0.35rem 0 -0.5rem;
+  pointer-events: none;
+  transition: transform 140ms var(--ease);
+}
+.beam::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -0.55rem;
+  width: 1.1rem;
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
+  clip-path: polygon(0 0, 100% 0, 62% 100%, 38% 100%);
+}
+.next {
+  padding: 0.4rem 0.6rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--stopped);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.next:hover {
+  background: var(--stopped-bg);
+}
+@keyframes rise {
+  from {
+    clip-path: inset(100% 0 0);
+    transform: scaleY(0.2);
+  }
+}

@@ -1,0 +1,208 @@
+/* The first file that loads fixes the order of the layers, so this has no layer of its own. */
+@layer reset, astryx-base, astryx-theme;
+
+@import "@astryxdesign/core/reset.css";
+@import "@astryxdesign/core/astryx.css";
+@import "@astryxdesign/theme-neutral/theme.css";
+
+/* The tokens of DESIGN.md, section 3. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f7f9, #08151d);
+  --surface: light-dark(#ffffff, #0f212c);
+  --sunken: light-dark(#e4edf1, #172e3b);
+  --ink: light-dark(#0e2330, #e6f0f4);
+  --ink-quiet: light-dark(#46606f, #9db4c0);
+  --line: light-dark(#6f8794, #5f7d8c);
+  --hair: light-dark(#d3dfe5, #223d4b);
+  --primary: light-dark(#0b5a7a, #6ec1e4);
+  --stopped: light-dark(#a8125a, #ff86bc);
+  --stopped-bg: light-dark(#fbe9f2, #3a1529);
+  --asked: light-dark(#7a5200, #f2c14e);
+  --asked-bg: light-dark(#fbf1d9, #33290f);
+  --good: light-dark(#17694a, #5fd1a0);
+  --good-bg: light-dark(#e3f3ec, #10302a);
+  --error: light-dark(#b42318, #ff9a8c);
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* The same colours for the components of Astryx. */
+[data-astryx-theme] {
+  --font-family-body: var(--font-text), system-ui, sans-serif;
+  --font-family-heading: var(--font-title), system-ui, sans-serif;
+  --font-family-code: var(--font-code), ui-monospace, monospace;
+  --font-size-base: 1rem;
+  --font-size-sm: 0.875rem;
+  --radius-element: 6px;
+  --radius-container: 10px;
+  --color-accent: var(--primary);
+  --color-accent-muted: color-mix(in srgb, var(--primary) 14%, transparent);
+  --color-on-accent: var(--surface);
+  --color-background-body: var(--bg);
+  --color-background-surface: var(--surface);
+  --color-background-card: var(--surface);
+  --color-background-popover: var(--surface);
+  --color-background-muted: var(--sunken);
+  --color-border: var(--hair);
+  --color-border-control: var(--line);
+  --color-border-emphasized: var(--line);
+  --color-text-primary: var(--ink);
+  --color-text-secondary: var(--ink-quiet);
+  --color-text-accent: var(--primary);
+  --color-text-error: var(--error);
+  --color-icon-primary: var(--ink);
+  --color-icon-secondary: var(--ink-quiet);
+  --color-icon-accent: var(--primary);
+  --color-error: var(--error);
+  --color-error-muted: light-dark(#fbe8e6, #3b1a17);
+  --color-on-error-muted: var(--ink);
+  --color-skeleton: var(--sunken);
+  --color-track: var(--line);
+}
+
+@layer reset {
+  /* Take back what the theme says about each of these. */
+  p,
+  small,
+  code,
+  pre {
+    font: inherit;
+    color: inherit;
+  }
+
+  /* Not for buttons that are links: those have a colour of their own. */
+  a {
+    color: var(--primary);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+}
+
+html {
+  background: var(--bg);
+  scroll-padding-top: 7rem; /* the rhythm stays at the top */
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-text), system-ui, sans-serif;
+  font-size: 1rem;
+  line-height: 1.5625;
+  text-size-adjust: 100%;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-family: var(--font-title), system-ui, sans-serif;
+  font-stretch: 112%;
+  font-weight: 600;
+  color: inherit;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+h2 {
+  font-size: 1.125rem;
+  line-height: 1.45;
+}
+
+p,
+ul,
+ol,
+dl,
+dd,
+figure {
+  margin: 0;
+  padding: 0;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--primary) 28%, transparent);
+}
+
+.quiet {
+  color: var(--ink-quiet);
+}
+
+.small {
+  font-size: 0.875rem;
+  line-height: 1.43;
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A letter that nobody could see otherwise. */
+.hidden-letter {
+  margin-inline: 1px;
+  padding: 0 0.25em;
+  border-radius: 3px;
+  background: var(--asked-bg);
+  color: var(--asked);
+  font-family: var(--font-code), monospace;
+  font-size: 0.8em;
+}
+
+@view-transition {
+  navigation: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
+  }
+
+  @view-transition {
+    navigation: none;
+  }
+}
+
+@media print {
+  :root {
+    color-scheme: light;
+  }
+
+  nav,
+  form,
+  button,
+  [data-no-print] {
+    display: none !important;
+  }
+
+  details::details-content {
+    content-visibility: visible;
+    height: auto;
+  }
+}

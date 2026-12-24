@@ -1,0 +1,238 @@
+import type { PolicyWords, Step } from "@/server/api";
+import { type Entry, manyWords, reasonsOf } from "@/story";
+import { clock, exact } from "@/time";
+import {
+  agentName,
+  count,
+  effectWords,
+  labelName,
+  REASONS,
+  resultWords,
+  type State,
+  stateOf,
+  titleOf,
+} from "@/words";
+import { Hostile } from "./hostile";
+import { Sign } from "./signs";
+import css from "./story-entry.module.css";
+
+interface Given {
+  entry: Entry;
+  who: string;
+  zone: string;
+  policies: Record<string, PolicyWords>;
+  started: string;
+}
+
+/** One line of the story. A group of normal actions is one line too. */
+export function StoryEntry(given: Given) {
+  const { entry, zone } = given;
+  const [step] = entry.steps;
+  if (!step) return null;
+  const last = entry.first + entry.steps.length - 1;
+  if (entry.steps.length === 1) return <OneStep {...given} step={step} at={entry.first} />;
+  return (
+    <li className={css.entry} data-from={entry.first} data-to={last} data-state="quiet">
+      <Time at={step.at} zone={zone} />
+      <span className={css.sign}>
+        <Sign of="quiet" />
+      </span>
+      <details className={css.body}>
+        <summary>
+          <span className={css.title}>{manyWords(entry)}</span>
+          <Peek>{entry.steps.map((one) => one.preview ?? "").join("  ")}</Peek>
+        </summary>
+        <ul className={css.group}>
+          {entry.steps.map((one, at) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the steps never move
+            <li key={at}>
+              <Text step={one} />
+              <Effects step={one} />
+            </li>
+          ))}
+        </ul>
+      </details>
+    </li>
+  );
+}
+
+function OneStep({ step, at, who, zone, policies }: Given & { step: Step; at: number }) {
+  const state = stateOf(step);
+  const reasons = reasonsOf(step, policies);
+  const talk = step.kind === "prompt" || step.kind === "answer";
+  const edge = step.kind === "started" || step.kind === "ended";
+  const result = resultWords(step);
+  const head = (
+    <>
+      <span className={css.title}>
+        {step.kind === "prompt" ? (
+          <>
+            <Hostile>{who}</Hostile> asked
+          </>
+        ) : (
+          titleOf(step, who)
+        )}
+        <Vendor step={step} />
+      </span>
+      {!talk && !edge && step.preview && <Peek>{step.preview}</Peek>}
+      {result && <Result state={state}>{result}</Result>}
+    </>
+  );
+  // What needs attention is open from the start, and so are the words of people.
+  const open = talk || state === "stopped" || state === "asked" || reasons.length > 0;
+  return (
+    <li
+      id={`step-${at + 1}`}
+      className={css.entry}
+      data-from={at}
+      data-to={at}
+      data-state={state}
+      data-talk={talk || undefined}
+    >
+      <Time at={step.at} zone={zone} />
+      <span className={css.sign}>
+        <Sign of={state} />
+      </span>
+      {edge ? (
+        <p className={`${css.body} quiet`}>{titleOf(step, who)}</p>
+      ) : talk ? (
+        <div className={css.body}>
+          <p className={css.head}>{head}</p>
+          <Text step={step} />
+          <Reasons reasons={reasons} />
+        </div>
+      ) : (
+        <details className={css.body} open={open}>
+          <summary>{head}</summary>
+          <Text step={step} />
+          <Reasons reasons={reasons} />
+          <Effects step={step} />
+          {step.labels_added.length > 0 && (
+            <p className="small">
+              From here on, this session has touched:{" "}
+              <Hostile>{step.labels_added.map(labelName).join(", ")}</Hostile>
+            </p>
+          )}
+          <p className="small quiet">
+            {step.tool && (
+              <>
+                Tool: <Hostile>{step.tool.name}</Hostile>.{" "}
+              </>
+            )}
+            {step.duration_ms !== null && `It took ${tookWords(step.duration_ms)}.`}
+          </p>
+        </details>
+      )}
+    </li>
+  );
+}
+
+const Time = ({ at, zone }: { at: string; zone: string }) => (
+  <time className={`${css.time} small quiet`} dateTime={at} title={exact(at, zone)}>
+    {clock(at, zone)}
+  </time>
+);
+
+function Result({ state, children }: { state: State; children: string }) {
+  return (
+    <span className={css.result} data-state={state}>
+      {children}
+    </span>
+  );
+}
+
+/** The name of a tool that has no plain word of its own. */
+function Vendor({ step }: { step: Step }) {
+  if (!step.tool || !["mcp_tool", "function", "other"].includes(step.tool.kind)) return null;
+  const { name, mcp_server } = step.tool;
+  return (
+    <span className="quiet">
+      {" "}
+      <Hostile>{mcp_server ? `${name} of ${agentName(mcp_server)}` : name}</Hostile>
+    </span>
+  );
+}
+
+/** The beginning of a text, while the step is closed. */
+const Peek = ({ children }: { children: string }) => (
+  <span className={css.peek}>
+    <Hostile>{children.slice(0, 160).replace(/\s+/g, " ")}</Hostile>
+  </span>
+);
+
+function Text({ step }: { step: Step }) {
+  if (step.preview === null)
+    return <p className="small quiet">The text was not kept, or it is gone after 30 days.</p>;
+  if (step.preview === "") return <p className="small quiet">There was no text.</p>;
+  const talk = step.kind === "prompt" || step.kind === "answer";
+  return talk ? (
+    <blockquote className={css.said}>
+      <Hostile>{step.preview}</Hostile>
+    </blockquote>
+  ) : (
+    <pre className={css.code}>
+      <Hostile>{step.preview}</Hostile>
+    </pre>
+  );
+}
+
+function Reasons({ reasons }: { reasons: ReturnType<typeof reasonsOf> }) {
+  return reasons.map((one) => (
+    <div key={one.id} className={css.reason}>
+      <p>
+        <strong>
+          <Hostile>{one.what}</Hostile>
+        </strong>{" "}
+        <Hostile>{one.why}</Hostile>
+      </p>
+      <p>
+        <Hostile>{one.next}</Hostile>
+      </p>
+      {!Object.hasOwn(REASONS, one.id) && one.title && (
+        <p className="small quiet">
+          Policy: <Hostile>{one.title}</Hostile> (<Hostile>{one.id}</Hostile>)
+        </p>
+      )}
+    </div>
+  ));
+}
+
+const MOST = 12;
+
+function Effects({ step }: { step: Step }) {
+  if (step.effects.length === 0) return null;
+  const ran = !["stopped", "asked"].includes(step.result ?? "");
+  const seen = step.effects.slice(0, MOST);
+  return (
+    <ul className={`${css.effects} small`}>
+      {seen.map((effect, at) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: the effects never move
+        <li key={at}>
+          {ran ? "" : "Would: "}
+          {effectWords(effect, ran)}{" "}
+          <span className={css.target}>
+            <Hostile>{effect.target.value}</Hostile>
+          </span>
+          {effect.target.labels.length > 0 && (
+            <span className="quiet">
+              {" "}
+              (<Hostile>{effect.target.labels.map(labelName).join(", ")}</Hostile>)
+            </span>
+          )}
+          {effect.certainty !== "exact" && (
+            <span className="quiet">
+              {effect.certainty === "partial" ? ", and maybe more" : ", as far as Pharos can tell"}
+            </span>
+          )}
+        </li>
+      ))}
+      {step.effects.length > MOST && <li>and {count(step.effects.length - MOST, "more thing")}</li>}
+    </ul>
+  );
+}
+
+function tookWords(milliseconds: number): string {
+  if (milliseconds < 1000) return "less than a second";
+  const seconds = Math.round(milliseconds / 1000);
+  return seconds < 120 ? count(seconds, "second") : count(Math.round(seconds / 60), "minute");
+}

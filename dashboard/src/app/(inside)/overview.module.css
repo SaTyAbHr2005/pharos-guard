@@ -1,0 +1,128 @@
+.page {
+  display: grid;
+  gap: 3rem;
+  max-width: 47.5rem;
+}
+.page h2 {
+  margin-bottom: 0.75rem;
+}
+.headline {
+  margin: 0.5rem 0 1.25rem;
+  font-family: var(--font-title), sans-serif;
+  font-stretch: 112%;
+  font-weight: 600;
+  font-size: clamp(1.75rem, 4.6vw, 2.5rem);
+  line-height: 1.16;
+  text-wrap: balance;
+}
+.headline mark {
+  background: none;
+  color: var(--stopped);
+}
+.periods {
+  display: flex;
+  gap: 0.25rem;
+  margin-left: -0.75rem;
+}
+.periods a {
+  padding: 0.4rem 0.75rem;
+  border-radius: 6px;
+  color: var(--ink-quiet);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+.periods a:hover {
+  background: var(--sunken);
+  color: var(--ink);
+}
+.periods a[aria-current] {
+  background: var(--sunken);
+  color: var(--ink);
+  font-weight: 650;
+}
+.days {
+  display: grid;
+  grid-template-columns: repeat(var(--days), minmax(0, 1fr));
+  height: 9rem;
+  border-bottom: 1px solid var(--line);
+}
+.days a,
+.none {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 100%;
+}
+.days i {
+  display: flex;
+  align-items: flex-end;
+  width: min(60%, 1.75rem);
+  background: var(--primary);
+  transform-origin: bottom;
+  animation: rise 500ms var(--ease) backwards;
+}
+.days b {
+  width: 100%;
+  background: var(--stopped);
+}
+.days a:hover {
+  background: var(--sunken);
+}
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  margin-top: 0.5rem;
+}
+.key i {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-left: 0.75rem;
+  vertical-align: -0.05rem;
+}
+.normal {
+  background: var(--primary);
+}
+.special {
+  background: var(--stopped);
+}
+.lines {
+  margin-bottom: 0.75rem;
+  border-top: 1px solid var(--hair);
+}
+.pair {
+  display: grid;
+  gap: 2.5rem;
+}
+.bars {
+  display: grid;
+  gap: 0.75rem;
+}
+.bars li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 1rem;
+  overflow-wrap: anywhere;
+}
+.bars i {
+  grid-column: 1 / -1;
+  height: 4px;
+  background: var(--sunken);
+}
+.bars b {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+}
+@keyframes rise {
+  from {
+    transform: scaleY(0);
+  }
+}
+@media (min-width: 640px) {
+  .pair {
+    grid-template-columns: 1fr 1fr;
+  }
+}

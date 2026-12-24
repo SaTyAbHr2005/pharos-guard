@@ -1,0 +1,80 @@
+.scene {
+  position: relative;
+  display: grid;
+  min-height: 100dvh;
+  overflow: hidden;
+  color-scheme: dark;
+  background: var(--bg);
+  color: var(--ink);
+  isolation: isolate;
+}
+.sea {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.chart {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.chart path {
+  fill: none;
+  stroke: #5b8ba3;
+  stroke-opacity: 0.32;
+  stroke-width: 1.2;
+}
+.tower path {
+  fill: #cfe3ec;
+  stroke: none;
+}
+.tower circle {
+  fill: #fff6d8;
+}
+/* The lamp is at 1000, 610 of the chart, which fills the page like "cover". */
+.beam {
+  --scale: max(100vw / 1400, 100dvh / 900);
+  position: absolute;
+  left: calc(50% + 300 * var(--scale));
+  top: calc(50% + 160 * var(--scale));
+  width: 0;
+  height: 0;
+  animation: turn 12s linear infinite;
+}
+.beam::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: -60vmax;
+  width: 200vmax;
+  height: 120vmax;
+  background: conic-gradient(
+    from 78deg at 0 50%,
+    transparent 0deg,
+    #9fdcf51f 5deg,
+    #d9f2ff59 12deg,
+    #9fdcf51f 19deg,
+    transparent 24deg
+  );
+  mask: radial-gradient(farthest-side at 0 50%, #000, transparent 92%);
+}
+@keyframes turn {
+  from {
+    transform: rotate(150deg);
+  }
+  to {
+    transform: rotate(510deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .beam {
+    animation: none;
+    transform: rotate(200deg);
+  }
+}
+@media print {
+  .sea {
+    display: none;
+  }
+}
