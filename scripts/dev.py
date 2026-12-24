@@ -1,7 +1,8 @@
-"""Start and stop the services that Pharos needs on this machine.
+"""Start and stop the server of Pharos on this machine, for development.
 
-py -3.11 scripts/dev.py up      starts them, keeps the data of last time
-py -3.11 scripts/dev.py down    stops them
+py -3.11 scripts/dev.py up      starts PostgreSQL, NATS, ClickHouse and Keycloak, and sets them up
+py -3.11 scripts/dev.py serve   runs the API, the worker and pharos-decision until Ctrl+C
+py -3.11 scripts/dev.py down    stops the services and keeps their data
 py -3.11 scripts/dev.py reset   stops them and deletes their data
 
 The passwords are random and made at the first start. They are in
@@ -14,12 +15,14 @@ import secrets
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / "deploy/local"
 VALUES = LOCAL / "dev.json"
 TIME_LIMIT = 600  # seconds. The first start downloads the images
+API_PORT = 47615
 PORTS = {
     "PHAROS_POSTGRES_PORT": 47610,
     "PHAROS_NATS_PORT": 47611,
@@ -53,6 +56,94 @@ def values() -> dict[str, str]:
     return made
 
 
+def environment(part: str) -> dict[str, str]:
+    """Return the settings of one part: owner, api, worker or decision."""
+    made = values()
+    users = {
+        "owner": ("pharos_owner", "POSTGRES_OWNER", "pharos_worker", "NATS_WORKER", "OWNER"),
+        "api": ("pharos_app", "POSTGRES_APP", "pharos_api", "NATS_API", "READER"),
+        "worker": ("pharos_app", "POSTGRES_APP", "pharos_worker", "NATS_WORKER", "WRITER"),
+    }
+    common = {
+        "PYTHONPATH": str(ROOT / "server/src"),
+        "PHAROS_DECISION_TOKEN": made["PHAROS_DECISION_TOKEN"],
+    }
+    if part == "decision":
+        return common
+    user, database, queue_user, queue, history = users[part]
+    place = f"127.0.0.1:{made['PHAROS_POSTGRES_PORT']}/pharos"
+    address = f"postgresql://{user}:{made[f'PHAROS_{database}_PASSWORD']}@{place}"
+    found = common | {
+        "PHAROS_NATS_URL": f"nats://127.0.0.1:{made['PHAROS_NATS_PORT']}",
+        "PHAROS_NATS_USER": queue_user,
+        "PHAROS_NATS_PASSWORD": made[f"PHAROS_{queue}_PASSWORD"],
+        "PHAROS_CLICKHOUSE_URL": f"http://127.0.0.1:{made['PHAROS_CLICKHOUSE_PORT']}",
+        "PHAROS_CLICKHOUSE_USER": f"pharos_{history.lower()}",
+        "PHAROS_CLICKHOUSE_PASSWORD": made[f"PHAROS_CLICKHOUSE_{history}_PASSWORD"],
+        "PHAROS_KEYS_FILE": str(LOCAL / "server-keys.json"),
+    }
+    if part == "owner":
+        app = made["PHAROS_POSTGRES_APP_PASSWORD"]
+        return found | {"PHAROS_DATABASE_OWNER_URL": address, "PHAROS_POSTGRES_APP_PASSWORD": app}
+    return found | {"PHAROS_DATABASE_URL": address}
+
+
+def admin(*words: str) -> str:
+    """Run a command of pharos_server.admin and return its answer."""
+    done = subprocess.run(  # noqa: S603 - fixed commands, no shell
+        [sys.executable, "-m", "pharos_server.admin", *words],
+        env={**os.environ, **environment("owner")},
+        stdout=subprocess.PIPE,
+        text=True,
+        timeout=120,
+        check=True,
+    )
+    return done.stdout.strip()
+
+
+def set_up() -> None:
+    """Make the tables, the queue and two pretend companies."""
+    print(admin("setup"))
+    port = values()["PHAROS_KEYCLOAK_PORT"]
+    for name in ("acme", "globex"):
+        print(name, admin("add-company", name, f"http://127.0.0.1:{port}/realms/{name}"))
+
+
+def serve() -> int:
+    """Run the three programs of the server until one ends or somebody presses Ctrl+C."""
+    LOCAL.mkdir(parents=True, exist_ok=True)
+    engine = LOCAL / ("pharos-decision.exe" if sys.platform == "win32" else "pharos-decision")
+    go = shutil.which("go")
+    if go is None:
+        print("Go is not installed or not on PATH")
+        return 1
+    subprocess.run(  # noqa: S603
+        [go, "build", "-o", str(engine), "./cmd/pharos-decision"], cwd=ROOT / "guard", check=True
+    )
+    app = "pharos_server.api.app:create_app"
+    web = ["--factory", "--host", "127.0.0.1", "--port", str(API_PORT), "--no-access-log"]
+    commands = {
+        "decision": [str(engine)],
+        "worker": [sys.executable, "-m", "pharos_server.workers.store"],
+        "api": [sys.executable, "-m", "uvicorn", app, *web],
+    }
+    running = [
+        subprocess.Popen(command, env={**os.environ, **environment(part)})  # noqa: S603
+        for part, command in commands.items()
+    ]
+    print(f"The API is on http://127.0.0.1:{API_PORT}. Press Ctrl+C to stop.")
+    try:
+        while all(one.poll() is None for one in running):
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        for one in running:
+            one.terminate()
+    print("One part ended by itself, so all were stopped.")
+    return 1
+
+
 def compose(*words: str) -> int:
     """Run Docker Compose with these values."""
     docker = shutil.which("docker")
@@ -73,10 +164,15 @@ def main() -> int:
         "down": ("down",),
         "reset": ("down", "--volumes"),
     }
+    if sys.argv[1:] == ["serve"]:
+        return serve()
     if len(sys.argv) != 2 or sys.argv[1] not in commands:
         print(__doc__)
         return 2
-    return compose(*commands[sys.argv[1]])
+    code = compose(*commands[sys.argv[1]])
+    if code == 0 and sys.argv[1] == "up":
+        set_up()
+    return code
 
 
 if __name__ == "__main__":
