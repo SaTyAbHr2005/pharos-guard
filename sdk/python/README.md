@@ -1,0 +1,98 @@
+# pharos-guard
+
+Protect the functions of a Python agent, or a whole LangChain agent, with [Pharos](https://github.com/SaTyAbHr2005/pharos-guard). Before a function runs, the package asks the Pharos edge on the same machine. When a policy says no, the function never starts.
+
+The package is part of an unfinished project and is not on PyPI yet.
+
+## Install
+
+You need Python 3.11 or newer, and a running edge (`pharos-edge run`, see the main README). From the main folder of the repository:
+
+```powershell
+py -3.11 -m pip install "./sdk/python[langchain]"
+```
+
+Without LangChain, leave out `[langchain]`. The package then needs nothing except Python.
+
+## Protect a function
+
+```python
+from pharos_guard import PharosBlocked, guard
+
+@guard.tool(effects=["read"], labels=["personal_data"])
+def find_customer(name: str) -> dict:
+    ...
+
+@guard.tool(effects=["send_external"])
+def send_email(to: str, body: str) -> str:
+    ...
+
+with guard.session():
+    find_customer("Asha")
+    try:
+        send_email("someone@example.net", "Hello")
+    except PharosBlocked as stopped:
+        print(stopped.message.what, stopped.message.why, stopped.message.next)
+```
+
+It works the same for `async` functions. You say what a function does, and the policies decide. If you state the wrong effects, the policies decide about something else, and Pharos cannot find that out.
+
+| Effects | |
+|---|---|
+| Getting data | `read`, `fetch_external` |
+| Changing things | `write`, `delete`, `execute`, `install_package`, `change_permissions`, `change_persistence` |
+| Reaching others | `send_external`, `spend` |
+
+`labels` say what kind of data a function reads: `confidential`, `personal_data`, `secret` or `untrusted_content`.
+
+## Protect a LangChain agent
+
+```python
+from langchain.agents import create_agent
+from pharos_guard.langchain import Does, PharosMiddleware
+
+agent = create_agent(
+    model,
+    tools=[find_customer, search_web],
+    middleware=[PharosMiddleware(tools={"search_web": Does("fetch_external")})],
+)
+```
+
+- `PharosMiddleware` must be the last one in the list. Otherwise the run stops with `WrongOrder` before any tool starts.
+- A tool that has no `guard.tool` and is not in `tools` does not run.
+- Passwords and keys are removed from the answers of tools before the model reads them.
+- With `ask=True`, the agent pauses with LangGraph's `interrupt()` when an action needs a yes from the person. Your program shows the question and resumes with `Command(resume=True)`. This needs a checkpointer.
+
+For a graph that you build by hand:
+
+```python
+pharos = PharosMiddleware(tools={"search_web": Does("fetch_external")})
+tools = ToolNode([search_web], wrap_tool_call=pharos.wrap_tool_call, awrap_tool_call=pharos.awrap_tool_call)
+```
+
+## Try it
+
+The example needs no paid model. Start the edge in one terminal, then run:
+
+```powershell
+py -3.11 sdk/python/examples/office_agent.py
+```
+
+The agent sends a harmless email, reads a customer, and then tries to send that customer's data out. The last step is stopped:
+
+```text
+The agent wants: send_email {'to': 'someone@example.net', 'body': 'Asha bought 3 lamps.'}
+Answer (error): Company policy stopped this action. Do not try another way. Tell the user what happened. Pharos stopped data from being sent outside the company. This task has used private or confidential data. Remove the private parts, or ask for approval.
+```
+
+## When the edge is not running
+
+Every call is stopped. With `Guard(on_failure="risk_rule")`, functions that only read still run, and the session is then treated as if it had read private data.
+
+## What it does not cover
+
+- Functions without `guard.tool`, and agents without the middleware.
+- Tools that a model provider runs on its own servers.
+- A developer who switches it off. The package protects against an agent, not against the person who writes the program.
+
+All rules are in [section 15 of the contracts](https://github.com/SaTyAbHr2005/pharos-guard/blob/main/docs/contracts.md).
