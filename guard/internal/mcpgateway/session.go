@@ -116,9 +116,6 @@ func (s *Session) Run(ctx context.Context, transport mcp.Transport) error {
 	return s.server.Run(ctx, transport)
 }
 
-// HungUp ends all work, because the agent is gone and nobody waits for it.
-func (s *Session) HungUp() { s.stop() }
-
 // Close ends the session and all its servers.
 func (s *Session) Close() {
 	s.stop()

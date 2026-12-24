@@ -138,6 +138,7 @@ func TestWhoMayUseTheAddress(t *testing.T) {
 		"a web page":          {func(r *http.Request) { r.Header.Set("Origin", "http://"+r.Host) }, http.StatusForbidden},
 		"an empty origin":     {func(r *http.Request) { r.Header.Set("Origin", "") }, http.StatusForbidden},
 		"a false domain":      {func(r *http.Request) { r.Host = "evil.example.net" }, http.StatusForbidden},
+		"another port":        {func(r *http.Request) { r.Host = "localhost:1" }, http.StatusForbidden},
 		"another path":        {func(r *http.Request) { r.URL.Path = "/" }, http.StatusNotFound},
 		"a large body": {func(r *http.Request) {
 			r.Body = io.NopCloser(strings.NewReader(strings.Repeat(" ", 2<<20) + hello))
@@ -312,5 +313,17 @@ func TestProgramOfAProject(t *testing.T) {
 	t.Chdir(folder)
 	if !InProject(filepath.Join(folder, "bin", "npx.exe")) || InProject(filepath.Join(filepath.Dir(folder), "npx.exe")) {
 		t.Error("the folder of the agent is not told apart")
+	}
+}
+
+func TestLoginStaysWithItsServer(t *testing.T) {
+	t.Parallel()
+	other := newWebServer(t, "other")
+	response, err := WithLogin(t, "https://x.example.com/mcp", "right").Get(other.URL + "/mcp")
+	if err == nil {
+		response.Body.Close()
+	}
+	if err == nil || other.log() != "" {
+		t.Errorf("another server got the request: %v, %s", err, other.log())
 	}
 }

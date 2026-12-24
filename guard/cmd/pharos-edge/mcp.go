@@ -51,7 +51,7 @@ func manageGateway(ctx context.Context, args []string, in io.Reader, out, proble
 	person := &keyboard{in: bufio.NewReader(in), out: out}
 	switch {
 	case len(args) == 0:
-		return runGateway(ctx, files, config, in, out, problems)
+		return runGateway(ctx, files, config, problems)
 	case len(args) == 1 && args[0] == "--http":
 		return runGatewayHTTP(ctx, files, config, out, problems)
 	case len(args) == 1 && args[0] == "list":
@@ -77,35 +77,14 @@ func gatewayOptions(files *local.Files, config mcpgateway.Config, problems io.Wr
 }
 
 // runGateway serves the agent that started this program.
-func runGateway(ctx context.Context, files *local.Files, config mcpgateway.Config, in io.Reader, out, problems io.Writer) error {
+func runGateway(ctx context.Context, files *local.Files, config mcpgateway.Config, problems io.Writer) error {
 	session := mcpgateway.NewSession(gatewayOptions(files, config, problems))
 	defer session.Close()
-	if err := session.Run(ctx, &mcp.IOTransport{Reader: untilEnd{in, session.HungUp}, Writer: stays{out}}); err != nil && ctx.Err() == nil && !errors.Is(err, io.EOF) {
+	if err := session.Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil && !errors.Is(err, io.EOF) {
 		return errors.New("the agent sent something that is not MCP")
 	}
 	return nil
 }
-
-// untilEnd says when the agent hung up. Without that, a slow tool would keep the
-// gateway running.
-type untilEnd struct {
-	io.Reader
-	ended func()
-}
-
-func (u untilEnd) Read(into []byte) (int, error) {
-	n, err := u.Reader.Read(into)
-	if err != nil {
-		u.ended()
-	}
-	return n, err
-}
-
-func (untilEnd) Close() error { return nil }
-
-type stays struct{ io.Writer }
-
-func (stays) Close() error { return nil }
 
 func runGatewayHTTP(ctx context.Context, files *local.Files, config mcpgateway.Config, out, problems io.Writer) error {
 	listener, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(config.HTTPPort))

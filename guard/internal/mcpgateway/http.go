@@ -154,8 +154,6 @@ func (h *HTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session.used()
-	r = r.Clone(r.Context())
-	r.Header.Del("Authorization") // nothing behind this line needs it
 	session.handler(r.Header.Get("Mcp-Protocol-Version")).ServeHTTP(w, r)
 }
 

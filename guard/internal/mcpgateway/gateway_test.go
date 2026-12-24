@@ -41,7 +41,7 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	case "silent":
 		silentServer()
-	case "endless", "restless", "rude", "late", "hanging":
+	case "endless", "restless", "rude", "late", "hanging", "broken":
 		strangeServer(kind)
 	default:
 		log, err := os.OpenFile(os.Getenv(logFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
@@ -143,6 +143,7 @@ func strangeServer(kind string) {
 	if err != nil {
 		panic(err)
 	}
+	before, _ := os.ReadFile(os.Getenv(logFile))
 	lines, page := bufio.NewScanner(os.Stdin), 0
 	fmt.Fprint(os.Stderr, "\x1b[2Jrude")
 	if kind == "hanging" {
@@ -164,7 +165,11 @@ func strangeServer(kind string) {
 			fmt.Printf(`{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"no"}}`+"\n", in.ID)
 		case in.Method == "initialize":
 			result = `{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"x","version":"1"}}`
-		case in.Method == "tools/list" && kind == "rude":
+		case in.Method == "tools/call" && kind == "broken":
+			os.Exit(1)
+		case in.Method == "tools/list" && kind == "broken" && len(before) == 0:
+			result = `{"tools":[{"name":"read","inputSchema":{"type":"object"}}]}`
+		case in.Method == "tools/list" && (kind == "rude" || kind == "broken"):
 			fmt.Printf(`{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"\u001b[2J bad password=hunter2-log"}}`+"\n", in.ID)
 		case in.Method == "tools/list" && kind == "endless":
 			page++
@@ -627,6 +632,21 @@ func TestChangeAfterAStop(t *testing.T) {
 	}
 }
 
+// Nobody can say what the program does after it stopped.
+func TestNoListAfterAStop(t *testing.T) {
+	t.Parallel()
+	s := newSetup(t)
+	s.options.Config.Servers["notes"] = s.localServer(t, "broken")
+	client := agent(t, NewSession(s.options), modern)
+	ask(t, client, "notes__read", nil)
+	if got, failed := ask(t, client, "notes__read", nil); !failed || !strings.Contains(got, "does not answer") {
+		t.Errorf("got %s", got)
+	}
+	if calls := strings.Count(s.logOf("broken"), "tools/call"); calls != 1 {
+		t.Errorf("the server got %d calls", calls)
+	}
+}
+
 func TestLateServer(t *testing.T) {
 	t.Parallel()
 	s := newSetup(t)
@@ -701,17 +721,19 @@ func TestNoVerdict(t *testing.T) {
 	s.options.Config.Servers["notes"] = s.localServer(t, "notes")
 	real := s.options.Decide
 	for name, test := range map[string]struct {
+		tool       string
 		checkpoint string
 		verdict    contracts.Verdict
 		err        error
 		want       string
 	}{
-		"no verdict before":          {"pre_tool_call", contracts.Verdict{}, context.DeadlineExceeded, "could not check this call"},
-		"no verdict after":           {"post_tool_call", contracts.Verdict{}, context.DeadlineExceeded, "held it back"},
-		"an unknown decision before": {"pre_tool_call", contracts.Verdict{Decision: "maybe"}, nil, "Pharos stopped this action"},
-		"an unknown decision after":  {"post_tool_call", contracts.Verdict{Decision: "maybe"}, nil, "held it back"},
-		"a transform with nothing":   {"pre_tool_call", contracts.Verdict{Decision: "transform"}, nil, "Pharos stopped this action"},
-		"a wrong target after":       {"post_tool_call", contracts.Verdict{Decision: "transform", Transform: &contracts.Transform{Target: "tool_input"}}, nil, "held it back"},
+		"no verdict before":          {"read", "pre_tool_call", contracts.Verdict{}, context.DeadlineExceeded, "could not check this call"},
+		"no verdict after":           {"read", "post_tool_call", contracts.Verdict{}, context.DeadlineExceeded, "held it back"},
+		"an unknown decision before": {"read", "pre_tool_call", contracts.Verdict{Decision: "maybe"}, nil, "Pharos stopped this action"},
+		"an unknown decision after":  {"read", "post_tool_call", contracts.Verdict{Decision: "maybe"}, nil, "held it back"},
+		"a transform with nothing":   {"read", "pre_tool_call", contracts.Verdict{Decision: "transform"}, nil, "Pharos stopped this action"},
+		"a wrong target after":       {"read", "post_tool_call", contracts.Verdict{Decision: "transform", Transform: &contracts.Transform{Target: "tool_input"}}, nil, "held it back"},
+		"nobody saw the answer":      {"read_large", "post_tool_call", contracts.Verdict{Decision: "allow"}, nil, "held it back"},
 	} {
 		s.options.Decide = func(ctx context.Context, action contracts.Action) (contracts.Verdict, error) {
 			if action.Checkpoint == test.checkpoint {
@@ -719,7 +741,7 @@ func TestNoVerdict(t *testing.T) {
 			}
 			return real(ctx, action)
 		}
-		if got, failed := ask(t, agent(t, NewSession(s.options), modern), "notes__read", nil); !failed || !strings.Contains(got, test.want) || strings.Contains(got, "a note from") {
+		if got, failed := ask(t, agent(t, NewSession(s.options), modern), "notes__"+test.tool, nil); !failed || !strings.Contains(got, test.want) || strings.Contains(got, "a note from") {
 			t.Errorf("%s: %s", name, got)
 		}
 	}

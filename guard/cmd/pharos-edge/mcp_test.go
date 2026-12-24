@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/term"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
 )
@@ -337,10 +338,11 @@ func TestGatewayCommands(t *testing.T) {
 func TestOnlyPeople(t *testing.T) {
 	onlyPeople = true
 	defer func() { onlyPeople = false }()
-	if err := (&keyboard{}).isThere(); err == nil {
+	if term.IsTerminal(int(os.Stdin.Fd())) {
 		t.Skip("this test runs in a terminal")
-	} else if !strings.Contains(err.Error(), "only a person") {
-		t.Error(err)
+	}
+	if err := (&keyboard{}).isThere(); err == nil || !strings.Contains(err.Error(), "only a person") {
+		t.Errorf("got %v", err)
 	}
 }
 

@@ -88,6 +88,9 @@ func TestEverythingIsChecked(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if strings.Contains(string(data), "_meta") {
+			t.Errorf("%s: the agent gets notes for its program: %s", text, data)
+		}
 		if strings.Count(string(data), "MARK") > strings.Count(checked, "MARK") {
 			t.Errorf("%s:\nchecked %s\nthe agent gets %s", text, checked, data)
 		}

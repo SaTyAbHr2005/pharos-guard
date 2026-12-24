@@ -1,6 +1,9 @@
 package mcpgateway
 
 import (
+	"context"
+	"net/http"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -20,3 +23,12 @@ func CheckURL(address string, here bool) error { return checkURL(address, here) 
 
 // InProject says whether a program is in the folder of the agent.
 func InProject(program string) bool { return inProject(program) }
+
+// WithLogin returns the client that the gateway uses for one server.
+func WithLogin(t *testing.T, address, login string) *http.Client {
+	parsed, err := url.Parse(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Client{Transport: &withLogin{address: parsed, login: func(context.Context) (string, error) { return login, nil }, next: http.DefaultTransport}}
+}
