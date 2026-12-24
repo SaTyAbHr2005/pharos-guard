@@ -593,3 +593,20 @@ func TestHello(t *testing.T) {
 		t.Errorf("a stranger saw %q, %v", seen, err)
 	}
 }
+
+// The proof counts for one connection. When it closes, the next one could lead
+// to another program.
+func TestNothingIsSentOnASecondConnection(t *testing.T) {
+	s := start(t, nil)
+	seen := ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen += r.URL.Path
+		w.Header().Set("Connection", "close")
+		io.WriteString(w, proof(s.files.Token, r.Header.Get(nonceHeader)))
+	}))
+	defer server.Close()
+	_, err := Send(t.Context(), server.Listener.Addr().(*net.TCPAddr).Port, s.files.Token, bash(t, newID(t, "ses"), "rm notes.txt"))
+	if err == nil || seen != "/v1/hello" {
+		t.Errorf("sent to %q, %v", seen, err)
+	}
+}

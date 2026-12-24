@@ -426,3 +426,14 @@ func TestAnyLayoutComesBack(t *testing.T) {
 		}
 	}
 }
+
+// Claude Code can write its settings while Pharos installs its hooks.
+func TestSettingsThatChangeAtTheSameMoment(t *testing.T) {
+	path := settingsFile(t, `{"new":1}`)
+	if err := replace(path, []byte(`{"old":1}`), []byte(`{"pharos":1}`)); err == nil || content(t, path) != `{"new":1}` {
+		t.Errorf("got %v, %s", err, content(t, path))
+	}
+	if files, err := os.ReadDir(filepath.Dir(path)); err != nil || len(files) != 1 {
+		t.Errorf("%d files, %v", len(files), err)
+	}
+}
