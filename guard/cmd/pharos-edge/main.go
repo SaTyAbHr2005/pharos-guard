@@ -20,6 +20,13 @@ const usage = `Usage: pharos-edge <command>
   install <agent> [--scope user|managed]     Watch over claude_code or codex, for you or, as
                                              an administrator, for everybody on this machine
   uninstall <agent> [--scope ...]            Take that back
+  mcp [--http]                               Run the MCP gateway. An agent starts it. With
+                                             --http, agents connect to it with a token
+  mcp list                                   Show the MCP servers and their tools
+  mcp accept <server> [<tool>]               Look at tools that a server changed or added,
+                                             and accept them
+  mcp login <server> [<variable>]            Give Pharos the login for a server
+  mcp token <agent> [--remove]               Make a token for an agent that uses --http
   hook <agent>                               Answer a message of an agent. Its settings call
                                              this, not a person
   policy test [--policies <folder>] <folder> Run the policy test files in a folder.
@@ -69,6 +76,8 @@ func run(ctx context.Context, args []string, out, problems io.Writer) int {
 			}
 			err = change(ctx, args[1], *scope, out)
 		}
+	case len(args) >= 1 && args[0] == "mcp":
+		err = manageGateway(ctx, args[1:], os.Stdin, out, problems)
 	case len(args) >= 2 && args[0] == "policy" && args[1] == "test":
 		flags := newFlags("policy test")
 		policies := flags.String("policies", "", "")

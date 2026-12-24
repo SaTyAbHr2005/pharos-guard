@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -19,6 +21,7 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/edge"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/mcpgateway"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/store"
 )
 
@@ -111,6 +114,9 @@ func showStatus(ctx context.Context, out io.Writer) error {
 		if connector.LastSeen == nil {
 			fmt.Fprintf(table, "\t  no message since Pharos started. %s\n", agents[connector.Connector].quiet)
 		}
+		if connector.Connector == mcpgateway.ID {
+			showHidden(files.Folder, table)
+		}
 		name = ""
 	}
 	if len(status.Connectors) == 0 {
@@ -123,6 +129,20 @@ func showStatus(ctx context.Context, out io.Writer) error {
 	}[status.KeysProtected]
 	fmt.Fprintf(table, "Keys\t%s\n", protection)
 	return table.Flush()
+}
+
+// showHidden says which servers have tools that somebody has to look at.
+func showHidden(folder string, out io.Writer) {
+	config, err := mcpgateway.ReadConfig(folder)
+	if err != nil {
+		fmt.Fprintf(out, "\t  %s\n", oneLine(err.Error()))
+		return
+	}
+	for _, server := range slices.Sorted(maps.Keys(config.Servers)) {
+		if hidden := len(mcpgateway.ReadHidden(folder, server)); hidden > 0 {
+			fmt.Fprintf(out, "\t  %d hidden tools of %s. Look at them with: pharos-edge mcp list\n", hidden, server)
+		}
+	}
 }
 
 func showEvents(ctx context.Context, limit int, asJSON bool, out io.Writer) error {

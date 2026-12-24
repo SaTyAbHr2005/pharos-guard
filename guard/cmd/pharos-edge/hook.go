@@ -13,6 +13,7 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/edge"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/mcpgateway"
 )
 
 const (
@@ -71,7 +72,11 @@ func withoutDetails(ctx context.Context, files *local.Files, action contracts.Ac
 	switch {
 	case action.Result != nil:
 		action.Result = nil
-		return edge.Send(ctx, files.Port, files.Token, action)
+		verdict, err := edge.Send(ctx, files.Port, files.Token, action)
+		if err == nil && action.Agent.Connector == mcpgateway.ID {
+			err = errors.New("nobody saw this result") // the gateway can still hold it back
+		}
+		return verdict, err
 	case action.Checkpoint == "pre_tool_call":
 		tool := *action.Tool
 		tool.Kind, tool.Input, tool.Cwd = "other", jsontext.Value("{}"), nil
