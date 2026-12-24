@@ -1,0 +1,72 @@
+"""Turn the events of one session into steps that a person can read."""
+
+from collections.abc import Iterable
+from typing import Any
+
+_KINDS = {
+    "session_started": "started",
+    "prompt_submitted": "prompt",
+    "action_decided": "action",
+    "action_finished": "action",
+    "output_sent": "answer",
+    "session_ended": "ended",
+}
+
+
+def build(events: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return the steps of a session. The events come from one device, in its order."""
+    steps: list[dict[str, Any]] = []
+    waiting: dict[str, dict[str, Any]] = {}  # actions without a result, by their ID
+    for event in events:
+        kind = _KINDS.get(event["event_type"])
+        if kind is None:
+            continue
+        if event["event_type"] == "action_finished" and event["action_id"] in waiting:
+            _finish(waiting.pop(event["action_id"]), event)
+            continue
+        step = _step(kind, event)
+        steps.append(step)
+        if event["event_type"] == "action_decided" and step["result"] in ("asked", "unknown"):
+            # The same action can be checked twice, for example after a question.
+            waiting[event["action_id"]] = step
+    return steps
+
+
+def _step(kind: str, event: dict[str, Any]) -> dict[str, Any]:
+    verdict = event["verdict"] or {}
+    outcome = event["outcome"] or {}
+    return {
+        "kind": kind,
+        "at": event["occurred_at"],
+        "action_id": event["action_id"],
+        "tool": event["tool"],
+        "preview": (event["content"] or {}).get("preview"),
+        "effects": event["effects"],
+        "decision": verdict.get("decision"),
+        "reason_code": verdict.get("reason_code"),
+        "policy_ids": verdict.get("policy_ids", []),
+        "result": _result(event) if kind == "action" else None,
+        "duration_ms": outcome.get("duration_ms"),
+        "labels_added": event["labels_added"],
+    }
+
+
+def _result(event: dict[str, Any]) -> str:
+    status = (event["outcome"] or {}).get("status")
+    if event["event_type"] == "action_finished":
+        return "failed" if status == "failed" else "ran"
+    if event["verdict"]["decision"] == "deny":
+        # Without an outcome, the person was asked in the agent's own window.
+        return "stopped" if status == "not_run" else "asked"
+    return "unknown"
+
+
+def _finish(step: dict[str, Any], event: dict[str, Any]) -> None:
+    ran = _result(event)
+    step["result"] = "confirmed" if step["result"] == "asked" and ran == "ran" else ran
+    step["duration_ms"] = event["outcome"]["duration_ms"]
+    step["effects"] = event["effects"] or step["effects"]  # of what really ran
+    step["labels_added"] = sorted({*step["labels_added"], *event["labels_added"]})
+    verdict = event["verdict"]
+    if verdict is not None:  # the answer of the tool was held back or cleaned
+        step["policy_ids"] = list(dict.fromkeys([*step["policy_ids"], *verdict["policy_ids"]]))

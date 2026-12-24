@@ -1,0 +1,46 @@
+"""Who is calling, for the endpoints."""
+
+from typing import Annotated, Any
+
+from fastapi import Depends, Request
+from starlette.exceptions import HTTPException
+
+from ..signin import Device, NotSignedIn, Person
+
+
+def services(request: Request) -> Any:
+    """Return everything outside of this process."""
+    return request.app.state.services
+
+
+Services = Annotated[Any, Depends(services)]
+
+
+def _token(request: Request) -> str:
+    values = request.headers.getlist("authorization")
+    kind, _, token = values[0].partition(" ") if len(values) == 1 else ("", "", "")
+    if kind.lower() != "bearer" or not token:
+        raise NotSignedIn
+    return token
+
+
+async def _person(request: Request, outside: Services) -> Person:
+    return await outside.sign_in.person(_token(request))
+
+
+async def _device(request: Request, outside: Services) -> Device:
+    return await outside.sign_in.device(_token(request))
+
+
+SignedIn = Annotated[Person, Depends(_person)]
+FromDevice = Annotated[Device, Depends(_device)]
+
+
+async def read_body(request: Request, limit: int) -> bytes:
+    """Read the body, and stop when it is too large."""
+    data = bytearray()
+    async for part in request.stream():
+        data += part
+        if len(data) > limit:
+            raise HTTPException(413, "The request is too large.")
+    return bytes(data)
