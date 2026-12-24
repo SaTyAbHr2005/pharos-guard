@@ -46,7 +46,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M2 | [Contracts](#m2-contracts) | M1 | Done 23 December 2026 |
 | M3 | [Policy engine](#m3-policy-engine) | M2 | Done 23 December 2026 |
 | M4 | [Decision engine and edge](#m4-decision-engine-and-edge) | M3 | Done 23 December 2026 |
-| M5 | [Claude Code connector](#m5-claude-code-connector) | M4 | In progress |
+| M5 | [Claude Code connector](#m5-claude-code-connector) | M4 | Done 24 December 2026 |
 | M6 | [Codex connector](#m6-codex-connector) | M5 | Not started |
 | M7 | [MCP gateway](#m7-mcp-gateway) | M4 | Not started |
 | M8 | [Python SDK and LangChain](#m8-python-sdk-and-langchain) | M4 | Not started |
@@ -200,16 +200,16 @@ These five connectors come first because they can be tested without a company co
 
 **Tasks**
 
-- [ ] M5.1 Read the source pages again and update connectors section 3
-- [ ] M5.2 Capture one real message for each event, remove private details, and save them in `testdata/`
-- [ ] M5.3 Test the open questions about Claude Code and record the answers
-- [ ] M5.4 Turn each event into an action. Send `result: null` when a result is too large, and split an MCP tool name into server and tool, because the settings name them separately
-- [ ] M5.5 Turn each verdict into Claude Code's answer, including the fallbacks
-- [ ] M5.6 Handle files mentioned with `@` and shell commands run by skills
-- [ ] M5.7 Add `pharos-edge hook claude_code` with its failure rules
-- [ ] M5.8 Add `pharos-edge install claude_code` for one person and for a company, and a clean uninstall
-- [ ] M5.9 Check the Claude Code version, and show a lower protection level when it is too old
-- [ ] M5.10 Measure the time added to each tool call on Windows
+- [x] M5.1 Read the source pages again and update connectors section 3
+- [x] M5.2 Capture one real message for each event, remove private details, and save them in `testdata/`
+- [x] M5.3 Test the open questions about Claude Code and record the answers
+- [x] M5.4 Turn each event into an action. Send `result: null` when a result is too large, and split an MCP tool name into server and tool, because the settings name them separately
+- [x] M5.5 Turn each verdict into Claude Code's answer, including the fallbacks
+- [x] M5.6 Handle files mentioned with `@` and shell commands run by skills
+- [x] M5.7 Add `pharos-edge hook claude_code` with its failure rules
+- [x] M5.8 Add `pharos-edge install claude_code` for one person and for a company, and a clean uninstall
+- [x] M5.9 Check the Claude Code version, and show a lower protection level when it is too old
+- [x] M5.10 Measure the time added to each tool call on Windows
 
 **Done when**
 
@@ -218,6 +218,8 @@ These five connectors come first because they can be tested without a company co
 - With the edge stopped, a high-risk action is still blocked.
 - Uninstalling leaves the person's settings file exactly as it was.
 - Every ability shown for this connector is marked Tested.
+
+**Not in this module:** trying the installation for a company on a real machine, and starting the edge with the computer (both M11). Real sessions ran only on Windows.
 
 ## M6: Codex connector
 
@@ -360,6 +362,8 @@ These five connectors come first because they can be tested without a company co
 - [ ] M11.4 Change `schema_version` to `"1.0"`
 - [ ] M11.5 Write the real install steps and honest limits in `README.md`
 - [ ] M11.6 Record a short demo
+- [ ] M11.7 Install the Claude Code connector as an administrator on a real machine, try to avoid it, and answer F-12
+- [ ] M11.8 Start the edge together with the computer, so that nobody has to keep a window open
 
 **Done when**
 
