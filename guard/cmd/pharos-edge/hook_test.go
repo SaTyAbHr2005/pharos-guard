@@ -161,6 +161,20 @@ func TestHookWithoutTheEdge(t *testing.T) {
 	}
 }
 
+// Without a policy for unknown actions, one that the edge could not read still
+// does not go ahead.
+func TestRefusedInputWithoutAPolicyForIt(t *testing.T) {
+	m := newMachine(t)
+	if err := os.Remove(filepath.Join(m.home, ".pharos", "policies", "base.unreadable.cedar")); err != nil {
+		t.Fatal(err)
+	}
+	m.run(t, io.Discard)
+	input := message(t, "pre_bash", map[string]any{"tool_input": map[string]any{"command": "cat notes.txt", "x": deep(80)}})
+	if code, out, _ := m.hook(t, input); code != 2 || out != "" {
+		t.Errorf("exit code %d, %q", code, out)
+	}
+}
+
 // Another program on the port must not get an action through.
 func TestHookWithAStrangerOnThePort(t *testing.T) {
 	m := newMachine(t)

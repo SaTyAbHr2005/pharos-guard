@@ -276,6 +276,50 @@ func TestDamagedRecord(t *testing.T) {
 	}
 }
 
+// Written out here once more, because a mistake in the list would let actions
+// through without any other sign.
+func TestEveryHookIsInstalled(t *testing.T) {
+	path := settingsFile(t, "{}")
+	if _, err := Install(path, program); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Hooks map[string][]struct {
+			Matcher string `json:"matcher"`
+			Hooks   []struct {
+				Type      string   `json:"type"`
+				Command   string   `json:"command"`
+				Args      []string `json:"args"`
+				Timeout   int      `json:"timeout"`
+				OnFailure string   `json:"onFailure"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal([]byte(content(t, path)), &got, json.RejectUnknownMembers(true)); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"SessionStart": "startup|resume|clear|fork ", "UserPromptSubmit": " block", "PreToolUse": "* block",
+		"PreSkillShellCommand": "Bash|PowerShell block", "PostToolUse": "* ", "PostToolUseFailure": "* ", "SessionEnd": " ",
+	}
+	for event, groups := range got.Hooks {
+		if len(groups) != 1 || len(groups[0].Hooks) != 1 {
+			t.Fatalf("%s: %+v", event, groups)
+		}
+		hook := groups[0].Hooks[0]
+		if text := groups[0].Matcher + " " + hook.OnFailure; text != want[event] {
+			t.Errorf("%s: got %q, want %q", event, text, want[event])
+		}
+		// The hook itself needs 5 seconds at most.
+		if hook.Type != "command" || hook.Command != program || strings.Join(hook.Args, " ") != "hook claude_code" || hook.Timeout != 10 && event != "SessionEnd" {
+			t.Errorf("%s: %+v", event, hook)
+		}
+	}
+	if len(got.Hooks) != len(want) {
+		t.Errorf("%d events, want %d", len(got.Hooks), len(want))
+	}
+}
+
 func TestManaged(t *testing.T) {
 	text, err := Managed(program)
 	if err != nil {

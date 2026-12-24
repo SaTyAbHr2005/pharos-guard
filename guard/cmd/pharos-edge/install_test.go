@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -89,6 +90,17 @@ func TestInstallBringsTheExactFileBack(t *testing.T) {
 }
 
 func TestGoRunIsNotInstalled(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "go-build1", "b001", "exe")
+	program, err := os.ReadFile(os.Args[0])
+	if err = errors.Join(err, os.MkdirAll(folder, 0o700), os.WriteFile(filepath.Join(folder, "pharos-edge.exe"), program, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	m := newMachine(t)
+	command := m.command(t.Context(), "install", "claude_code")
+	command.Path = filepath.Join(folder, "pharos-edge.exe")
+	if out, err := command.CombinedOutput(); err == nil || !strings.Contains(string(out), "build the program first") {
+		t.Errorf("%v: %s", err, out)
+	}
 	for path, want := range map[string]bool{
 		`C:\temp\go-build123\b001\exe\pharos-edge.exe`: true,
 		"/tmp/go-build9/b001/exe/pharos-edge":          true,

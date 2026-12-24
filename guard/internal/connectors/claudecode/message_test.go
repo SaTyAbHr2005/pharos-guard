@@ -86,6 +86,9 @@ func TestEveryCapturedMessage(t *testing.T) {
 			t.Errorf("%s: the agent is %+v", name, action.Agent)
 		}
 	}
+	if got := read(t, "prompt", nil).Content.Mentions; !slices.Equal(got, []string{`C:\work\payroll/notes.txt`}) {
+		t.Errorf("the message names %q", got)
+	}
 	files, err := filepath.Glob("testdata/*.json")
 	if err != nil || len(files) != 26 {
 		t.Errorf("%d files of test data, %v", len(files), err)
