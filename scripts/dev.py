@@ -2,6 +2,7 @@
 
 py -3.11 scripts/dev.py up      starts PostgreSQL, NATS, ClickHouse and Keycloak, and sets them up
 py -3.11 scripts/dev.py serve   runs the API, the worker and pharos-decision until Ctrl+C
+py -3.11 scripts/dev.py publish signs the built-in policies for both companies, while serve runs
 py -3.11 scripts/dev.py images  builds images of those three programs and runs them in Docker
 py -3.11 scripts/dev.py down    stops the services and keeps their data
 py -3.11 scripts/dev.py reset   stops them and deletes their data
@@ -105,9 +106,23 @@ def admin(*words: str) -> str:
 def set_up() -> None:
     """Make the tables, the queue and two pretend companies."""
     print(admin("setup"))
+    for name, company in companies().items():
+        print(name, company)
+
+
+def companies() -> dict[str, str]:
+    """Return the IDs of the two pretend companies, and make them the first time."""
     port = values()["PHAROS_KEYCLOAK_PORT"]
-    for name in ("acme", "globex"):
-        print(name, admin("add-company", name, f"http://127.0.0.1:{port}/realms/{name}"))
+    issuer = f"http://127.0.0.1:{port}/realms/"
+    return {name: admin("add-company", name, issuer + name) for name in ("acme", "globex")}
+
+
+def publish() -> int:
+    """Publish the built-in policies with the example settings."""
+    policies, rules = ROOT / "policies/builtin", ROOT / "deploy/settings.example.json"
+    for name, company in companies().items():
+        print(name, "has policies number", admin("publish", company, str(policies), str(rules)))
+    return 0
 
 
 def serve() -> int:
@@ -167,8 +182,8 @@ def main() -> int:
         "down": ("--profile", "images", "down"),
         "reset": ("--profile", "images", "down", "--volumes"),
     }
-    if sys.argv[1:] == ["serve"]:
-        return serve()
+    if sys.argv[1:] in (["serve"], ["publish"]):
+        return serve() if sys.argv[1] == "serve" else publish()
     if len(sys.argv) != 2 or sys.argv[1] not in commands:
         print(__doc__)
         return 2
