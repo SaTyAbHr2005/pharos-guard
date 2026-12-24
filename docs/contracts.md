@@ -611,7 +611,7 @@ The schema cannot catch a misspelled label or site inside a rule, because both a
 ### What self-protection stops
 
 1. Every action on the folder of Pharos, also reading it, because it holds the token and the keys.
-2. Changing or removing Pharos's program, or the settings that make an agent ask Pharos. For Claude Code these are its settings files, its plugins, the file `.claude.json` that lists its MCP servers, and a skill, agent or command file that gets hooks of its own. For Codex these are `hooks.json`, `config.toml` and its plugins. Also starting an agent without its hooks.
+2. Changing or removing Pharos's program, or the settings that make an agent ask Pharos. For Claude Code these are its settings files, its plugins, the file `.claude.json` that lists its MCP servers, and a skill, agent or command file that gets hooks of its own. For Codex these are `hooks.json`, `config.toml`, `.env` in its folder and its plugins, and `.zshenv`. Also starting an agent without its hooks.
 3. Commands that reach these places through a pattern such as `.pha*`, or through a folder that holds them: deleting it, copying or unpacking into it, packing it, or searching through all files in it. So an agent cannot search through a whole home folder.
 4. For MCP tools and other tools whose input Pharos does not know: every text in the input that is a path to one of these places.
 5. When Pharos cannot see what a command does: naming the folder `.pharos` in it.
@@ -745,7 +745,7 @@ One file for each policy, named after it. It holds a list of tests.
 
 ### Local files
 
-They live in `%USERPROFILE%\.pharos\` on Windows and `~/.pharos/` elsewhere. Only the current user can read the folder, and self-protection covers all of it.
+They live in `%USERPROFILE%\.pharos\` on Windows and `~/.pharos/` elsewhere. Pharos asks the system for this folder and does not read it from the environment, which an agent can change. Only the current user can read the folder, and self-protection covers all of it.
 
 | File | Holds |
 |---|---|

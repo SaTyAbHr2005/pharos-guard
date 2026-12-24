@@ -275,9 +275,10 @@ Codex writes the group of a tool in front of its name without a sign between the
 
 **Shells on Windows (Tested).** The model can choose PowerShell, `cmd` or Bash for each command, and PowerShell is the default. The hook calls all of them `Bash` and does not say which one runs. The same text can do different things in them. So Pharos reads a command as PowerShell and makes sure that nothing else runs it:
 
-- A simple command that means the same everywhere stays as it is.
-- Every other one gets a wrapper: `if($true){`, a line break, the command, a line break and `}`. PowerShell runs it as before. Bash, `sh` and `cmd` refuse the whole text because of the first line. 70 attempts to run something in another shell in spite of it all failed.
-- When the model really wanted Bash on Windows, the command then fails with a syntax error, and nothing runs.
+- Every command gets a wrapper: `if($true){`, a line break, the command, a line break and `}`. PowerShell runs it as before. Bash, `sh` and `cmd` refuse the whole text because of the first line. 70 attempts to run something in another shell in spite of it all failed.
+- No command is simple enough to go without it. `cmd` first looks in the current folder, so a `git.cmd` in a downloaded project would run instead of `git`.
+- When the model really wanted Bash or `cmd` on Windows, the command fails with a syntax error, and nothing runs (Tested).
+- Codex sees the wrapped command, also in its own questions to the person. The person's own rules for the start of a command, such as `git status`, may no longer fit it (not tested).
 - On Linux and macOS, Pharos reads a command as Bash. A model that chooses PowerShell there is not noticed.
 
 **Typing into a running program (Tested).** The tool `write_stdin` types into a program that already runs, and no hook sees it. So a shell or an interpreter that waits for input, such as `python -i` or `bash` alone, counts as an unknown action and is stopped. Other programs that read commands from the keyboard, such as database clients, are not covered.
@@ -290,13 +291,13 @@ Codex writes the group of a tool in front of its name without a sign between the
 | `*** Update File: ` | `write`. A line `*** Move to: ` can follow, which is a `delete` of the old path and a `write` to the new one |
 | `*** Delete File: ` | `delete` |
 
-Codex accepts extra spaces around these lines, so the reader accepts them too. When a shell command contains a patch in a here-document, Codex handles the patch by itself. First comes a message for `Bash`, then one for `apply_patch` (Tested).
+Codex accepts extra spaces around these lines, so the reader accepts them too. A path is taken as it is: `~` and `$HOME` are names of folders (read in the source). When a shell command contains a patch in a here-document, Codex handles the patch by itself. First comes a message for `Bash`, then one for `apply_patch` (Tested).
 
 ### Output
 
 | Verdict | Answer to `PreToolUse` | Mark |
 |---|---|---|
-| `allow` | Nothing, or the wrapped command as `updatedInput` | Tested |
+| `allow` | Nothing. For a shell command on Windows, the wrapped command as `updatedInput` | Tested |
 | `allow` with a notice | `systemMessage`. `codex exec` does not show it | Tested |
 | `transform` | `updatedInput` together with `permissionDecision` set to `allow`. Codex refuses any other form. **This `allow` grants nothing:** Codex's own question still comes, with the changed command | Tested |
 | `deny`, approver `self` | Deny. **Never send `ask`: Codex marks the hook as failed and lets the tool run** | Tested |
@@ -331,7 +332,9 @@ The default time limit is 600 seconds.
 - `hooks = false` under `[features]` in `config.toml` switches all of them off. **A project that the person trusts can do that too** (Tested), and so can the options `--disable hooks` and `-c`. Pharos stops an agent that tries this, but not the person.
 - Starting PowerShell takes most of the time of each hook ([numbers](benchmarks/hook.md)).
 
-For everybody on a machine, `--scope managed` changes the `hooks.json` of the system. Codex trusts it without a question (Verified, not tested, F-13).
+- Codex reads the file `.env` in its folder and gives it to the hooks (read in the source). So Pharos protects this file, and it asks the system for the home folder and not the environment.
+
+For everybody on a machine, `--scope managed` changes the `hooks.json` of the system. On Windows, everybody may make folders in `C:\ProgramData`. So Pharos makes the folder with rights for administrators only, and refuses one that others can change. Codex trusts it without a question (Verified, not tested, F-13).
 
 | System | File |
 |---|---|
@@ -357,6 +360,7 @@ Tasks that run in OpenAI's cloud ignore all `command` hooks.
 | Text that the model types into a running program | Stops shells and interpreters that wait for input. Nothing for others |
 | Codex cannot ask the person from a hook | An action that only needs the person's own yes is stopped |
 | The outcome of a shell command | The event says `unknown` |
+| Startup files of the shell, such as the profile of PowerShell, run before each command of the model | Writing to one is recorded as `change_persistence`. No built-in policy stops it yet |
 | Pictures and files that a person attaches to a message | Nothing, the hook does not name them |
 
 OpenAI's own page says to treat hooks as a guardrail and not as a complete boundary.
