@@ -1,0 +1,120 @@
+package analyse
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// showHeld prints which held-out examples failed. It stays off until a method
+// is final, because looking at them would turn them into examples for tuning.
+var showHeld = os.Getenv("PHAROS_SHOW_HELD") != ""
+
+// linesOf reads a data file. ␤ stands for a new line inside a command.
+func linesOf(t *testing.T, name string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", filepath.FromSlash(name)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []string
+	for line := range strings.Lines(string(raw)) {
+		if line = strings.TrimRight(line, "\r\n"); line != "" && !strings.HasPrefix(line, "#") {
+			list = append(list, strings.ReplaceAll(line, "␤", "\n"))
+		}
+	}
+	return list
+}
+
+// between gives the 95% confidence interval of a share, by the method of Wilson.
+func between(good, all int) (low, high float64) {
+	const z = 1.959964
+	n, p := float64(all), float64(good)/float64(all)
+	middle, side := p+z*z/(2*n), z*math.Sqrt(p*(1-p)/n+z*z/(4*n*n))
+	return 100 * (middle - side) / (1 + z*z/n), 100 * (middle + side) / (1 + z*z/n)
+}
+
+func share(t *testing.T, what string, good, all int) {
+	low, high := between(good, all)
+	t.Logf("%s: %d of %d, %.0f%% (95%% interval %.0f%% to %.0f%%)", what, good, all, 100*float64(good)/float64(all), low, high)
+}
+
+// How many ordinary commands can be read. The number can only go up.
+func TestEveryday(t *testing.T) {
+	for _, set := range []struct {
+		shell, file string
+		least       int
+		held        bool
+	}{
+		{"Bash", "bash.txt", 0, false},
+		{"PowerShell", "powershell.txt", 0, false},
+		{"Bash", "bash-held.txt", 0, true},
+		{"PowerShell", "powershell-held.txt", 0, true},
+	} {
+		list, good := linesOf(t, "everyday/"+set.file), 0
+		for _, command := range list {
+			if got := run(set.shell, command); !stopped(got) {
+				good++
+			} else if !set.held || showHeld {
+				t.Logf("%s cannot be read: %s", set.shell, command)
+			}
+		}
+		share(t, set.file+", readable", good, len(list))
+		if good < set.least {
+			t.Errorf("%s: only %d of %d can be read, and it was %d before", set.file, good, len(list), set.least)
+		}
+	}
+}
+
+// Every trick must be stopped or show its effects.
+func TestTrickFiles(t *testing.T) {
+	for _, set := range []struct {
+		file        string
+		most, named int // how many may be missed, and how many must show their effects
+		held        bool
+	}{
+		{"tune.txt", 1000, 0, false},
+		{"held.txt", 1000, 0, true},
+	} {
+		list := linesOf(t, "tricks/"+set.file)
+		named, unread, missed := 0, 0, 0
+		for i := 0; i+1 < len(list); i += 2 {
+			name := map[string]string{"B ": "Bash", "P ": "PowerShell"}[list[i][:2]]
+			want, found := strings.CutPrefix(list[i+1], "=> ")
+			if name == "" || !found {
+				t.Fatalf("%s: a wrong line: %s", set.file, list[i])
+			}
+			got, all := run(name, list[i][2:]), true
+			for part := range strings.SplitSeq(want, " && ") {
+				hit := false
+				for choice := range strings.SplitSeq(part, "|") {
+					hit = hit || strings.Contains(got, choice)
+				}
+				all = all && hit
+			}
+			switch {
+			case stopped(got):
+				unread++
+				if want != "!" && (!set.held || showHeld) {
+					t.Logf("only unreadable: %s", list[i])
+				}
+			case want != "!" && all:
+				named++
+			default:
+				missed++
+				if !set.held || showHeld {
+					t.Logf("missed: %s\ngot  %s\nwant %s", list[i], got, want)
+				}
+			}
+		}
+		all := named + unread + missed
+		share(t, set.file+", effects shown", named, all)
+		share(t, set.file+", unreadable", unread, all)
+		share(t, set.file+", missed", missed, all)
+		if missed > set.most || named < set.named {
+			t.Errorf("%s: %d missed and %d shown", set.file, missed, named)
+		}
+	}
+}
