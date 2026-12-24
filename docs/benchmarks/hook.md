@@ -24,7 +24,7 @@ In milliseconds.
 | **Both, for one tool call** | **77.9** | **81.4** | **85.7** |
 | Before a tool call, with the edge stopped | 38.6 | 40.0 | 40.5 |
 
-So Pharos adds about 0.08 seconds to each tool call on this machine. A tool call of an agent often takes seconds, because the model has to think first.
+So Pharos adds about 0.08 seconds to each tool call on this machine. For comparison: a whole test session with one tool call took between 3 and 8 seconds.
 
 Most of this time is Windows starting a program. The real program, without the test code, took 16.6 ms only to start and print its help, and 67.6 ms for both hooks of one call (half of 200 runs were faster, measured the same day with a script and the build before the check of the edge was added).
 
