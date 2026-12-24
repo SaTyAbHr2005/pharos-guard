@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json/jsontext"
-	"os"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -18,6 +17,9 @@ const (
 	unread     = "Pharos could not read this call, so it did not run. Send the arguments as one plain JSON object."
 	unchecked  = "Pharos could not check this call, so it did not run. Do not try another way. Tell the user what happened."
 	heldBack   = "The tool has run, but Pharos could not check its answer and held it back. Do not call it again. Tell the user what happened."
+	noServer   = "The server of this tool does not answer, so nothing ran. Tell the user to look at it with: pharos-edge mcp list"
+	hiddenTool = "This tool is hidden, because its server changed it and nobody has accepted that yet. " +
+		"Do not try another way. Tell the user to look at it with: pharos-edge mcp list"
 	note       = "Note from Pharos: "
 	maxProblem = 2000
 )
@@ -46,6 +48,20 @@ func (s *Session) call(ctx context.Context, server *upstream, tool string, reque
 	if input.Kind() != '{' || !input.IsValid() {
 		return says(unread)
 	}
+	session, fresh, err := server.ready(ctx)
+	if err != nil {
+		return says(noServer)
+	}
+	if fresh {
+		// The program was started again, and it may be another one now.
+		s.look(server.name, 0)
+		if session, fresh, err = server.ready(ctx); err != nil || fresh {
+			return says(noServer)
+		}
+		if !s.isShown(server.name, tool) {
+			return says(hiddenTool)
+		}
+	}
 	id := rand.Text()
 	about := func(checkpoint string) (*contracts.Action, error) {
 		action, err := s.action(checkpoint, id)
@@ -70,7 +86,7 @@ func (s *Session) call(ctx context.Context, server *upstream, tool string, reque
 	}
 
 	start := time.Now()
-	result, err := server.call(ctx, tool, input)
+	result, err := server.call(ctx, session, tool, input)
 	took := time.Since(start).Milliseconds()
 	if err != nil {
 		text := err.Error()
@@ -108,10 +124,12 @@ func passOn(before, after contracts.Verdict, checked jsontext.Value, held []bina
 	if err != nil {
 		return says(heldBack)
 	}
-	for _, verdict := range []contracts.Verdict{before, after} {
-		if text := hooks.Sentence(verdict.Message); text != "" {
-			add(result, note+text)
-		}
+	first, second := hooks.Sentence(before.Message), hooks.Sentence(after.Message)
+	if first != "" {
+		add(result, note+first)
+	}
+	if second != "" && second != first {
+		add(result, note+second)
 	}
 	return result
 }
@@ -124,19 +142,11 @@ func refusal(verdict contracts.Verdict) *mcp.CallToolResult {
 	return says(text)
 }
 
-// place is the folder that a local server starts in. A path without its start
-// means a place below it.
+// place is where a path without its start begins.
 func (u *upstream) place() *string {
-	if u.config.URL != "" {
+	folder, err := u.start()
+	if u.config.URL != "" || err != nil {
 		return nil
-	}
-	folder := u.config.Cwd
-	if folder == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil
-		}
-		folder = home
 	}
 	return &folder
 }

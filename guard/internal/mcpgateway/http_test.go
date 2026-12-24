@@ -185,8 +185,8 @@ func TestSessionEnds(t *testing.T) {
 	if err != nil || events[0].EventType != "session_ended" {
 		t.Errorf("the newest event is %+v, %v", events, err)
 	}
-	if got, failed := ask(t, client, "notes__read", nil); !failed {
-		t.Errorf("a tool ran after the end: %s", got)
+	if got, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "notes__read"}); err == nil && !got.IsError {
+		t.Errorf("a tool ran after the end: %+v", got)
 	}
 }
 
@@ -266,6 +266,9 @@ func TestConfig(t *testing.T) {
 		`{"servers":{"A":{"command":"x"}}}`:                                         "the name of a server",
 		`{"servers":{"a":{"command":"./x"}}}`:                                       "a plain name or a full path",
 		`{"servers":{"a":{"command":"x","cwd":"y"}}}`:                               "cwd needs a full path",
+		`{"servers":{"a":{"command":"\\\\host\\share\\a.exe"}}}`:                    " path",
+		`{"servers":{"a":{"command":"//host/share/a"}}}`:                            " path",
+		`{"servers":{"a":{"command":"x","cwd":"//host/share"}}}`:                    " path",
 		`{"servers":{"a":{"command":"x","login":"pharos"}}}`:                        "only for a url",
 		`{"servers":{"a":{"command":"x","logins":{"T":"browser"}}}}`:                "a login comes from",
 		`{"servers":{"a":{"command":"x","logins":{"T":"abc"}}}}`:                    "a login comes from",
@@ -289,5 +292,25 @@ func TestConfig(t *testing.T) {
 		if got := fmt.Sprint(err); (err == nil) != (want == "") || !strings.Contains(got, want) && want != "" || strings.Contains(got, "hunter2") {
 			t.Errorf("%s: %v", text, err)
 		}
+	}
+}
+
+// A server on the web must not send the browser to a program on this machine.
+func TestAddressesOfASignIn(t *testing.T) {
+	for address, want := range map[string][2]bool{ // for a server on the web, and for one here
+		"https://login.example.com/x": {true, true}, "http://127.0.0.1:9/x": {false, true}, "http://localhost/x": {false, true},
+		"http://login.example.com/x": {false, false}, "file:///c:/x.exe": {false, false}, "javascript:alert(1)": {false, false}, "calc.exe": {false, false},
+	} {
+		if web, here := CheckURL(address, false) == nil, CheckURL(address, true) == nil; web != want[0] || here != want[1] {
+			t.Errorf("%s: %v, %v", address, web, here)
+		}
+	}
+}
+
+func TestProgramOfAProject(t *testing.T) {
+	folder := t.TempDir()
+	t.Chdir(folder)
+	if !InProject(filepath.Join(folder, "bin", "npx.exe")) || InProject(filepath.Join(filepath.Dir(folder), "npx.exe")) {
+		t.Error("the folder of the agent is not told apart")
 	}
 }

@@ -1,11 +1,13 @@
 package mcpgateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -26,6 +28,7 @@ type binary struct {
 	item     int
 	resource bool
 	data     jsontext.Value
+	shown    jsontext.Value // what the edge gets instead: nothing, or the text in it
 }
 
 var nothing = jsontext.Value(`""`)
@@ -51,8 +54,8 @@ func open(result *mcp.CallToolResult) (jsontext.Value, []binary, error) {
 		}
 		switch kind {
 		case "image", "audio":
-			held = append(held, binary{i, false, item["data"]})
-			item["data"] = nothing
+			held = append(held, binary{i, false, item["data"], inside(item["data"])})
+			item["data"] = held[len(held)-1].shown
 		case "resource":
 			var resource object
 			if jsonv2.Unmarshal(item["resource"], &resource) != nil {
@@ -60,8 +63,8 @@ func open(result *mcp.CallToolResult) (jsontext.Value, []binary, error) {
 			}
 			delete(resource, "_meta")
 			if blob, has := resource["blob"]; has {
-				held = append(held, binary{i, true, blob})
-				resource["blob"] = nothing
+				held = append(held, binary{i, true, blob, inside(blob)})
+				resource["blob"] = held[len(held)-1].shown
 			}
 			if item["resource"], err = write(resource); err != nil {
 				return nil, nil, bad
@@ -85,15 +88,22 @@ func closed(checked jsontext.Value, held []binary, isError bool) (*mcp.CallToolR
 		}
 		item := answer.Content[one.item]
 		if !one.resource {
-			item["data"] = one.data
+			data, err := one.after(item["data"])
+			if err != nil {
+				return nil, bad
+			}
+			item["data"] = data
 			continue
 		}
 		var resource object
 		if jsonv2.Unmarshal(item["resource"], &resource) != nil {
 			return nil, bad
 		}
-		resource["blob"] = one.data
-		var err error
+		data, err := one.after(resource["blob"])
+		if err != nil {
+			return nil, bad
+		}
+		resource["blob"] = data
 		if item["resource"], err = write(resource); err != nil {
 			return nil, bad
 		}
@@ -108,6 +118,32 @@ func closed(checked jsontext.Value, held []binary, isError bool) (*mcp.CallToolR
 	}
 	result.IsError = isError
 	return result, nil
+}
+
+// inside returns the text in binary data, such as an SVG picture or a settings
+// file. Real binary data looks like nothing.
+func inside(data jsontext.Value) jsontext.Value {
+	var raw []byte
+	if jsonv2.Unmarshal(data, &raw) != nil || !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
+		return nothing
+	}
+	text, err := jsonv2.Marshal(string(raw))
+	if err != nil {
+		return nothing
+	}
+	return text
+}
+
+// after returns the data again, or the cleaned text when something was removed.
+func (b binary) after(shown jsontext.Value) (jsontext.Value, error) {
+	var before, now string
+	if jsonv2.Unmarshal(b.shown, &before) != nil || jsonv2.Unmarshal(shown, &now) != nil {
+		return nil, errors.New("the cleaned data cannot be read")
+	}
+	if now == before {
+		return b.data, nil
+	}
+	return jsonv2.Marshal([]byte(now))
 }
 
 func write(value any) (jsontext.Value, error) {

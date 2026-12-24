@@ -138,7 +138,8 @@ func sorted(folder, server string, tools []*mcp.Tool, keep bool) (shown []defini
 		for name, d := range usable {
 			pins.Tools[name] = d.hash
 		}
-		if keep {
+		// A server that lists nothing may only be slow, or wait for a login.
+		if keep && len(usable) > 0 {
 			data, err := json.Marshal(pins, json.Deterministic(true))
 			if err == nil {
 				err = local.KeepNote(folder, pinsNote(server), data)

@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/leaks"
 )
 
 const usage = `Usage: pharos-edge <command>
@@ -97,7 +99,7 @@ func run(ctx context.Context, args []string, out, problems io.Writer) int {
 		fmt.Fprintln(problems, err)
 		return 1
 	}
-	fmt.Fprintln(problems, err)
+	fmt.Fprintln(problems, printable(leaks.Redact(err.Error()))) // a server can have a part in it
 	return 2
 }
 

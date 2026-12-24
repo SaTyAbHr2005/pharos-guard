@@ -153,6 +153,7 @@ func (h *HTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	session.used()
 	r = r.Clone(r.Context())
 	r.Header.Del("Authorization") // nothing behind this line needs it
 	session.handler(r.Header.Get("Mcp-Protocol-Version")).ServeHTTP(w, r)
@@ -217,7 +218,14 @@ func bothStyles(server *mcp.Server) func(version string) http.Handler {
 	}
 }
 
-// old says whether nobody called a tool for a long time.
+// used says that the agent is still there.
+func (s *Session) used() {
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	s.last = time.Now()
+}
+
+// old says whether nobody asked for anything for a long time.
 func (s *Session) old(now time.Time) bool {
 	s.turn.Lock()
 	defer s.turn.Unlock()

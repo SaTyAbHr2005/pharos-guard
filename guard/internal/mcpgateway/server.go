@@ -2,6 +2,7 @@ package mcpgateway
 
 import (
 	"context"
+	"encoding/json"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
@@ -10,11 +11,15 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
 )
 
 const (
@@ -23,6 +28,8 @@ const (
 	callTime     = 10 * time.Minute
 	stopTime     = 2 * time.Second
 	maxMessage   = 16 << 20
+	maxPages     = 100
+	maxList      = 8 << 20 // all tools of one server together
 	oldStyle     = "2025-11-25"
 	newStyle     = "2026-07-28"
 )
@@ -35,37 +42,62 @@ var newStyleTime = 20 * time.Second // shorter in tests
 type upstream struct {
 	name    string
 	config  Server
-	folder  string    // of Pharos, for the logins
-	errors  io.Writer // where a local server writes what it wants to tell a person
-	changed func()    // the server says that its tools changed
+	folder  string          // of Pharos, for the logins
+	errors  io.Writer       // where a local server writes what it wants to tell a person
+	changed func()          // the server says that its tools changed
+	ctx     context.Context // until the gateway ends
 
 	turn    sync.Mutex
 	session *mcp.ClientSession
-	ended   bool
+	coming  *attempt
+	fresh   bool // nobody looked at the tools since it was connected
 }
 
+// attempt is one try to connect. Several calls can wait for it.
+type attempt struct {
+	done    chan struct{}
+	session *mcp.ClientSession
+	err     error
+}
+
+// connected returns the connection, and starts the server when there is none.
 func (u *upstream) connected(ctx context.Context) (*mcp.ClientSession, error) {
 	u.turn.Lock()
-	defer u.turn.Unlock()
-	if u.ended {
-		return nil, errors.New("the gateway is stopping")
-	}
 	if u.session != nil {
+		defer u.turn.Unlock()
 		return u.session, nil
 	}
-	session, err := u.connect(ctx, newStyleTime, "")
-	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-		session, err = u.connect(ctx, oldStyleTime, oldStyle)
+	if u.coming == nil {
+		u.coming = &attempt{done: make(chan struct{})}
+		go u.try(u.coming)
 	}
-	if err != nil {
-		return nil, err
+	coming := u.coming
+	u.turn.Unlock()
+	select {
+	case <-coming.done:
+		return coming.session, coming.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	u.session = session
+}
+
+func (u *upstream) try(now *attempt) {
+	defer close(now.done)
+	now.session, now.err = u.connect(newStyleTime, "")
+	if errors.Is(now.err, context.DeadlineExceeded) && u.ctx.Err() == nil {
+		now.session, now.err = u.connect(oldStyleTime, oldStyle)
+	}
+	u.turn.Lock()
+	defer u.turn.Unlock()
+	u.coming = nil
+	if now.err != nil {
+		return
+	}
+	u.session, u.fresh = now.session, true
 	go func() {
-		_ = session.Wait() // it ended, and the next call starts it again
-		u.forget(session)
+		_ = now.session.Wait() // it ended, and the next call starts it again
+		u.forget(now.session)
 	}()
-	return session, nil
 }
 
 func (u *upstream) forget(session *mcp.ClientSession) {
@@ -76,7 +108,7 @@ func (u *upstream) forget(session *mcp.ClientSession) {
 	}
 }
 
-func (u *upstream) connect(ctx context.Context, limit time.Duration, version string) (*mcp.ClientSession, error) {
+func (u *upstream) connect(limit time.Duration, version string) (*mcp.ClientSession, error) {
 	transport, err := u.transport()
 	if err != nil {
 		return nil, err
@@ -87,7 +119,7 @@ func (u *upstream) connect(ctx context.Context, limit time.Duration, version str
 		MultiRoundTrip:         &mcp.MultiRoundTripOptions{Disabled: true},
 		ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) { u.changed() },
 	})
-	ctx, cancel := context.WithTimeout(ctx, limit)
+	ctx, cancel := context.WithTimeout(u.ctx, limit)
 	defer cancel()
 	session, err := client.Connect(ctx, transport, &mcp.ClientSessionOptions{ProtocolVersion: version})
 	if err != nil && ctx.Err() != nil {
@@ -116,18 +148,43 @@ func (u *upstream) transport() (mcp.Transport, error) {
 		// Also when it was only found in the current folder.
 		return nil, errors.New("its command was not found")
 	}
+	if !filepath.IsAbs(u.config.Command) && inProject(path) {
+		return nil, errors.New("its command would come from the folder of the agent. Write its full path in gateway.json")
+	}
 	command := exec.Command(path, u.config.Args...)
 	if command.Env, err = u.environment(); err != nil {
 		return nil, err
 	}
-	if command.Dir = u.config.Cwd; command.Dir == "" {
-		if command.Dir, err = os.UserHomeDir(); err != nil {
-			return nil, err
-		}
+	if command.Dir, err = u.start(); err != nil {
+		return nil, err
 	}
 	command.Stderr = u.errors
 	withoutWindow(command)
 	return &mcp.CommandTransport{Command: command, TerminateDuration: stopTime, MaxLineLength: maxMessage}, nil
+}
+
+// inProject says whether a program is in the folder that the agent works in, for
+// example because a project put itself into PATH.
+func inProject(program string) bool {
+	folder, err := os.Getwd()
+	home, homeErr := local.Home()
+	if err != nil || homeErr != nil {
+		return true
+	}
+	below := func(path, folder string) bool {
+		rest, err := filepath.Rel(folder, path)
+		return err == nil && filepath.IsLocal(rest)
+	}
+	return below(program, folder) && !below(home, folder)
+}
+
+// start returns the folder that a local server starts in. Never the folder of
+// the agent: a downloaded project could hold its own copy of the server.
+func (u *upstream) start() (string, error) {
+	if u.config.Cwd != "" {
+		return u.config.Cwd, nil
+	}
+	return local.Home()
 }
 
 // harmless are the variables of the agent's environment that a server needs to
@@ -149,6 +206,15 @@ func (u *upstream) environment() ([]string, error) {
 			list = append(list, entry)
 		}
 	}
+	// The agent, or a project, could have changed these. The last one counts.
+	home, err := local.Home()
+	if err != nil {
+		return nil, err
+	}
+	list = append(append(list, "HOME="+home), systemFolders()...)
+	if runtime.GOOS == "windows" {
+		list = append(list, "USERPROFILE="+home)
+	}
 	for name, value := range u.config.Env {
 		list = append(list, name+"="+value)
 	}
@@ -162,40 +228,71 @@ func (u *upstream) environment() ([]string, error) {
 	return list, nil
 }
 
-// tools asks the server for all its tools.
-func (u *upstream) tools(ctx context.Context) ([]*mcp.Tool, error) {
+// tools asks the server for all its tools. It returns the connection as well.
+func (u *upstream) tools(ctx context.Context) (*mcp.ClientSession, []*mcp.Tool, error) {
 	session, err := u.connected(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, listTime)
 	defer cancel()
 	if result := session.InitializeResult(); result != nil && result.Capabilities != nil && result.Capabilities.Tools == nil {
-		return nil, nil
+		return session, nil, nil
 	}
 	var tools []*mcp.Tool
-	for tool, err := range session.Tools(ctx, nil) {
+	cursor, size := "", 0
+	for range maxPages {
+		page, err := session.ListTools(ctx, &mcp.ListToolsParams{Cursor: cursor})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		if tool == nil {
-			continue
+		for _, tool := range page.Tools {
+			if tool == nil {
+				continue
+			}
+			data, err := json.Marshal(tool)
+			if err != nil {
+				return nil, nil, errors.New("one of its tools cannot be read")
+			}
+			if size += len(data); size > maxList {
+				return nil, nil, fmt.Errorf("its list of tools is larger than %d bytes", maxList)
+			}
+			if tools = append(tools, tool); len(tools) > maxTools {
+				return nil, nil, fmt.Errorf("it has more than %d tools", maxTools)
+			}
 		}
-		if tools = append(tools, tool); len(tools) > maxTools {
-			return nil, fmt.Errorf("it has more than %d tools", maxTools)
+		if cursor = page.NextCursor; cursor == "" {
+			return session, tools, nil
 		}
 	}
-	return tools, nil
+	return nil, nil, fmt.Errorf("its list of tools has more than %d pages", maxPages)
+}
+
+// ready connects to the server. It says whether somebody has to look at its
+// tools first, because the program was started again.
+func (u *upstream) ready(ctx context.Context) (session *mcp.ClientSession, fresh bool, err error) {
+	if session, err = u.connected(ctx); err != nil {
+		return nil, false, err
+	}
+	u.turn.Lock()
+	defer u.turn.Unlock()
+	return session, u.fresh, nil
+}
+
+// seen says that the tools of this connection were looked at.
+func (u *upstream) seen(session *mcp.ClientSession) {
+	u.turn.Lock()
+	defer u.turn.Unlock()
+	if u.session == session {
+		u.fresh = false
+	}
 }
 
 // call runs a tool. Only its name and its input go to the server.
-func (u *upstream) call(ctx context.Context, tool string, input jsontext.Value) (*mcp.CallToolResult, error) {
-	session, err := u.connected(ctx)
-	if err != nil {
-		return nil, err
-	}
+func (u *upstream) call(ctx context.Context, session *mcp.ClientSession, tool string, input jsontext.Value) (*mcp.CallToolResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTime)
 	defer cancel()
+	defer context.AfterFunc(u.ctx, cancel)() // the agent is gone
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: rawJSON(input)})
 	if errors.Is(err, mcp.ErrConnectionClosed) {
 		u.forget(session) // the call may have done its work, so it is not repeated
@@ -207,10 +304,17 @@ func (u *upstream) call(ctx context.Context, tool string, input jsontext.Value) 
 	return result, err
 }
 
+// close is for after the end of ctx, which also ends an attempt to connect.
 func (u *upstream) close() {
 	u.turn.Lock()
+	coming := u.coming
+	u.turn.Unlock()
+	if coming != nil {
+		<-coming.done
+	}
+	u.turn.Lock()
 	session := u.session
-	u.session, u.ended = nil, true
+	u.session = nil
 	u.turn.Unlock()
 	if session != nil {
 		_ = session.Close() // the program ends anyway
@@ -245,21 +349,7 @@ func (w *withLogin) RoundTrip(request *http.Request) (*http.Response, error) {
 		return nil, errLogin
 	}
 	if !strings.HasPrefix(response.Header.Get("Content-Type"), "text/event-stream") { // the SDK limits those
-		response.Body = &limited{response.Body, maxMessage}
+		response.Body = http.MaxBytesReader(nil, response.Body, maxMessage)
 	}
 	return response, nil
-}
-
-// limited fails when an answer is too long. A cut one could be misread.
-type limited struct {
-	io.ReadCloser
-	left int64
-}
-
-func (l *limited) Read(into []byte) (int, error) {
-	n, err := l.ReadCloser.Read(into)
-	if l.left -= int64(n); l.left < 0 {
-		return 0, errors.New("the answer is too long")
-	}
-	return n, err
 }

@@ -37,14 +37,14 @@ func SignIn(ctx context.Context, folder, name string, server Server, browser fun
 	go func() { _ = back.Serve(listener) }()
 	defer back.Close()
 
-	client := plainClient()
+	client := plainClient(isHere(server.URL))
 	client.CheckRedirect = nil // the SDK then follows one only on the same server
 	redirect := "http://" + listener.Addr().String() + "/callback"
 	config := &auth.AuthorizationCodeHandlerConfig{
 		RedirectURL: redirect, RequestRefreshToken: true, Client: client,
 		AuthorizationCodeFetcher: func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
 			// The server chose this address, so it must not start a program.
-			if err := checkURL(args.URL); err != nil {
+			if err := checkURL(args.URL, isHere(server.URL)); err != nil {
 				return nil, errors.New("the server sent an address for the sign-in that is not safe")
 			}
 			if err := browser(args.URL); err != nil {

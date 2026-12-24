@@ -22,10 +22,14 @@ type Found struct {
 }
 
 // LookAt starts a server and says what an agent would get. It accepts nothing.
-func LookAt(ctx context.Context, folder, name string, server Server, problems io.Writer) (Look, error) {
-	connection := &upstream{name: name, config: server, folder: folder, errors: problems, changed: func() {}}
+// What a local server writes for people is dropped: it could paint over the
+// screen on which the person decides.
+func LookAt(ctx context.Context, folder, name string, server Server) (Look, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	connection := &upstream{ctx: ctx, name: name, config: server, folder: folder, errors: io.Discard, changed: func() {}}
 	defer connection.close()
-	tools, err := connection.tools(ctx)
+	defer cancel()
+	_, tools, err := connection.tools(ctx)
 	if err != nil {
 		return Look{}, err
 	}

@@ -15,7 +15,6 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
-	"unicode"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/edge"
@@ -210,7 +209,7 @@ func describe(event contracts.Event) []string {
 func oneLine(text string) string {
 	const longest = 80
 	runes := []rune(strings.Map(func(r rune) rune {
-		if unicode.IsPrint(r) {
+		if visible(r) {
 			return r
 		}
 		return ' '

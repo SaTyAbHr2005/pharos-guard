@@ -23,6 +23,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/leaks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/mcpgateway"
 )
@@ -50,13 +51,13 @@ func manageGateway(ctx context.Context, args []string, in io.Reader, out, proble
 	person := &keyboard{in: bufio.NewReader(in), out: out}
 	switch {
 	case len(args) == 0:
-		return runGateway(ctx, files, config, problems)
+		return runGateway(ctx, files, config, in, out, problems)
 	case len(args) == 1 && args[0] == "--http":
 		return runGatewayHTTP(ctx, files, config, out, problems)
 	case len(args) == 1 && args[0] == "list":
-		return listTools(ctx, files, config, out, problems)
+		return listTools(ctx, files, config, out)
 	case (len(args) == 2 || len(args) == 3) && args[0] == "accept":
-		return acceptTools(ctx, folder, config, args[1], strings.Join(args[2:], ""), person, problems)
+		return acceptTools(ctx, folder, config, args[1], strings.Join(args[2:], ""), person)
 	case (len(args) == 2 || len(args) == 3) && args[0] == "login":
 		return login(ctx, folder, config, args[1], strings.Join(args[2:], ""), person)
 	case (len(args) == 2 || len(args) == 3 && args[2] == "--remove") && args[0] == "token":
@@ -76,14 +77,35 @@ func gatewayOptions(files *local.Files, config mcpgateway.Config, problems io.Wr
 }
 
 // runGateway serves the agent that started this program.
-func runGateway(ctx context.Context, files *local.Files, config mcpgateway.Config, problems io.Writer) error {
+func runGateway(ctx context.Context, files *local.Files, config mcpgateway.Config, in io.Reader, out, problems io.Writer) error {
 	session := mcpgateway.NewSession(gatewayOptions(files, config, problems))
 	defer session.Close()
-	if err := session.Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil && !errors.Is(err, io.EOF) {
+	if err := session.Run(ctx, &mcp.IOTransport{Reader: untilEnd{in, session.HungUp}, Writer: stays{out}}); err != nil && ctx.Err() == nil && !errors.Is(err, io.EOF) {
 		return errors.New("the agent sent something that is not MCP")
 	}
 	return nil
 }
+
+// untilEnd says when the agent hung up. Without that, a slow tool would keep the
+// gateway running.
+type untilEnd struct {
+	io.Reader
+	ended func()
+}
+
+func (u untilEnd) Read(into []byte) (int, error) {
+	n, err := u.Reader.Read(into)
+	if err != nil {
+		u.ended()
+	}
+	return n, err
+}
+
+func (untilEnd) Close() error { return nil }
+
+type stays struct{ io.Writer }
+
+func (stays) Close() error { return nil }
 
 func runGatewayHTTP(ctx context.Context, files *local.Files, config mcpgateway.Config, out, problems io.Writer) error {
 	listener, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(config.HTTPPort))
@@ -95,7 +117,7 @@ func runGatewayHTTP(ctx context.Context, files *local.Files, config mcpgateway.C
 	return mcpgateway.NewHTTP(gatewayOptions(files, config, problems), listener.Addr().String()).Serve(ctx, listener)
 }
 
-func listTools(ctx context.Context, files *local.Files, config mcpgateway.Config, out, problems io.Writer) error {
+func listTools(ctx context.Context, files *local.Files, config mcpgateway.Config, out io.Writer) error {
 	if len(config.Servers) == 0 {
 		fmt.Fprintln(out, "There is no server yet. Add one to gateway.json in the folder .pharos.")
 		return nil
@@ -108,9 +130,9 @@ func listTools(ctx context.Context, files *local.Files, config mcpgateway.Config
 	fmt.Fprintln(table, "SERVER\tTOOL\tSTATE\tWHAT IT DOES")
 	missing := false
 	for _, name := range slices.Sorted(maps.Keys(config.Servers)) {
-		look, err := mcpgateway.LookAt(ctx, files.Folder, name, config.Servers[name], problems)
+		look, err := mcpgateway.LookAt(ctx, files.Folder, name, config.Servers[name])
 		if err != nil {
-			fmt.Fprintf(table, "%s\t\tnot working\t%s\n", name, oneLine(err.Error()))
+			fmt.Fprintf(table, "%s\t\tnot working\t%s\n", name, oneLine(leaks.Redact(err.Error())))
 			continue
 		}
 		for _, tool := range look.Shown {
@@ -134,7 +156,7 @@ func listTools(ctx context.Context, files *local.Files, config mcpgateway.Config
 	return nil
 }
 
-func acceptTools(ctx context.Context, folder string, config mcpgateway.Config, server, tool string, person *keyboard, problems io.Writer) error {
+func acceptTools(ctx context.Context, folder string, config mcpgateway.Config, server, tool string, person *keyboard) error {
 	settings, found := config.Servers[server]
 	if !found {
 		return errServer
@@ -142,7 +164,7 @@ func acceptTools(ctx context.Context, folder string, config mcpgateway.Config, s
 	if err := person.isThere(); err != nil {
 		return err
 	}
-	look, err := mcpgateway.LookAt(ctx, folder, server, settings, problems)
+	look, err := mcpgateway.LookAt(ctx, folder, server, settings)
 	if err != nil {
 		return fmt.Errorf("%s: %w", server, err)
 	}
@@ -283,6 +305,12 @@ func (k *keyboard) asksSecretly(question string) (string, error) {
 	return strings.TrimSpace(string(secret)), err
 }
 
+// visible says whether a person can see this sign. Some signs that cannot be
+// seen count as printable, and a model can still read them.
+func visible(r rune) bool {
+	return unicode.IsPrint(r) && r != '\u2800' && !unicode.In(r, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
+}
+
 // printable shows a long text of a server without signs that change what the
 // terminal shows. Signs that cannot be seen are written out.
 func printable(text string) string {
@@ -291,7 +319,7 @@ func printable(text string) string {
 		switch {
 		case r == '\n':
 			out.WriteString("\n  ")
-		case unicode.IsPrint(r):
+		case visible(r):
 			out.WriteRune(r)
 		default:
 			fmt.Fprintf(&out, "<U+%04X>", r)

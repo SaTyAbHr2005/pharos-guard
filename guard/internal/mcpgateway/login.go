@@ -172,12 +172,12 @@ func (s *signedIn) token(ctx context.Context, renew bool) (string, error) {
 	if s.login.valid() || !renew {
 		return s.login.Access, nil
 	}
-	if s.login.Refresh == "" || checkURL(s.login.TokenURL) != nil {
+	if s.login.Refresh == "" || checkURL(s.login.TokenURL, isHere(s.address)) != nil {
 		return "", errLogin
 	}
 	config := oauth2.Config{ClientID: s.login.ClientID, ClientSecret: s.login.ClientSecret,
 		Endpoint: oauth2.Endpoint{TokenURL: s.login.TokenURL, AuthStyle: oauth2.AuthStyle(s.login.Style)}}
-	token, err := config.TokenSource(context.WithValue(ctx, oauth2.HTTPClient, plainClient()), &oauth2.Token{RefreshToken: s.login.Refresh}).Token()
+	token, err := config.TokenSource(context.WithValue(ctx, oauth2.HTTPClient, plainClient(isHere(s.address))), &oauth2.Token{RefreshToken: s.login.Refresh}).Token()
 	if err != nil {
 		return "", errLogin // its own text can hold what the server said
 	}
@@ -193,16 +193,16 @@ func (s *signedIn) token(ctx context.Context, renew bool) (string, error) {
 
 // plainClient is for the addresses that a sign-in needs. The server chooses
 // them, so an open line and a detour are refused.
-func plainClient() *http.Client {
+func plainClient(here bool) *http.Client {
 	return &http.Client{
 		Timeout: 30 * time.Second,
 		Transport: roundTrip(func(request *http.Request) (*http.Response, error) {
-			if err := checkURL(request.URL.String()); err != nil {
+			if err := checkURL(request.URL.String(), here); err != nil {
 				return nil, errors.New("a sign-in address needs https")
 			}
 			response, err := http.DefaultTransport.RoundTrip(request)
 			if err == nil {
-				response.Body = &limited{response.Body, 1 << 20}
+				response.Body = http.MaxBytesReader(nil, response.Body, 1<<20)
 			}
 			return response, err
 		}),

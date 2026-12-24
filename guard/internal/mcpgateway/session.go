@@ -23,6 +23,7 @@ const (
 	// added, and the agent is told.
 	firstListTime = 8 * time.Second
 	lookAgainTime = 10 * time.Second
+	changeTime    = 5 * time.Second
 	endTime       = 500 * time.Millisecond
 )
 
@@ -46,9 +47,10 @@ type Session struct {
 	servers map[string]*upstream
 	ctx     context.Context
 	stop    context.CancelFunc
+	again   map[string]func() // looks at a server again, but not too often
 	started sync.Once
-	agent   contracts.Agent // set when the session starts
-	loaded  chan struct{}   // closed when every server was asked once
+	agent   contracts.Agent          // set when the session starts
+	first   map[string]chan struct{} // closed when a server was asked once
 
 	turn    sync.Mutex
 	shown   map[string]map[string]string // server and tool: the hash that the agent sees
@@ -63,7 +65,7 @@ type Session struct {
 func NewSession(options Options) *Session {
 	ctx, stop := context.WithCancel(context.Background())
 	s := &Session{
-		Options: options, id: rand.Text(), servers: map[string]*upstream{}, ctx: ctx, stop: stop, loaded: make(chan struct{}),
+		Options: options, id: rand.Text(), servers: map[string]*upstream{}, ctx: ctx, stop: stop, first: map[string]chan struct{}{}, again: map[string]func(){},
 		shown: map[string]map[string]string{}, hidden: map[string][]Hidden{}, looked: map[string]time.Time{}, loading: map[string]*sync.Mutex{}, last: time.Now(),
 	}
 	s.server = mcp.NewServer(&mcp.Implementation{Name: "pharos", Title: "Pharos", Version: "0"}, &mcp.ServerOptions{
@@ -71,22 +73,51 @@ func NewSession(options Options) *Session {
 		Logger:       slog.New(slog.DiscardHandler), // its texts can hold parts of a message
 	})
 	s.server.AddReceivingMiddleware(s.around)
-	var all sync.WaitGroup
 	for name, config := range options.Config.Servers {
-		s.loading[name] = new(sync.Mutex)
-		s.servers[name] = &upstream{name: name, config: config, folder: options.Folder, errors: options.Errors, changed: func() { go s.look(name, 0) }}
+		s.loading[name], s.first[name] = new(sync.Mutex), make(chan struct{})
+		s.again[name] = s.watch(name)
+		s.servers[name] = &upstream{ctx: ctx, name: name, config: config, folder: options.Folder, errors: options.Errors, changed: s.again[name]}
 	}
 	for name := range s.servers {
-		all.Go(func() { s.look(name, 0) })
+		go func() { defer close(s.first[name]); s.look(name, 0) }()
 	}
-	go func() { all.Wait(); close(s.loaded) }()
 	return s
+}
+
+// watch looks at a server again after it said that its tools changed. A server
+// can say that without an end, so it only counts once in a while.
+func (s *Session) watch(name string) (changed func()) {
+	again := make(chan struct{}, 1)
+	go func() {
+		for {
+			select {
+			case <-again:
+				s.look(name, 0)
+			case <-s.ctx.Done():
+				return
+			}
+			select {
+			case <-time.After(changeTime):
+			case <-s.ctx.Done():
+				return
+			}
+		}
+	}()
+	return func() {
+		select {
+		case again <- struct{}{}:
+		default: // it will be looked at anyway
+		}
+	}
 }
 
 // Run serves one agent until it hangs up.
 func (s *Session) Run(ctx context.Context, transport mcp.Transport) error {
 	return s.server.Run(ctx, transport)
 }
+
+// HungUp ends all work, because the agent is gone and nobody waits for it.
+func (s *Session) HungUp() { s.stop() }
 
 // Close ends the session and all its servers.
 func (s *Session) Close() {
@@ -103,6 +134,9 @@ func (s *Session) Close() {
 	for _, server := range s.servers {
 		all.Go(server.close)
 	}
+	for agent := range s.server.Sessions() {
+		all.Go(func() { _ = agent.Close() }) // it may still be waiting to hear about new tools
+	}
 	all.Wait()
 }
 
@@ -116,7 +150,7 @@ func (s *Session) look(name string, notBefore time.Duration) {
 	if recent || s.ctx.Err() != nil {
 		return
 	}
-	tools, err := s.servers[name].tools(s.ctx)
+	session, tools, err := s.servers[name].tools(s.ctx)
 	var shown []definition
 	var hidden []Hidden
 	if err == nil {
@@ -126,12 +160,13 @@ func (s *Session) look(name string, notBefore time.Duration) {
 		return
 	}
 	if err != nil {
-		s.Log.Error("a server has no tools for the agent", "server", name, "error", err)
+		// What a server says can hold a login, so it is not logged.
+		s.Log.Error("a server gave no tools. Look at it with: pharos-edge mcp list", "server", name)
 	} else if err := noteHidden(s.Folder, name, hidden); err != nil {
 		s.Log.Error("the hidden tools cannot be noted", "server", name, "error", err)
 	}
-	for _, one := range hidden {
-		s.Log.Warn("a tool is hidden. Look at it with: pharos-edge mcp accept", "server", name, "tool", one.Name, "why", one.Why)
+	if len(hidden) > 0 {
+		s.Log.Warn("tools are hidden. Look at them with: pharos-edge mcp list", "server", name, "tools", len(hidden))
 	}
 	s.turn.Lock()
 	defer s.turn.Unlock()
@@ -159,6 +194,7 @@ func (s *Session) look(name string, notBefore time.Duration) {
 	}
 	if err == nil {
 		s.shown[name], s.hidden[name] = now, hidden
+		s.servers[name].seen(session)
 	}
 }
 
@@ -166,41 +202,69 @@ func (s *Session) look(name string, notBefore time.Duration) {
 func (s *Session) around(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
 		switch method {
-		case "tools/list", "tools/call":
+		case "tools/list":
 			s.start(ctx, request)
-			select {
-			case <-s.loaded:
-				if method == "tools/list" {
-					s.lookAgain(ctx)
-				}
-			case <-time.After(firstListTime):
-			case <-ctx.Done():
-				return nil, ctx.Err()
+			s.lookAgain(ctx)
+		case "tools/call":
+			s.start(ctx, request)
+			call, is := request.(*mcp.CallToolRequest)
+			if !is || call.Params == nil {
+				break
 			}
-		}
-		if call, is := request.(*mcp.CallToolRequest); is && call.Params != nil && s.isHidden(call.Params.Name) {
-			return says("This tool is hidden, because its server changed it and nobody has accepted that yet. " +
-				"Do not try another way. Tell the user to look at it with: pharos-edge mcp list"), nil
+			// Only for this server. Another one that hangs is no reason to wait.
+			server, _, _ := strings.Cut(call.Params.Name, between)
+			if first, known := s.first[server]; known {
+				wait(ctx, first)
+			}
+			if s.isHidden(call.Params.Name) {
+				return says(hiddenTool), nil
+			}
 		}
 		return next(ctx, method, request)
 	}
 }
 
+func wait(ctx context.Context, done <-chan struct{}) {
+	select {
+	case <-done:
+	case <-time.After(firstListTime):
+	case <-ctx.Done():
+	}
+}
+
+// lookAgain asks every server for its tools before the agent gets the list. It
+// waits for a new server, and for one that has answered before. Any other one
+// may never answer, so it can only add its tools later.
 func (s *Session) lookAgain(ctx context.Context) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		var all sync.WaitGroup
 		for name := range s.servers {
-			all.Go(func() { s.look(name, lookAgainTime) })
+			select {
+			case <-s.first[name]:
+			default:
+				all.Go(func() { <-s.first[name] })
+				continue
+			}
+			s.turn.Lock()
+			worked := s.shown[name] != nil
+			s.turn.Unlock()
+			if worked {
+				all.Go(func() { s.look(name, lookAgainTime) })
+			} else {
+				s.again[name]()
+			}
 		}
 		all.Wait()
 	}()
-	select {
-	case <-done:
-	case <-time.After(firstListTime):
-	case <-ctx.Done():
-	}
+	wait(ctx, done)
+}
+
+func (s *Session) isShown(server, tool string) bool {
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	return s.shown[server][tool] != ""
 }
 
 func (s *Session) isHidden(name string) bool {

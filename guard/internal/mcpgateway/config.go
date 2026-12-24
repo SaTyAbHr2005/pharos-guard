@@ -90,7 +90,7 @@ func (s Server) check() error {
 		if len(s.Args)+len(s.Env)+len(s.Logins) > 0 || s.Cwd != "" {
 			return errors.New("args, env, logins and cwd are only for a command")
 		}
-		if err := checkURL(s.URL); err != nil {
+		if err := checkURL(s.URL, true); err != nil {
 			return err
 		}
 		if s.ClientID != "" && s.Login != "browser" {
@@ -108,6 +108,12 @@ func (s Server) check() error {
 	}
 	if s.Cwd != "" && !filepath.IsAbs(s.Cwd) {
 		return errors.New("cwd needs a full path")
+	}
+	for _, path := range []string{s.Command, s.Cwd} {
+		// Looking at a network path would contact its server.
+		if strings.HasPrefix(path, `\\`) || strings.HasPrefix(path, "//") {
+			return errors.New("command and cwd need a path on this machine")
+		}
 	}
 	for name := range s.Env {
 		if !variable.MatchString(name) {
@@ -134,15 +140,22 @@ func checkSource(source string, web bool) error {
 }
 
 // checkURL refuses what would send a login or private data over an open line.
-func checkURL(text string) error {
+// Only a server on this machine may use another address on this machine.
+func checkURL(text string, here bool) error {
 	address, err := url.Parse(text)
 	if err != nil || address.Host == "" || address.User != nil || address.Fragment != "" {
 		return errors.New("url is not a plain web address")
 	}
-	if address.Scheme == "https" || address.Scheme == "http" && isLocal(address.Hostname()) {
+	if address.Scheme == "https" || here && address.Scheme == "http" && isLocal(address.Hostname()) {
 		return nil
 	}
 	return errors.New("url needs https. Only a server on this machine can use http")
+}
+
+// isHere says whether the server of a login runs on this machine.
+func isHere(server string) bool {
+	address, err := url.Parse(server)
+	return err == nil && isLocal(address.Hostname())
 }
 
 func isLocal(host string) bool {
