@@ -30,7 +30,7 @@ Most of the time goes into storing the event. The edge waits until the disk has 
 
 ## Not measured
 
-- The time an agent needs to start the hook command. That comes in M5.
+- The time an agent needs to start the hook command. It has [its own page](hook.md).
 - Many policies together with a whole decision. The [policies alone](policy-engine.md) were measured with up to 1,000.
 - A slow disk, a network drive, Linux and macOS.
 - The first request was sent by a test that had already used parts of the program, so the first one after a real start can be slower.

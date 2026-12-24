@@ -90,7 +90,7 @@ Example: the agent wants to run a shell command.
 | Whole decision with a remote detector | 300 ms |
 | Remote detector timeout | 250 ms |
 
-These are goals, counted inside the edge. The time an agent needs to start the hook command is measured separately in M5. Real numbers are in `docs/benchmarks/`. So far, the [policy engine](benchmarks/policy-engine.md) and a [whole decision with local checks](benchmarks/edge.md) were measured.
+These are goals, counted inside the edge. An agent also has to start the hook command, before and after each tool call. Real numbers are in `docs/benchmarks/`: for the [policy engine](benchmarks/policy-engine.md), a [whole decision with local checks](benchmarks/edge.md) and the [hook command](benchmarks/hook.md).
 
 ### How results combine
 
@@ -140,7 +140,7 @@ An agent is protected by hooks or by the gateway, not both. Otherwise one tool c
 ### Label rules
 
 1. Labels are only added during a session, never removed. A new session starts with none.
-2. A sub-agent starts with its parent's labels.
+2. A sub-agent starts with its parent's labels. So does a copy of a conversation ([contracts.md](contracts.md#5-labels)).
 3. The labels of a sub-agent count for its parent at once. The message that a sub-agent is done can come early or get lost.
 4. An approval allows one exact action. It does not remove a label.
 5. If the engine cannot tell where content came from, it adds `untrusted_content`. That includes the output of every program whose behaviour Pharos cannot see.
@@ -183,7 +183,7 @@ The exact rule is in [contracts.md](contracts.md) section 10, and the facts are 
 
 | Failure | What happens |
 |---|---|
-| `pharos-edge` is not running | The hook command applies the risk rule below by itself. If even that command cannot start, the agent's own failure setting applies, so connectors install with the strict setting wherever one exists |
+| `pharos-edge` is not running | The hook command applies the risk rule below by itself, and marks the session when it reads something, so that this still counts later. If even that command cannot start, the agent's own failure setting applies, so connectors install with the strict setting wherever one exists |
 | Server unreachable | Edge keeps deciding with its last signed policies and buffers events, encrypted |
 | Remote detector slow or down | Decide without it, set `degraded: true`, and use the risk rule below |
 | A policy fails while running | Deny without approval, and raise an alert. Cedar skips a failing policy and carries on, so the engine must check for errors itself |
@@ -294,6 +294,7 @@ Do not add a new top-level folder without a decision in [decisions.md](decisions
 - Hooks and gateways are guardrails and can be bypassed. Agents still need limited permissions and a sandbox.
 - Tools that run inside a vendor's own cloud may never reach Pharos.
 - An administrator of the machine can remove Pharos. It is noticed, not prevented.
+- A person can switch off hooks that they installed for themselves, and so can the settings of a project that they open. Only an installation by an administrator is meant to resist that, and it was not tried on a real machine yet (F-12).
 - Personal devices and personal accounts are invisible unless enrolled.
 - Personal data and prompt-injection detectors make mistakes in both directions.
 - The command analyser reads text and never runs it. It knows common commands and their usual options. A program that it does not know is marked `partial`, and the built-in policies let it run.

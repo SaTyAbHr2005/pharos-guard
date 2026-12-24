@@ -1,0 +1,36 @@
+# Speed of the hook command
+
+How long Claude Code waits because of Pharos. It starts `pharos-edge hook claude_code` before each tool call and again after it. Each time, the command reads the message, checks that it talks to the real edge, asks for a decision and prints the answer.
+
+**All numbers are measurements** from one run on 24 December 2026.
+
+| | |
+|---|---|
+| Commit | `25b8654` |
+| Machine | Laptop with an AMD Ryzen 7 6800H and 15 GB of usable memory, Windows 11 (build 26300) |
+| Versions | Go 1.27.5 |
+| Command | `go test -run=NONE -bench=Hook -benchtime=200x ./cmd/pharos-edge` in `guard/` |
+| Method | 200 times for each row, after 10 to warm up. One at a time, with real messages of Claude Code 2.1.357. The program is the test binary, which is larger than the real one |
+| Policies | The six built-in ones |
+
+## Results
+
+In milliseconds.
+
+| | Half are faster than | 95% are faster than | 99% are faster than |
+|---|---:|---:|---:|
+| Before a tool call | 39.8 | 42.1 | 44.0 |
+| After a tool call | 39.1 | 40.5 | 41.9 |
+| **Both, for one tool call** | **77.9** | **81.4** | **85.7** |
+| Before a tool call, with the edge stopped | 38.6 | 40.0 | 40.5 |
+
+So Pharos adds about 0.08 seconds to each tool call on this machine. A tool call of an agent often takes seconds, because the model has to think first.
+
+Most of this time is Windows starting a program. The real program, without the test code, took 16.6 ms only to start and print its help, and 67.6 ms for both hooks of one call (half of 200 runs were faster, measured the same day with a script and the build before the check of the edge was added).
+
+## Not measured
+
+- Linux and macOS.
+- Several tool calls at the same moment.
+- A computer that is busy, or a virus scanner that checks each start more closely.
+- Large messages, such as a file of 1 MB.
