@@ -246,6 +246,8 @@ func TestMentions(t *testing.T) {
 		"lines @src/a.go#L10-20":                  {"C:/work/src/a.go"},
 		`@C:\hr\pay.csv and @/etc/hosts and @~/x`: {`C:\hr\pay.csv`, "/etc/hosts", "~/x"},
 		"@github:repos/a/issues":                  {"github:repos/a/issues"},
+		"see\u00a0@.env\u00a0now":                 {"C:/work/.env"},
+		"これ@notes.txt":                            {"C:/work/notes.txt"},
 		"@a @a @a":                                {"C:/work/a"},
 		"@":                                       {},
 	} {
@@ -268,6 +270,7 @@ func TestUnreadableMessages(t *testing.T) {
 		"no input":         captured(t, "pre_bash", map[string]any{"tool_input": nil}),
 		"input is text":    captured(t, "pre_bash", map[string]any{"tool_input": "marker"}),
 		"no prompt":        captured(t, "prompt", map[string]any{"prompt": nil}),
+		"a very long name": captured(t, "pre_bash", map[string]any{"tool_name": strings.Repeat("x", 300)}),
 		"a number as ID":   captured(t, "pre_bash", map[string]any{"session_id": 5}),
 		"a name twice":     []byte(`{"session_id":"marker","session_id":"b"}`),
 		"huge":             []byte(`{"a":"` + strings.Repeat("x", MaxMessage) + `"}`),

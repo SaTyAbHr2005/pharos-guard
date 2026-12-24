@@ -21,6 +21,12 @@ func inEmptyFolders(t *testing.T) (user string) {
 
 func TestCheck(t *testing.T) {
 	user := inEmptyFolders(t)
+	program := filepath.Join(t.TempDir(), "pharos-edge.exe")
+	for _, path := range []string{program, program + "2", filepath.Join(filepath.Dir(program), "other.exe")} {
+		if err := os.WriteFile(path, nil, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	want := func(oldest, scope, level, covers, strict, fixed string) {
 		t.Helper()
 		got, abilities := Check(oldest)
@@ -55,6 +61,16 @@ func TestCheck(t *testing.T) {
 		t.Errorf("a second time: %v", err)
 	}
 	want("2.1.357", "user", "partly_protected", "yes", "yes", "no")
+	// The hooks are there, but they start something else, or nothing.
+	for _, wrong := range []string{filepath.Join(filepath.Dir(program), "other.exe"), program + "3", `\\server\share\pharos-edge.exe`, "pharos-edge"} {
+		if err := Uninstall(user, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Install(user, wrong); err != nil {
+			t.Fatal(err)
+		}
+		want("2.1.357", "", "partly_protected", "unknown", "unknown", "unknown")
+	}
 }
 
 func TestManagedKeepsOtherFiles(t *testing.T) {
@@ -88,17 +104,40 @@ func TestOlder(t *testing.T) {
 	}
 }
 
-func TestPatterns(t *testing.T) {
+func TestWhatSwitchesPharosOff(t *testing.T) {
 	for text, want := range map[string]bool{
 		"claude --safe-mode -p x": true, "claude -p x --bare": true, "CLAUDE_CODE_SIMPLE=1 claude": true, "claude.exe mcp remove crm": true,
-		"claude -p 'hello'": false, "echo --bare": false, "claude --version; ls --bare": false, "cat notes.txt": false,
+		`claude -p "a; b" --bare`: true, "npx @anthropic-ai/claude-code --bare -p hi": true, `claude --ba""re`: true, "claude plugin install x": true,
+		`{"command":"claude -p \"a; b\" --bare"}`: true, "cp x ~/.claude.json": true,
+		"claude -p 'hello'": false, "echo --bare": false, "cat notes.txt": false, "claude --version": false,
 	} {
-		if got := Switches.MatchString(text); got != want {
+		if got := SwitchesOff(text); got != want {
 			t.Errorf("%s: got %v", text, got)
 		}
 	}
-	long := strings.Repeat("claude ", 100_000)
-	if Switches.MatchString(long) {
+	if SwitchesOff(strings.Repeat("claude ", 100_000)) {
 		t.Error("a long text matched")
+	}
+	const skill = "C:/work/.claude/skills/x/skill.md"
+	for name, test := range map[string]struct {
+		path, input string
+		want        bool
+	}{
+		"a skill":             {skill, "---\nname: x\n---", false},
+		"a skill with a hook": {skill, "---\nhooks:\n  PreToolUse:", true},
+		"another file":        {"C:/work/skills/x.md", "hooks:", false},
+		"the folder":          {"C:/work/.claude", "", true},
+		"a pattern":           {"C:/work", "cp x ~/.cl*/settings.json", true},
+		"one sign":            {"C:/work", `del .\\?claude\\settings.json`, true},
+		"a class":             {"C:/work", "rm .c[l]aude/settings.json", true},
+		"all hidden files":    {"C:/work", "rm -rf .*", true},
+		"every file":          {"C:/work", "rm *", false},
+		"every JSON file":     {"C:/work", "rm *.json build/*.c", false},
+		"a number":            {"C:/work", "touch notes[1].txt", false},
+		"hidden, but others":  {"C:/work", "rm .env* .git*", false},
+	} {
+		if got := ChangesHooks(test.path, test.input); got != test.want {
+			t.Errorf("%s: got %v", name, got)
+		}
 	}
 }

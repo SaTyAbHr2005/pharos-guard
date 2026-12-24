@@ -1,6 +1,8 @@
 package claudecode
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,11 +17,11 @@ const strictVersion = "2.1.295" // the first one that knows onFailure
 // Claude Code that was seen lately, or nothing.
 func Check(oldest string) (scope string, abilities contracts.AbilitySet) {
 	abilities = Abilities
-	if _, all := Installed(ManagedFile()); all {
-		// Not "yes" before it was tried on a machine (F-26 in docs/connectors.md).
+	if program, all := Installed(ManagedFile()); all && isPharos(program) {
+		// Not "yes" before it was tried on a machine (F-12 in docs/connectors.md).
 		scope, abilities.UserCannotDisable = "managed", "unknown"
 	} else if path, err := UserSettings(); err == nil {
-		if _, all := Installed(path); all {
+		if program, all := Installed(path); all && isPharos(program) {
 			scope, abilities.UserCannotDisable = "user", "no"
 		}
 	}
@@ -33,6 +35,16 @@ func Check(oldest string) (scope string, abilities contracts.AbilitySet) {
 		abilities.StrictOnFailure, abilities.CoversAllTools = since(strictVersion), since(MinimumVersion)
 	}
 	return scope, abilities
+}
+
+// isPharos notices hooks that start nothing, or something else.
+func isPharos(program string) bool {
+	// Looking at a network path would contact its server.
+	if !filepath.IsAbs(program) || strings.HasPrefix(program, `\\`) || strings.HasPrefix(program, "//") {
+		return false
+	}
+	info, err := os.Stat(program)
+	return err == nil && info.Mode().IsRegular() && strings.HasPrefix(strings.ToLower(filepath.Base(program)), "pharos-edge")
 }
 
 // Older compares two versions such as 2.1.332.

@@ -47,6 +47,14 @@ func newProtection(folder, program string, port int) (protection, error) {
 		}
 		*place.into = cleaned.Both()
 	}
+	for _, c := range connectors {
+		own.Patterns = append(own.Patterns, c.patterns...)
+		for _, file := range c.files() {
+			if cleaned, err := paths.Clean(file, ""); err == nil {
+				own.Program = append(own.Program, cleaned.Both()...)
+			}
+		}
+	}
 	return own, nil
 }
 
@@ -54,6 +62,7 @@ func newProtection(folder, program string, port int) (protection, error) {
 // every path that is, or could be, one of Pharos's own places.
 func (own protection) touched(tool contracts.Tool, effects []contracts.Effect) bool {
 	unclear, changes := false, false
+	text := plain(tool.Input)
 	for _, effect := range effects {
 		reads := effect.Type == "read" || effect.Type == "fetch_external"
 		changes = changes || !reads
@@ -72,7 +81,7 @@ func (own protection) touched(tool contracts.Tool, effects []contracts.Effect) b
 		if effect.Type == "execute" && effect.Target.Value == programName && !onlyAsks(tool.Input) {
 			return true
 		}
-		if !reads && effect.Target.Kind == "path" && matches(effect.Target.Value, func(c connector) *regexp.Regexp { return c.settings }) {
+		if !reads && effect.Target.Kind == "path" && tool.Kind != "sub_agent" && anyConnector(func(c connector) bool { return c.changesHooks(effect.Target.Value, text) }) {
 			return true
 		}
 	}
@@ -83,14 +92,12 @@ func (own protection) touched(tool contracts.Tool, effects []contracts.Effect) b
 		return false
 	}
 	// Pharos cannot see what this action does, so its text has to be enough.
-	text := plain(tool.Input)
-	return namesFolder.MatchString(text) || own.stopped(text) || matches(text, func(c connector) *regexp.Regexp { return c.switches }) || foreign && own.named(tool, changes)
+	return namesFolder.MatchString(text) || own.stopped(text) || anyConnector(func(c connector) bool { return c.switchesOff(text) }) || foreign && own.named(tool, changes)
 }
 
-// matches tries one pattern of every connector.
-func matches(text string, pattern func(connector) *regexp.Regexp) bool {
+func anyConnector(is func(connector) bool) bool {
 	for _, c := range connectors {
-		if pattern(c).MatchString(text) {
+		if is(c) {
 			return true
 		}
 	}

@@ -459,17 +459,17 @@ func TestReadForCaller(t *testing.T) {
 	}
 }
 
-func TestRecords(t *testing.T) {
+func TestNotes(t *testing.T) {
 	folder := open(t).Folder
 	want := func(text string) {
 		t.Helper()
-		if data, err := ReadRecord(folder, "a"); err != nil || string(data) != text {
+		if data, err := ReadNote(folder, "a"); err != nil || string(data) != text {
 			t.Errorf("got %q, %v", data, err)
 		}
 	}
 	want("")
 	for _, text := range []string{"one", "two"} {
-		if err := SaveRecord(folder, "a", []byte(text)); err != nil {
+		if err := SaveNote(folder, "a", []byte(text)); err != nil {
 			t.Fatal(err)
 		}
 		want(text)
@@ -478,9 +478,41 @@ func TestRecords(t *testing.T) {
 		t.Errorf("the folder cannot be read any more: %v", err)
 	}
 	for range 2 {
-		if err := RemoveRecord(folder, "a"); err != nil {
+		if err := RemoveNote(folder, "a"); err != nil {
 			t.Fatal(err)
 		}
 		want("")
+	}
+}
+
+func TestMissed(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), ".pharos")
+	const one, two = "ses_01MAH2YB1Q5B81W74ME4CZFSH0", "ses_01MAH2YB1Q5B81W74ME4CZFSH1"
+	if WasMissed(folder, one) {
+		t.Error("missed before anything happened")
+	}
+	for range 2 {
+		if err := AddMissed(folder, one); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !WasMissed(folder, one) || WasMissed(folder, two) {
+		t.Error("the wrong session was missed")
+	}
+	if _, err := Open(folder); err != nil {
+		t.Errorf("the edge cannot start in this folder: %v", err)
+	}
+	for range 2 {
+		if err := ForgetMissed(folder, one); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if WasMissed(folder, one) {
+		t.Error("not forgotten")
+	}
+	for _, session := range []string{"", "../token", "ses_1"} {
+		if err := AddMissed(folder, session); err == nil {
+			t.Errorf("%q was accepted", session)
+		}
 	}
 }

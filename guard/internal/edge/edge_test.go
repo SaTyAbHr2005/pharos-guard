@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -545,5 +547,49 @@ func TestAPI(t *testing.T) {
 	}
 	if strings.Contains(s.log.String(), s.files.Token) || strings.Contains(s.log.String(), "notes.txt") {
 		t.Error("the log holds the token or the input")
+	}
+}
+
+func TestHello(t *testing.T) {
+	s := start(t, nil)
+	server := httptest.NewUnstartedServer(nil)
+	server.Config.Handler = s.Handler(server.Listener.Addr().String())
+	server.Start()
+	defer server.Close()
+	port := server.Listener.Addr().(*net.TCPAddr).Port
+	if _, err := Ask(t.Context(), port, s.files.Token); err != nil {
+		t.Error(err)
+	}
+	if _, err := Ask(t.Context(), port, strings.Repeat("a", 64)); err == nil || errors.Is(err, ErrRefused) {
+		t.Errorf("the edge of another person: %v", err)
+	}
+	for _, nonce := range []string{"", "short", strings.Repeat("x", 65)} {
+		request, err := http.NewRequest("GET", server.URL+"/v1/hello", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set(nonceHeader, nonce)
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusBadRequest {
+			t.Errorf("%q: status %d", nonce, response.StatusCode)
+		}
+	}
+	// A stranger that knows what a good verdict looks like never gets to see the
+	// token or the action.
+	seen := ""
+	stranger := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		seen += r.URL.Path + r.Header.Get("Authorization") + string(body)
+		io.WriteString(w, strings.Repeat("0", 64))
+	}))
+	defer stranger.Close()
+	action := bash(t, newID(t, "ses"), "rm notes.txt")
+	_, err := Send(t.Context(), stranger.Listener.Addr().(*net.TCPAddr).Port, s.files.Token, action)
+	if err == nil || errors.Is(err, ErrRefused) || seen != "/v1/hello" {
+		t.Errorf("a stranger saw %q, %v", seen, err)
 	}
 }

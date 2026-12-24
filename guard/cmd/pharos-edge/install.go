@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -9,7 +11,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -94,7 +95,7 @@ func installForUser(program string) (string, error) {
 	}
 	data, err := json.Marshal(record)
 	if err == nil {
-		err = local.SaveRecord(folder, claudecode.ID, data)
+		err = local.SaveNote(folder, noteFor(path), data)
 	}
 	if err != nil {
 		return path, errors.Join(err, claudecode.Uninstall(path, &record))
@@ -102,12 +103,16 @@ func installForUser(program string) (string, error) {
 	return path, nil
 }
 
+// noteFor names the record of one settings file. A person can have several.
+func noteFor(path string) string {
+	hash := sha256.Sum256([]byte(path))
+	return "install-" + claudecode.ID + "-" + hex.EncodeToString(hash[:8])
+}
+
 func installManaged(program string) error {
 	// Whoever can change the program can switch the protection off.
-	if home, err := os.UserHomeDir(); err == nil {
-		if below, err := filepath.Rel(home, program); err == nil && filepath.IsLocal(below) {
-			return errors.New("first copy pharos-edge to a folder that only administrators can change, and run it from there")
-		}
+	if !local.OnlyAdmins(program) {
+		return errors.New("first copy pharos-edge to a folder that only administrators can change (on Windows below C:\\Program Files), and run it from there")
 	}
 	err := claudecode.InstallManaged(program)
 	if errors.Is(err, fs.ErrPermission) {
@@ -145,7 +150,7 @@ func uninstall(_ context.Context, scope string, out io.Writer) error {
 
 func uninstallForUser(folder, path string) error {
 	var record *claudecode.Record
-	data, err := local.ReadRecord(folder, claudecode.ID)
+	data, err := local.ReadNote(folder, noteFor(path))
 	if err == nil && data != nil {
 		var found claudecode.Record
 		if json.Unmarshal(data, &found) == nil {
@@ -159,7 +164,7 @@ func uninstallForUser(folder, path string) error {
 	if data == nil {
 		return nil
 	}
-	return local.RemoveRecord(folder, claudecode.ID)
+	return local.RemoveNote(folder, noteFor(path))
 }
 
 // installedVersion asks the Claude Code of the terminal. Other programs can

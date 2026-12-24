@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"io/fs"
+	"path/filepath"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -133,4 +135,11 @@ func take(out windows.DataBlob, err error) ([]byte, error) {
 	data := bytes.Clone(unsafe.Slice(out.Data, out.Size))
 	_, err = windows.LocalFree(windows.Handle(unsafe.Pointer(out.Data)))
 	return data, err
+}
+
+// OnlyAdmins says whether only an administrator can change a program. Windows
+// protects this folder, and nobody asked for the rights of single files in it.
+func OnlyAdmins(program string) bool {
+	path, err := filepath.EvalSymlinks(program)
+	return err == nil && strings.HasPrefix(strings.ToLower(path), `c:\program files\`)
 }

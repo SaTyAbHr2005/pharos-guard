@@ -202,17 +202,18 @@ func parseKeys(files *Files, data []byte) error {
 	return nil
 }
 
-// SaveRecord keeps how a connector was installed, so that it can be undone.
-func SaveRecord(folder, connector string, data []byte) error {
-	if err := RemoveRecord(folder, connector); err != nil {
+// SaveNote keeps a small file in the folder, such as how a connector was
+// installed. It replaces an older one.
+func SaveNote(folder, name string, data []byte) error {
+	if err := RemoveNote(folder, name); err != nil {
 		return err
 	}
-	return create(recordPath(folder, connector), func(temporary string) error { return writeNew(temporary, data) })
+	return create(notePath(folder, name), func(temporary string) error { return writeNew(temporary, data) })
 }
 
-// ReadRecord returns what SaveRecord kept, or nothing.
-func ReadRecord(folder, connector string) ([]byte, error) {
-	path := recordPath(folder, connector)
+// ReadNote returns what SaveNote kept, or nothing.
+func ReadNote(folder, name string) ([]byte, error) {
+	path := notePath(folder, name)
 	data, err := readPrivate(path, maxFileSize)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -223,15 +224,48 @@ func ReadRecord(folder, connector string) ([]byte, error) {
 	return data, nil
 }
 
-// RemoveRecord forgets it.
-func RemoveRecord(folder, connector string) error {
-	path := recordPath(folder, connector)
+// RemoveNote forgets it.
+func RemoveNote(folder, name string) error {
+	path := notePath(folder, name)
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return named(path, err)
 	}
 	return nil
 }
 
-func recordPath(folder, connector string) string {
-	return filepath.Join(folder, "install-"+connector+".json")
+func notePath(folder, name string) string { return filepath.Join(folder, name+".json") }
+
+// AddMissed remembers that a session did something while the edge did not
+// answer. It makes the folder when Pharos never ran here.
+func AddMissed(folder, session string) error {
+	if !filepath.IsAbs(folder) || !ids.Valid(session) {
+		return errors.New("the session cannot be remembered")
+	}
+	below := filepath.Join(folder, "missed")
+	for _, place := range []string{folder, below} {
+		if err := makeFolder(place); err != nil && !errors.Is(err, fs.ErrExist) {
+			return named(place, err)
+		}
+	}
+	file, err := os.OpenFile(filepath.Join(below, session), os.O_WRONLY|os.O_CREATE, 0o600)
+	if err != nil {
+		return named(session, err)
+	}
+	return file.Close()
+}
+
+// WasMissed says whether AddMissed was called for this session. When that
+// cannot be found out, it was.
+func WasMissed(folder, session string) bool {
+	_, err := os.Lstat(filepath.Join(folder, "missed", session))
+	return !errors.Is(err, fs.ErrNotExist)
+}
+
+// ForgetMissed is for after the labels of the session were stored.
+func ForgetMissed(folder, session string) error {
+	path := filepath.Join(folder, "missed", session)
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return named(path, err)
+	}
+	return nil
 }

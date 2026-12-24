@@ -67,18 +67,23 @@ const maxChecked = 10_000
 // connector is what the edge needs to know about one connector.
 type connector struct {
 	abilities contracts.AbilitySet
-	harmless  []string       // tools that touch nothing that Pharos protects
-	settings  *regexp.Regexp // files that can switch the connector off
-	switches  *regexp.Regexp // text that does the same in a command
-	name      string         // of the agent, for people
-	minimum   string         // the first version of the agent that Pharos fully supports
+	harmless  []string // tools that touch nothing that Pharos protects
+	// The settings that call Pharos: single files, patterns for more of them, and
+	// what else can switch the connector off.
+	files        func() []string
+	patterns     []string
+	changesHooks func(path, input string) bool
+	switchesOff  func(input string) bool
+	name         string // of the agent, for people
+	minimum      string // the first version of the agent that Pharos fully supports
 	// check says for whom the connector is installed, and what it can do there.
 	check func(oldest string) (scope string, abilities contracts.AbilitySet)
 }
 
 var connectors = map[string]connector{
 	claudecode.ID: {
-		claudecode.Abilities, claudecode.Harmless, claudecode.SettingsFiles, claudecode.Switches,
+		claudecode.Abilities, claudecode.Harmless,
+		claudecode.SettingsFiles, claudecode.SettingsPatterns, claudecode.ChangesHooks, claudecode.SwitchesOff,
 		"Claude Code", claudecode.MinimumVersion, claudecode.Check,
 	},
 }
@@ -334,6 +339,9 @@ var changedCommand = contracts.Message{
 	Next: "Look at what ran, and remove the other hook, or ask the person who manages Pharos.",
 }
 
+// everything is for a session in which nobody saw what the agent read.
+var everything = []string{"confidential", "personal_data", "secret", "untrusted_content"}
+
 // hasUnknownOrigin says whether nobody can tell where the output comes from.
 // Each call of a sub-agent is judged by itself, so its report is no surprise.
 func hasUnknownOrigin(action contracts.Action, effects []contracts.Effect) bool {
@@ -352,6 +360,11 @@ func (e *Edge) labels(ctx context.Context, action contracts.Action) (known, gues
 	origin, originErr := e.store.OriginKnown(ctx, session.ID)
 	if !origin && originErr == nil {
 		guessed = []string{"confidential", "untrusted_content"}
+	}
+	for _, id := range []*string{&session.ID, session.ParentSessionID} {
+		if id != nil && len(e.missed[*id]) < len(everything) && local.WasMissed(e.files.Folder, *id) {
+			e.missed[*id] = everything
+		}
 	}
 	labels := union(union(stored, below), e.missed[session.ID])
 	if session.ParentSessionID != nil {
@@ -375,6 +388,11 @@ func (e *Edge) record(ctx context.Context, event contracts.Event, labels []strin
 			}
 		}
 		return err
+	}
+	if len(e.missed[session.ID]) == len(everything) {
+		if err := local.ForgetMissed(e.files.Folder, session.ID); err != nil {
+			e.log.Error("a session stays marked", "error", err) // its labels only get added once more
+		}
 	}
 	delete(e.missed, session.ID)
 	return nil

@@ -30,6 +30,7 @@ const (
 	timeFormat  = "2006-01-02T15:04:05.000Z"
 	maxAction   = 1 << 20
 	maxMentions = 1000
+	maxName     = 256
 	maxHead     = 64 << 10 // the start of a conversation file
 )
 
@@ -79,6 +80,11 @@ func Read(data []byte, deviceID string, now time.Time) (Message, error) {
 	}
 	if in.SessionID == "" {
 		return Message{}, errMissing
+	}
+	for _, name := range []string{in.SessionID, in.AgentID, in.ToolName, in.ToolUseID} {
+		if len(name) > maxName {
+			return Message{}, errMissing
+		}
 	}
 	out := Message{Event: in.Event}
 	action := contracts.Action{
@@ -216,7 +222,7 @@ var kinds = map[string]string{
 // Harmless lists tools that only talk to the person, keep notes for the agent
 // or load instructions. They touch no data that Pharos protects.
 var Harmless = []string{
-	"AskUserQuestion", "CronDelete", "CronList", "EndConversation", "EnterPlanMode", "EnterWorktree", "ExitPlanMode", "ExitWorktree",
+	"AskUserQuestion", "CronDelete", "CronList", "EndConversation", "EnterPlanMode", "EnterWorktree", "ExitPlanMode",
 	"ListAgents", "ListConnectors", "ListMcpResourcesTool", "ListPlugins", "ListSkills", "LSP", "PushNotification", "ReadNotifications",
 	"ReportFindings", "ScheduleWakeup", "SearchMcpRegistry", "SearchPlugins", "SearchSkills", "SendUserFile", "Skill", "SubagentHandback",
 	"SuggestConnectors", "SuggestPluginInstall", "SuggestSkills", "TaskCreate", "TaskGet", "TaskList", "TaskOutput", "TaskStop", "TaskUpdate",
@@ -326,7 +332,7 @@ func (in hookMessage) result() *contracts.Result {
 }
 
 var (
-	mention  = regexp.MustCompile("(?:^|[\\s(\\[{<,;:'\"`])@(?:\"([^\"\\n]+)\"|([^\\s\"]+))")
+	mention  = regexp.MustCompile(`(?:^|[^A-Za-z0-9._%+-])@(?:"([^"\n]+)"|([^\s\p{Z}"]+))`)
 	lines    = regexp.MustCompile(`#L?[0-9]+(?:-L?[0-9]+)?$`)
 	resource = regexp.MustCompile(`^[^/\\:]{2,}:`) // server:address, a resource of an MCP server
 	absolute = regexp.MustCompile(`^(?:[A-Za-z]:|[/\\~])`)

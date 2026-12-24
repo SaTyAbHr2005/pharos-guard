@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
@@ -24,6 +25,29 @@ func checkRights(_ string, info fs.FileInfo) error {
 		return errShared
 	}
 	return nil
+}
+
+// OnlyAdmins says whether only an administrator can change a program, or put
+// another one in its place.
+func OnlyAdmins(program string) bool {
+	path, err := filepath.EvalSymlinks(program)
+	if err != nil || !filepath.IsAbs(path) {
+		return false
+	}
+	for {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return false
+		}
+		stat, known := info.Sys().(*syscall.Stat_t)
+		if !known || stat.Uid != 0 || info.Mode().Perm()&0o022 != 0 {
+			return false
+		}
+		if filepath.Dir(path) == path {
+			return true
+		}
+		path = filepath.Dir(path)
+	}
 }
 
 // rename never replaces anything. Renaming a file would, so a file gets a second

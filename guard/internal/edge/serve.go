@@ -3,8 +3,11 @@ package edge
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -24,6 +27,26 @@ const (
 	decisionTime = 4 * time.Second // the hook command waits 5
 	shutdownTime = 5 * time.Second
 )
+
+// serveHello proves to a caller that this is the edge. The caller does that
+// before it sends its token and what the person wrote, because another program
+// can take the port while the edge is stopped.
+func (e *Edge) serveHello(w http.ResponseWriter, r *http.Request) {
+	nonce := r.Header.Get(nonceHeader)
+	if len(nonce) < 26 || len(nonce) > 64 {
+		refuse(w, http.StatusBadRequest, "The nonce is missing or has the wrong length.")
+		return
+	}
+	answer(w, http.StatusOK, "text/plain; charset=utf-8", []byte(proof(e.files.Token, nonce)))
+}
+
+const nonceHeader = "Pharos-Nonce"
+
+func proof(token, nonce string) string {
+	mac := hmac.New(sha256.New, []byte(token))
+	mac.Write([]byte("pharos-edge hello\n" + nonce))
+	return hex.EncodeToString(mac.Sum(nil))
+}
 
 // Status is the answer of GET /v1/status.
 type Status struct {
@@ -105,6 +128,10 @@ func (e *Edge) Handler(address string) http.Handler {
 		}
 		if _, found := r.Header["Origin"]; found {
 			refuse(w, http.StatusForbidden, "Web pages cannot use this address.")
+			return
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/hello" {
+			e.serveHello(w, r)
 			return
 		}
 		// Hashing first makes both values equally long, so the time says nothing.
@@ -209,8 +236,9 @@ func answer(w http.ResponseWriter, status int, kind string, data []byte) {
 	_, _ = w.Write(data) // the caller is gone when this fails, and then nobody can be told
 }
 
-// ErrRefused means that something answered, but not with what was asked for.
-var ErrRefused = errors.New("the edge refused the message, or another program uses its port")
+// ErrRefused means that the edge runs but cannot use the message, for example
+// because it is too large.
+var ErrRefused = errors.New("the edge refused the message")
 
 // Ask gets the status of a running edge.
 func Ask(ctx context.Context, port int, token string) (Status, error) {
@@ -246,29 +274,55 @@ func Send(ctx context.Context, port int, token string, action contracts.Action) 
 }
 
 func fromEdge(ctx context.Context, port int, token, method, path string, body []byte) ([]byte, error) {
-	request, err := http.NewRequestWithContext(ctx, method, "http://127.0.0.1:"+strconv.Itoa(port)+path, bytes.NewReader(body))
+	dialed := false
+	transport := &http.Transport{
+		Proxy: nil, // the token must not leave this machine
+		// Only one connection, so that the one that proved to be the edge also
+		// gets the rest.
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			if dialed {
+				return nil, errors.New("the connection was closed")
+			}
+			dialed = true
+			return new(net.Dialer).DialContext(ctx, network, address)
+		},
+	}
+	defer transport.CloseIdleConnections()
+	client := http.Client{
+		Transport:     transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	send := func(method, path, header, value string, body []byte) (status int, data []byte, err error) {
+		request, err := http.NewRequestWithContext(ctx, method, "http://127.0.0.1:"+strconv.Itoa(port)+path, bytes.NewReader(body))
+		if err != nil {
+			return 0, nil, err
+		}
+		request.Header.Set(header, value)
+		request.Header.Set("Content-Type", "application/json")
+		response, err := client.Do(request)
+		if err != nil {
+			return 0, nil, errors.New("the edge does not answer")
+		}
+		defer response.Body.Close()
+		data, err = io.ReadAll(io.LimitReader(response.Body, maxRequest))
+		if err != nil {
+			return 0, nil, errors.New("the answer cannot be read")
+		}
+		return response.StatusCode, data, nil
+	}
+	nonce := rand.Text()
+	status, data, err := send(http.MethodGet, "/v1/hello", nonceHeader, nonce, nil)
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("Authorization", "Bearer "+token)
-	request.Header.Set("Content-Type", "application/json")
-	client := http.Client{
-		// No proxy: the token must not leave this machine.
-		Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true},
-		// Another program on this port must not send the token somewhere else.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	if status != http.StatusOK || !hmac.Equal(data, []byte(proof(token, nonce))) {
+		return nil, errors.New("another program, or the edge of another person, uses this port")
 	}
-	response, err := client.Do(request)
-	if err != nil {
-		return nil, errors.New("the edge does not answer")
+	if status, data, err = send(method, path, "Authorization", "Bearer "+token, body); err != nil {
+		return nil, err
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
+	if status != http.StatusOK {
 		return nil, ErrRefused
-	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, maxRequest))
-	if err != nil {
-		return nil, errors.New("the answer cannot be read")
 	}
 	return data, nil
 }

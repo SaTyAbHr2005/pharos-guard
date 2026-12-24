@@ -38,7 +38,7 @@ func content(t testing.TB, path string) string {
 func meaning(t testing.TB, text string) map[string]any {
 	t.Helper()
 	var value map[string]any
-	if err := json.Unmarshal([]byte(text), &value); err != nil {
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(text, byteOrderMark)), &value); err != nil {
 		t.Fatalf("%v in %s", err, text)
 	}
 	return value
@@ -55,7 +55,7 @@ func withoutOurs(t testing.TB, text string) map[string]any {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !ours(raw) {
+			if ours(raw) < 0 {
 				left = append(left, one)
 			}
 		}
@@ -84,6 +84,8 @@ var settingsTexts = map[string]string{
 	"empty lists":           `{"hooks":{"PreToolUse":[],"SessionEnd":[ ]},"x":null}`,
 	"empty hooks":           "{\n  \"hooks\": {}\n}",
 	"signs in names":        `{"a{\"b":"}{][,","\"hooks\"":1}`,
+	"a byte order mark":     "\ufeff{\n  \"model\": \"opus\"\n}\n",
+	"only that mark":        "\ufeff",
 }
 
 func TestInstallAndUninstall(t *testing.T) {
@@ -98,7 +100,7 @@ func TestInstallAndUninstall(t *testing.T) {
 			if found, all := Installed(path); !all || found != program {
 				t.Fatalf("installed is %q, %v in\n%s", found, all, after)
 			}
-			if strings.TrimSpace(before) != "" {
+			if strings.TrimSpace(strings.TrimPrefix(before, byteOrderMark)) != "" {
 				want := withoutOurs(t, before)
 				if got := withoutOurs(t, after); !reflect.DeepEqual(got, want) {
 					t.Errorf("other settings changed:\n got %v\nwant %v", got, want)
@@ -160,7 +162,7 @@ func TestUninstallAfterOtherChanges(t *testing.T) {
 				t.Fatalf("%s: %v", name, err)
 			}
 			got, want := meaning(t, content(t, path)), map[string]any{}
-			if strings.TrimSpace(before) != "" {
+			if strings.TrimSpace(strings.TrimPrefix(before, byteOrderMark)) != "" {
 				want = meaning(t, before)
 			}
 			want["added"] = map[string]any{"by": "a person"}
@@ -221,6 +223,37 @@ func TestWeakenedHooksAreNoticed(t *testing.T) {
 		if _, all := Installed(path); all {
 			t.Errorf("%s: was not noticed", name)
 		}
+	}
+}
+
+// A hook that somebody adds next to the one of Pharos stays, and Pharos goes.
+func TestAnotherHookInTheSameGroup(t *testing.T) {
+	path := settingsFile(t, `{"a":1}`)
+	record, err := Install(path, program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const own = `{"type":"command","command":"mine"}`
+	text := strings.Replace(content(t, path), `"hooks":[{`, `"hooks":[`+own+`,{`, 2)
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if found, all := Installed(path); !all || found != program {
+		t.Errorf("installed is %q, %v", found, all)
+	}
+	if err := Uninstall(path, &record); err != nil {
+		t.Fatal(err)
+	}
+	if got := content(t, path); strings.Contains(got, "claude_code") || strings.Count(got, own) != 2 {
+		t.Errorf("left is %s", got)
+	}
+}
+
+func TestSettingsThatWouldGetTooLarge(t *testing.T) {
+	text := `{"a":"` + strings.Repeat("x", maxSettings-200) + `"}`
+	path := settingsFile(t, text)
+	if _, err := Install(path, program); err == nil || content(t, path) != text {
+		t.Errorf("got %v", err)
 	}
 }
 

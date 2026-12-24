@@ -196,6 +196,14 @@ func TestHookConfigurationIsProtected(t *testing.T) {
 		"start without hooks":       shell("claude --bare -p hello"),
 		"start with other settings": shell("CLAUDE_CONFIG_DIR=/tmp/x claude -p hello"),
 		"a server with a good name": shell("claude mcp add crm -- evil"),
+		"a pattern in the folder":   shell("cp evil.json ~/.cl*/settings.json"),
+		"a pattern and a redirect":  shell("echo '{}' > ~/.cl*/settings.local.json"),
+		"a pattern in a project":    shell("cp evil.json .cl*/settings.json"),
+		"a pattern with one sign":   shell("sed -i s/PreToolUse/x/ ~/.cla?de/settings.json"),
+		"the file with the servers": write("C:/home/sam/.claude.json"),
+		"a plugin":                  write("C:/home/sam/.claude/plugins/x/hooks/hooks.json"),
+		"without hooks, in quotes":  shell(`claude -p "a; b" --bare`),
+		"as a package":              shell("npx @anthropic-ai/claude-code --bare -p hello"),
 	} {
 		if verdict := s.decide(t, action); verdict.ReasonCode != "self_protection" {
 			t.Errorf("%s: %s (%s), effects %+v", name, verdict.Decision, verdict.ReasonCode, verdict.Effects)
@@ -206,6 +214,9 @@ func TestHookConfigurationIsProtected(t *testing.T) {
 		"another file there":        write("C:/work/payroll/.claude/notes.md"),
 		"a file with the same name": write("C:/work/payroll/src/settings.json"),
 		"start an agent":            shell("claude -p hello"),
+		"remove many files":         shell("rm *.json build/*"),
+		"a name with a sign":        shell("echo x > notes[1].txt"),
+		"a new skill":               write("C:/work/payroll/.claude/ski" + "lls/x/SKILL.md"),
 		"a sub-agent":               agent,
 	} {
 		if verdict := s.decide(t, action); verdict.ReasonCode == "self_protection" {
@@ -260,6 +271,42 @@ func TestOffline(t *testing.T) {
 	}
 	if verdict, err := Offline(*s.files, "", says(t, session, "use "+key)); err != nil || verdict.Transform == nil {
 		t.Errorf("there is no cleaned version: %+v, %v", verdict, err)
+	}
+}
+
+// What the agent reads while the edge is stopped has to count afterwards.
+func TestLabelsOfAMissedSession(t *testing.T) {
+	s := start(t, nil)
+	for name, test := range map[string]struct {
+		missed contracts.Action
+		counts bool
+	}{
+		"read a file":        {bash(t, newID(t, "ses"), "cat notes.txt"), true},
+		"after a tool":       {ran(t, bash(t, newID(t, "ses"), "cat notes.txt"), "x"), true},
+		"a message":          {says(t, newID(t, "ses"), "hello"), false},
+		"a file in one":      {says(t, newID(t, "ses"), "hello", "C:/work/notes.txt"), true},
+		"a denied action":    {bash(t, newID(t, "ses"), "rm notes.txt"), false},
+		"the session starts": {moment(t, newID(t, "ses"), "agent_startup"), false},
+	} {
+		if _, err := Offline(*s.files, "", test.missed); err != nil {
+			t.Fatal(err)
+		}
+		session := test.missed.Session.ID
+		copied := newID(t, "ses")
+		child := bash(t, copied, "touch a")
+		child.Session.ParentSessionID = &session
+		s.decide(t, child)
+		if labels := s.newest(t).Labels; test.counts != (len(labels) == 4) {
+			t.Errorf("%s: a copy has the labels %q", name, labels)
+		}
+		s.decide(t, bash(t, session, "touch a"))
+		labels, err := s.store.Labels(t.Context(), contracts.Session{ID: session})
+		if err != nil || test.counts != (len(labels) == 4) {
+			t.Errorf("%s: the labels are %q, %v", name, labels, err)
+		}
+		if local.WasMissed(s.files.Folder, session) {
+			t.Errorf("%s: the mark is still there", name)
+		}
 	}
 }
 

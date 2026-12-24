@@ -100,3 +100,41 @@ func TestGoRunIsNotInstalled(t *testing.T) {
 		}
 	}
 }
+
+// One person can have several folders with settings.
+func TestInstallInTwoFolders(t *testing.T) {
+	m := newMachine(t)
+	t.Setenv("PATH", t.TempDir())
+	const before = `{"model":"x"}`
+	folders := []string{t.TempDir(), t.TempDir()}
+	in := func(folder, what string) {
+		t.Helper()
+		command := m.command(t.Context(), what, "claude_code")
+		command.Env = append(command.Env, "CLAUDE_CONFIG_DIR="+folder)
+		if out, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	for _, folder := range folders {
+		if err := os.WriteFile(filepath.Join(folder, "settings.json"), []byte(before), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		in(folder, "install")
+	}
+	for _, folder := range folders {
+		in(folder, "uninstall")
+		if after, err := os.ReadFile(filepath.Join(folder, "settings.json")); err != nil || string(after) != before {
+			t.Errorf("got %q, %v", after, err)
+		}
+	}
+}
+
+func TestManagedNeedsAProtectedProgram(t *testing.T) {
+	m := newMachine(t)
+	t.Setenv("PATH", t.TempDir())
+	command := m.command(t.Context(), "install", "claude_code", "--scope", "managed")
+	out, err := command.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "only administrators can change") {
+		t.Errorf("%v: %s", err, out)
+	}
+}

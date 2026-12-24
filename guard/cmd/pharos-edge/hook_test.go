@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -73,6 +74,7 @@ func TestHookWithTheEdge(t *testing.T) {
 		{"a command nobody can read", message(t, "pre_bash", command(`eval "$X"`)), []string{`"permissionDecision":"deny"`}},
 		{"a message with a password", message(t, "prompt", map[string]any{"prompt": "my password=hunter2-x"}), []string{`"decision":"block"`, "[SECRET]", `"suppressOriginalPrompt":true`}},
 		{"a result that the edge refuses", message(t, "post_bash", map[string]any{"tool_response": deep(80)}), nil},
+		{"an input that the edge refuses", message(t, "pre_bash", map[string]any{"tool_input": map[string]any{"command": "cat notes.txt", "x": deep(80)}}), []string{`"permissionDecision":"deny"`, "could not work out"}},
 		{"the session ends", message(t, "session_end", nil), nil},
 	} {
 		code, out, problems := m.hook(t, step.input)
@@ -99,7 +101,7 @@ func TestHookWithTheEdge(t *testing.T) {
 		}
 		kinds = append([]string{event.EventType}, kinds...)
 	}
-	want := "session_started prompt_submitted action_decided action_finished action_decided action_decided action_decided action_decided prompt_submitted action_finished session_ended"
+	want := "session_started prompt_submitted action_decided action_finished action_decided action_decided action_decided action_decided prompt_submitted action_finished action_decided session_ended"
 	if got := strings.Join(kinds, " "); got != want {
 		t.Errorf("events:\n got %s\nwant %s", got, want)
 	}
@@ -142,6 +144,20 @@ func TestHookWithoutTheEdge(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(empty.home); err != nil || len(entries) > 0 {
 		t.Errorf("the hook made %d files, %v", len(entries), err)
+	}
+	// Reading is allowed, but only when the session can be remembered.
+	if code, out, _ := empty.hook(t, message(t, "pre_bash", command("cat notes.txt"))); code != 0 || strings.Contains(out, `"deny"`) {
+		t.Errorf("reading without a folder: exit code %d, %q", code, out)
+	}
+	if marks, err := os.ReadDir(filepath.Join(empty.home, ".pharos", "missed")); err != nil || len(marks) != 1 {
+		t.Errorf("%d sessions are marked, %v", len(marks), err)
+	}
+	blocked := machine{home: t.TempDir()}
+	if err := os.WriteFile(filepath.Join(blocked.home, ".pharos"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := blocked.hook(t, message(t, "pre_bash", command("cat notes.txt"))); code != 2 {
+		t.Errorf("a session that cannot be remembered: exit code %d", code)
 	}
 }
 

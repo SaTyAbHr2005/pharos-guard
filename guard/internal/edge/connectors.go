@@ -10,14 +10,14 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/claudecode"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
 )
 
 const (
 	watchTime   = 30 * time.Second
 	versionTime = 24 * time.Hour
 	maxVersions = 20
-	maxHistory  = 1000
-	unsure      = "unsure" // no level has this name
+	levelsNote  = "levels" // the file that remembers the last known levels
 )
 
 type change struct {
@@ -98,11 +98,15 @@ func (e *Edge) watchConnectors(ctx context.Context) {
 // noteConnectors is only used by one goroutine at a time.
 func (e *Edge) noteConnectors(ctx context.Context) error {
 	if e.levels == nil {
-		levels, err := e.lastLevels(ctx)
+		data, err := local.ReadNote(e.files.Folder, levelsNote)
 		if err != nil {
 			return err
 		}
-		e.levels = levels
+		e.levels = map[string]string{}
+		if data != nil && json.Unmarshal(data, &e.levels) != nil {
+			e.log.Error("the last known levels of the connectors cannot be read") // they are recorded again
+			e.levels = map[string]string{}
+		}
 	}
 	now := map[string]string{}
 	for _, status := range e.connectorStatus() {
@@ -115,9 +119,6 @@ func (e *Edge) noteConnectors(ctx context.Context) error {
 		switch {
 		case is && !was:
 			what = change{id, "installed", level}
-		case was && !is && before == unsure:
-			delete(e.levels, id)
-			continue
 		case was && !is:
 			what = change{id, "removed", "monitor_only"}
 		case is && before != level:
@@ -131,6 +132,13 @@ func (e *Edge) noteConnectors(ctx context.Context) error {
 		e.log.Info("a connector changed", "connector", id, "change", what.Change, "protection_level", what.Level)
 		if e.levels[id] = level; !is {
 			delete(e.levels, id)
+		}
+		data, err := json.Marshal(e.levels)
+		if err != nil {
+			return err
+		}
+		if err := local.SaveNote(e.files.Folder, levelsNote, data); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -155,35 +163,4 @@ func (e *Edge) recordChange(ctx context.Context, what change) error {
 		Details: details,
 	}, nil)
 	return err
-}
-
-// lastLevels reads from the stored events what was recorded last. When older
-// events are gone and none is about a connector, its level is unsure.
-func (e *Edge) lastLevels(ctx context.Context) (map[string]string, error) {
-	events, err := e.store.Events(ctx, maxHistory)
-	if err != nil {
-		return nil, err
-	}
-	health, err := e.store.Health(ctx)
-	if err != nil {
-		return nil, err
-	}
-	levels := map[string]string{}
-	decided := map[string]bool{}
-	for _, event := range events { // the newest first
-		var what change
-		if event.EventType != "connector_changed" || json.Unmarshal(event.Details, &what) != nil || decided[what.Connector] {
-			continue
-		}
-		decided[what.Connector] = true
-		if what.Change != "removed" {
-			levels[what.Connector] = what.Level
-		}
-	}
-	for id := range connectors {
-		if !decided[id] && health.LastSequence > int64(len(events)) {
-			levels[id] = unsure
-		}
-	}
-	return levels, nil
 }

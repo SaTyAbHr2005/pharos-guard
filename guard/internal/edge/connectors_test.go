@@ -30,6 +30,16 @@ func started(t *testing.T, version string) contracts.Action {
 	return action
 }
 
+// pretendProgram is a file that hooks can name.
+func pretendProgram(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "pharos-edge.exe")
+	if err := os.WriteFile(path, nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func TestChangesOfAConnector(t *testing.T) {
 	s := start(t, nil)
 	settings := filepath.Join(t.TempDir(), "settings.json")
@@ -59,7 +69,7 @@ func TestChangesOfAConnector(t *testing.T) {
 		}
 	}
 	look(s.Edge, "")
-	record, err := claudecode.Install(settings, `C:\pharos-edge.exe`)
+	record, err := claudecode.Install(settings, pretendProgram(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +101,7 @@ func TestOldVersions(t *testing.T) {
 	}
 	settings := filepath.Join(t.TempDir(), "settings.json")
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Dir(settings))
-	if _, err := claudecode.Install(settings, `C:\pharos-edge.exe`); err != nil {
+	if _, err := claudecode.Install(settings, pretendProgram(t)); err != nil {
 		t.Fatal(err)
 	}
 	status := s.connectorStatus()

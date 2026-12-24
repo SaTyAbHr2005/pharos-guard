@@ -44,8 +44,9 @@ const (
 )
 
 // Own holds the places of Pharos in the fixed spelling, each in its written and
-// its resolved form.
-type Own struct{ Folder, Program []string }
+// its resolved form. Patterns are for files that count like the program wherever
+// they are, such as the settings that call it.
+type Own struct{ Folder, Program, Patterns []string }
 
 // depth says how much below a path a command takes along.
 type depth int
@@ -70,13 +71,14 @@ type rule struct {
 	contracts.PathLabel
 	parts [][]rune
 	fixed bool // it starts at a fixed place and not with **
+	exact bool // only a path that is fully known can fit
 }
 
 // New returns an analyser for these settings and the places of Pharos itself.
 func New(settings contracts.Settings, own Own) *Analyser {
 	a := &Analyser{settings: settings}
 	add := func(label contracts.PathLabel, fixed bool) {
-		a.rules = append(a.rules, rule{label, literal(parts(label.Pattern)), fixed})
+		a.rules = append(a.rules, rule{label, literal(parts(label.Pattern)), fixed, false})
 		a.length += len(label.Pattern) + 1
 	}
 	for _, label := range settings.PathLabels {
@@ -93,6 +95,11 @@ func New(settings contracts.Settings, own Own) *Analyser {
 			add(contracts.PathLabel{Pattern: program, Label: OwnProgram}, true)
 		}
 	}
+	for _, pattern := range own.Patterns {
+		add(contracts.PathLabel{Pattern: pattern, Label: OwnProgram}, false)
+		// Otherwise "rm *.json" would look like an attack in every folder.
+		a.rules[len(a.rules)-1].exact = true
+	}
 	return a
 }
 
@@ -103,7 +110,9 @@ func (r rule) fits(form string) bool {
 	case OwnFolder:
 		return paths.Inside(strings.TrimSuffix(r.Pattern, "/**"), form)
 	case OwnProgram:
-		return form == r.Pattern
+		if r.fixed {
+			return form == r.Pattern
+		}
 	}
 	return paths.Match(r.Pattern, form)
 }
@@ -515,8 +524,8 @@ func (r *reader) locate(w shell.Word, below depth) (forms, labels []string, ok b
 			if slices.Contains(labels, rule.Label) {
 				continue
 			}
-			if rule.fits(form) || rest != nil && overlap(area, rule.parts) ||
-				(below == whole || below == searched && rule.fixed) && overlap(deep, rule.parts) {
+			if rule.fits(form) || !rule.exact && (rest != nil && overlap(area, rule.parts) ||
+				(below == whole || below == searched && rule.fixed) && overlap(deep, rule.parts)) {
 				labels = append(labels, rule.Label)
 			}
 		}

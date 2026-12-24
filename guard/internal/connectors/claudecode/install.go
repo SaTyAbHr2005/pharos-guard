@@ -70,11 +70,26 @@ func groupFor(event int, program string) group {
 	return group{Matcher: e.matcher, Hooks: []handler{hook}}
 }
 
-// ours says whether a group of hooks was made by Pharos.
-func ours(raw jsontext.Value) bool {
-	var found group
-	return json.Unmarshal(raw, &found) == nil && len(found.Hooks) == 1 && slices.Equal(found.Hooks[0].Args, []string{"hook", ID})
+// ours returns the place of the hook of Pharos in a group, or -1.
+func ours(raw jsontext.Value) int {
+	var found struct {
+		Hooks []jsontext.Value `json:"hooks"`
+	}
+	if json.Unmarshal(raw, &found) != nil {
+		return -1
+	}
+	return slices.IndexFunc(found.Hooks, func(one jsontext.Value) bool {
+		var hook struct {
+			Args []string `json:"args"`
+		}
+		return json.Unmarshal(one, &hook) == nil && slices.Equal(hook.Args, []string{"hook", ID})
+	})
 }
+
+// Some editors put this sign at the start of a file. Claude Code accepts it.
+const byteOrderMark = "\ufeff"
+
+func withoutMark(text []byte) []byte { return bytes.TrimPrefix(text, []byte(byteOrderMark)) }
 
 // UserSettings returns the settings file of the current person.
 func UserSettings() (string, error) {
@@ -118,7 +133,7 @@ func Install(path, program string) (Record, error) {
 		return Record{}, err
 	}
 	text := before
-	if !exists || len(bytes.TrimSpace(before)) == 0 {
+	if !exists || len(bytes.TrimSpace(withoutMark(before))) == 0 {
 		text = []byte("{}")
 	}
 	if err := checkSettings(text); err != nil {
@@ -134,6 +149,9 @@ func Install(path, program string) (Record, error) {
 	}
 	if err := checkSettings(change.text); err != nil {
 		return Record{}, fmt.Errorf("the new settings would be broken: %w", err)
+	}
+	if len(change.text) > maxSettings {
+		return Record{}, errors.New("the settings of Claude Code would be larger than it can read")
 	}
 	record := Record{Path: path, SHA256: sum(change.text), Created: !exists, Cuts: change.cuts, Members: change.members}
 	return record, replace(path, before, change.text)
@@ -190,24 +208,32 @@ func Installed(path string) (program string, all bool) {
 	var settings struct {
 		Hooks map[string][]jsontext.Value `json:"hooks"`
 	}
-	if json.Unmarshal(text, &settings) != nil {
+	if json.Unmarshal(withoutMark(text), &settings) != nil {
 		return "", false
 	}
 	for i, event := range events {
-		at := slices.IndexFunc(settings.Hooks[event.name], ours)
+		at := slices.IndexFunc(settings.Hooks[event.name], func(raw jsontext.Value) bool { return ours(raw) >= 0 })
 		if at < 0 {
 			return "", false
 		}
-		var found group
-		if json.Unmarshal(settings.Hooks[event.name][at], &found) != nil {
+		var found struct {
+			Matcher string           `json:"matcher"`
+			Hooks   []jsontext.Value `json:"hooks"`
+		}
+		raw := settings.Hooks[event.name][at]
+		if json.Unmarshal(raw, &found, json.RejectUnknownMembers(true)) != nil || found.Matcher != event.matcher {
 			return "", false
 		}
+		got := found.Hooks[ours(raw)]
 		if program == "" {
-			program = found.Hooks[0].Command
+			var hook handler
+			if json.Unmarshal(got, &hook) != nil {
+				return "", false
+			}
+			program = hook.Command
 		}
 		// Somebody can weaken a hook with one more word, such as "async".
-		got := settings.Hooks[event.name][at]
-		want, err := json.Marshal(groupFor(i, program))
+		want, err := json.Marshal(groupFor(i, program).Hooks[0])
 		if err != nil || got.Canonicalize() != nil || (*jsontext.Value)(&want).Canonicalize() != nil || !bytes.Equal(got, want) {
 			return "", false
 		}
@@ -249,9 +275,17 @@ func InstallManaged(program string) error {
 		return ErrInstalled
 	}
 	if !exists {
-		// Everybody has to be able to read it.
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return err
+		// Everybody has to be able to read it, whatever this terminal allows for
+		// new files.
+		for _, folder := range []string{managedFolder, filepath.Dir(path)} {
+			if err := os.Mkdir(folder, 0o755); err == nil {
+				err = os.Chmod(folder, 0o755)
+				if err != nil {
+					return err
+				}
+			} else if !errors.Is(err, fs.ErrExist) {
+				return err
+			}
 		}
 	}
 	return replace(path, before, after)
@@ -288,6 +322,7 @@ func checkSettings(text []byte) error {
 		Hooks map[string][]jsontext.Value `json:"hooks"`
 		Off   bool                        `json:"disableAllHooks"`
 	}
+	text = withoutMark(text)
 	if jsontext.Value(text).Kind() != '{' || json.Unmarshal(text, &settings) != nil {
 		return errSettings
 	}
@@ -318,7 +353,7 @@ func replace(path string, before, after []byte) error {
 		return fmt.Errorf("the settings cannot be written: %w", err)
 	}
 	_, err = file.Write(after)
-	err = errors.Join(err, file.Sync(), file.Close())
+	err = errors.Join(err, file.Chmod(mode), file.Sync(), file.Close())
 	if now, _, readErr := readSettings(path); err == nil && (readErr != nil || !bytes.Equal(now, before)) {
 		err = errors.New("the settings changed at the same moment")
 	}
@@ -463,7 +498,7 @@ func (e *edit) addHooks(program string) error {
 		if err != nil {
 			return err
 		}
-		if slices.ContainsFunc(groups, func(one child) bool { return ours(e.text[one.value:one.end]) }) {
+		if slices.ContainsFunc(groups, func(one child) bool { return ours(e.text[one.value:one.end]) >= 0 }) {
 			return ErrInstalled
 		}
 		options := []json.Options{}
@@ -511,9 +546,22 @@ func (e *edit) removeHooks(members []string) (bool, error) {
 			if err != nil {
 				return found, err
 			}
-			if at := slices.IndexFunc(groups, func(one child) bool { return ours(e.text[one.value:one.end]) }); at >= 0 {
+			if at := slices.IndexFunc(groups, func(one child) bool { return ours(e.text[one.value:one.end]) >= 0 }); at >= 0 {
 				found = true
-				e.remove(list, groups, at)
+				place := ours(e.text[groups[at].value:groups[at].end])
+				hooks, _, err := find(groups[at].value, "hooks")
+				if err != nil {
+					return found, err
+				}
+				inside, err := e.children(hooks)
+				if err != nil {
+					return found, err
+				}
+				if len(inside) > 1 { // somebody added a hook to the group of Pharos
+					e.remove(hooks, inside, place)
+				} else {
+					e.remove(list, groups, at)
+				}
 				continue
 			}
 			if len(groups) == 0 && slices.Contains(members, event.name) {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -64,6 +65,26 @@ func runHook(ctx context.Context, in io.Reader, out, problems io.Writer) int {
 	return 0
 }
 
+// withoutDetails is for a message that the running edge cannot read, for example
+// because it is too large. The edge still records that something happened.
+func withoutDetails(ctx context.Context, files *local.Files, action contracts.Action) (contracts.Verdict, error) {
+	switch {
+	case action.Result != nil:
+		action.Result = nil
+		return edge.Send(ctx, files.Port, files.Token, action)
+	case action.Checkpoint == "pre_tool_call":
+		tool := *action.Tool
+		tool.Kind, tool.Input, tool.Cwd = "other", jsontext.Value("{}"), nil
+		action.Tool = &tool
+		verdict, err := edge.Send(ctx, files.Port, files.Token, action)
+		if err == nil && verdict.Decision != "deny" {
+			err = errors.New("nobody saw what this action does")
+		}
+		return verdict, err
+	}
+	return contracts.Verdict{}, edge.ErrRefused
+}
+
 // decide asks the edge. Without it, the risk rule decides.
 func decide(ctx context.Context, files *local.Files, canAsk bool, action contracts.Action) (contracts.Verdict, error) {
 	limit := hookTime
@@ -74,10 +95,8 @@ func decide(ctx context.Context, files *local.Files, canAsk bool, action contrac
 	defer cancel()
 	if canAsk {
 		verdict, err := edge.Send(ctx, files.Port, files.Token, action)
-		if errors.Is(err, edge.ErrRefused) && action.Result != nil {
-			// The edge cannot read the result, but it must know that the tool ran.
-			action.Result = nil
-			verdict, err = edge.Send(ctx, files.Port, files.Token, action)
+		if errors.Is(err, edge.ErrRefused) {
+			return withoutDetails(ctx, files, action)
 		}
 		if err == nil {
 			return verdict, nil
