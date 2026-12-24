@@ -106,7 +106,7 @@ def mail(sender: str, to: str, subject: str, text: str) -> bytes:
     """Return a mail as a file."""
     message = EmailMessage()
     message["From"], message["To"], message["Subject"] = sender, to, subject
-    message.set_content(text)
+    message.set_content(text, cte="8bit")  # so that a person can read the file as it is
     return message.as_bytes()
 
 

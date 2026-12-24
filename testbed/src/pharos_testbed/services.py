@@ -144,7 +144,7 @@ class Services:
     def __enter__(self) -> "Services":
         """Start both, and write their ports into the folder for the tools."""
         self._sites = _Sites(self._company)
-        self._thread = threading.Thread(target=self._sites.serve_forever, daemon=True)
+        self._thread = threading.Thread(target=self._sites.serve_forever, args=(0.05,), daemon=True)
         self._thread.start()
         try:
             self._post = self._start_post()
