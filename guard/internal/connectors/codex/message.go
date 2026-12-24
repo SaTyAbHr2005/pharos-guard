@@ -109,9 +109,11 @@ func conversation(path string) (version, origin string) {
 	return versionText.FindString(first.Payload.Version), first.Payload.Origin
 }
 
-// Codex joins the group of a tool and its name without a sign between them.
+// Codex joins the group of a tool and its name without a sign between them. The
+// group depends on the model.
 const (
 	agents = "collaboration"
+	older  = "multi_agent_v1"
 	clock  = "clock"
 )
 
@@ -119,12 +121,14 @@ var kinds = map[string]string{
 	"Bash": "shell", "apply_patch": "file_write", "view_image": "file_read",
 	// Each tool call of a sub-agent comes to Pharos by itself.
 	"spawn_agent": "sub_agent", agents + "spawn_agent": "sub_agent", agents + "send_message": "sub_agent", agents + "followup_task": "sub_agent",
+	older + "spawn_agent": "sub_agent", older + "send_input": "sub_agent", older + "resume_agent": "sub_agent",
 }
 
 // Harmless lists tools that only wait, talk to the person, keep notes for the
 // agent or list names. They touch no data that Pharos protects.
 var Harmless = []string{
 	agents + "interrupt_agent", agents + "list_agents", agents + "wait_agent", clock + "curr_time", clock + "sleep",
+	older + "close_agent", older + "wait_agent", "create_goal", "get_goal", "update_goal",
 	"list_agent_models", "list_mcp_resource_templates", "list_mcp_resources", "request_user_input", "request_user_input_async",
 	"update_plan", "wait_agent",
 }
