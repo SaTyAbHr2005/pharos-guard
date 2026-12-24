@@ -56,7 +56,11 @@ func TestCheckBundle(t *testing.T) {
 		"the built-in policies": {func(*contracts.Bundle) {}, `{"problems":[]}`},
 		"a broken policy":       {func(b *contracts.Bundle) { b.Policies[0].Cedar = "permit (" }, `policy \"base.allow\"`},
 		"a wrong number":        {func(b *contracts.Bundle) { b.BundleVersion = 0 }, "bundle_version"},
-		"the same ID twice":     {func(b *contracts.Bundle) { b.Policies = append(b.Policies, b.Policies[0]) }, "same ID"},
+		"the same tool twice": {func(b *contracts.Bundle) {
+			tool := contracts.MCPTool{Server: "crm", Tool: "x", Effects: []string{"read"}, Labels: []string{}}
+			b.Settings.MCPTools = []contracts.MCPTool{tool, tool}
+		}, "already listed"},
+		"the same ID twice": {func(b *contracts.Bundle) { b.Policies = append(b.Policies, b.Policies[0]) }, "same ID"},
 	} {
 		code, text := ask(t, "POST", "/v1/bundles/check", "Bearer "+token, bundle(t, test.change))
 		if code != http.StatusOK || !strings.Contains(text, test.want) {

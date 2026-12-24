@@ -21,6 +21,7 @@ import (
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/decision"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
 )
 
 const (
@@ -113,6 +114,9 @@ func handler(token string, log *slog.Logger) http.Handler {
 func check(data []byte) []string {
 	bundle, err := contracts.Decode[contracts.Bundle](data)
 	if err != nil {
+		return []string{err.Error()}
+	}
+	if err := local.CheckSettings(bundle.Settings); err != nil {
 		return []string{err.Error()}
 	}
 	if _, err := decision.New(bundle.Policies); err != nil {

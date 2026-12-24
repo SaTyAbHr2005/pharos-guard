@@ -26,6 +26,8 @@ const (
 	callTime  = 30 * time.Second
 	maxAnswer = 24 << 20
 	tokenTime = time.Minute
+	// Smaller differences are no reason to be refused.
+	clockError = 10 * time.Second
 )
 
 var (
@@ -42,6 +44,7 @@ type Client struct {
 	server local.Server
 	web    *http.Client
 	offset time.Duration // how far the clock of the server is ahead
+	found  time.Duration // the same, from the last answer
 }
 
 // New returns a client.
@@ -71,7 +74,7 @@ func (c *Client) Send(ctx context.Context, events []contracts.Event) (Answer, er
 	if err != nil {
 		return Answer{}, err
 	}
-	data, err := c.call(ctx, http.MethodPost, "/api/v1/event-batches", "", body)
+	data, err := c.call(ctx, http.MethodPost, "/api/v1/event-batches", body)
 	if err != nil {
 		return Answer{}, err
 	}
@@ -84,11 +87,7 @@ func (c *Client) Send(ctx context.Context, events []contracts.Event) (Answer, er
 
 // Bundle downloads the newest bundle. Nothing in it is checked here.
 func (c *Client) Bundle(ctx context.Context) ([]byte, error) {
-	token, err := c.token(time.Now())
-	if err != nil {
-		return nil, err
-	}
-	data, err := c.call(ctx, http.MethodGet, "/api/v1/bundles/latest", token, nil)
+	data, err := c.call(ctx, http.MethodGet, "/api/v1/bundles/latest", nil)
 	if status := (*statusError)(nil); errors.As(err, &status) && status.code == http.StatusNotFound {
 		return nil, ErrNoBundle
 	}
@@ -97,7 +96,8 @@ func (c *Client) Bundle(ctx context.Context) ([]byte, error) {
 
 func (c *Client) name() string { return c.server.TenantID + "/" + c.server.DeviceID }
 
-// token makes a short-lived JWT, signed with the key of the device.
+// token makes a short-lived JWT, signed with the key of the device. With it, the
+// server knows who is calling before it reads the rest.
 func (c *Client) token(now time.Time) (string, error) {
 	made := now.Add(c.offset).Unix()
 	claims, err := json.Marshal(struct {
@@ -113,15 +113,29 @@ func (c *Client) token(now time.Time) (string, error) {
 	return text + "." + base64.RawURLEncoding.EncodeToString(ed25519.Sign(c.server.Key, []byte(text))), nil
 }
 
+func (c *Client) try(ctx context.Context, method, path string, body []byte) (data []byte, unauthorized bool, err error) {
+	token, err := c.token(time.Now())
+	if err != nil {
+		return nil, false, err
+	}
+	data, header, err := call(ctx, c.web, method, c.server.Address+path, token, body)
+	if at, wrong := http.ParseTime(header.Get("Date")); wrong == nil {
+		c.found = time.Until(at)
+	}
+	status := (*statusError)(nil)
+	return data, errors.As(err, &status) && status.code == http.StatusUnauthorized, err
+}
+
 type statusError struct{ code int }
 
 func (e *statusError) Error() string { return fmt.Sprintf("the server answered %d", e.code) }
 
-func (c *Client) call(ctx context.Context, method, path, token string, body []byte) ([]byte, error) {
-	data, header, err := call(ctx, c.web, method, c.server.Address+path, token, body)
-	// The clock of this machine can be wrong. The token has to fit the server.
-	if at, wrong := http.ParseTime(header.Get("Date")); wrong == nil {
-		c.offset = time.Until(at)
+func (c *Client) call(ctx context.Context, method, path string, body []byte) ([]byte, error) {
+	data, unauthorized, err := c.try(ctx, method, path, body)
+	before := c.offset
+	if c.offset = c.found; unauthorized && (c.offset-before).Abs() > clockError {
+		// The clock of this machine is wrong. Now the token fits the server.
+		data, _, err = c.try(ctx, method, path, body)
 	}
 	status := (*statusError)(nil)
 	if !errors.As(err, &status) {

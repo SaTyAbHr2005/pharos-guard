@@ -105,11 +105,16 @@ func TestAnswers(t *testing.T) {
 
 // The clock of a laptop can be wrong by hours.
 func TestTokenFitsTheClockOfTheServer(t *testing.T) {
-	ahead := 3 * time.Hour
+	ahead, asked := 3*time.Hour, 0
 	var token string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked++
 		token = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		w.Header().Set("Date", time.Now().Add(ahead).UTC().Format(http.TimeFormat))
+		if asked == 1 {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		_, _ = w.Write([]byte(`{"accepted":0,"bundle_version":0,"groups":[]}`))
 	}))
 	defer server.Close()
@@ -117,8 +122,8 @@ func TestTokenFitsTheClockOfTheServer(t *testing.T) {
 	if _, err := c.Send(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Bundle(t.Context()); err != nil {
-		t.Fatal(err)
+	if asked != 2 {
+		t.Errorf("the server was asked %d times", asked)
 	}
 	parts := strings.Split(token, ".")
 	signature, _ := base64.RawURLEncoding.DecodeString(parts[2])

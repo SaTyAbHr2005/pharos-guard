@@ -61,6 +61,11 @@ CREATE TABLE events (
 CREATE INDEX events_to_drop ON events (tenant_id, droppable, device_sequence, size);
 PRAGMA user_version = 1;`
 
+var (
+	errNew         = errors.New("store: the database holds nothing for this company yet. Start Pharos again first")
+	errOtherDevice = errors.New("store: the database belongs to another device. If it was enrolled just now, start Pharos again first")
+)
+
 var errReadOnly = errors.New("store: opened for reading only")
 
 // Options says how to open a store.
@@ -278,18 +283,32 @@ SELECT ?, session_id, parent_session_id, labels FROM sessions WHERE tenant_id = 
 	return nil
 }
 
-// changeDevice is for a device that was taken out and enrolled again. Nobody
-// takes the events of the old one any more.
+// changeDevice is for a device that enrolled again under a new ID. Nobody takes
+// the events of the old one any more, so they are lost, and that is recorded.
 func (s *Store) changeDevice(ctx context.Context, tx *sql.Tx) error {
-	changed, err := tx.ExecContext(ctx, `UPDATE state SET device_id = ?, key_check = ?, dropped = dropped + waiting,
-	waiting = 0, waiting_bytes = 0, last_sequence = 0 WHERE tenant_id = ? AND device_id <> ?`,
-		s.device, s.seal([]byte(keyCheck), 0, "key_check"), s.tenant, s.device)
-	if err == nil {
-		var rows int64
-		if rows, err = changed.RowsAffected(); err == nil && rows > 0 {
-			_, err = tx.ExecContext(ctx, "DELETE FROM events WHERE tenant_id = ?", s.tenant)
+	var device string
+	var b buffer
+	err := tx.QueryRowContext(ctx, "SELECT device_id, waiting, dropped FROM state WHERE tenant_id = ?", s.tenant).
+		Scan(&device, &b.waiting, &b.dropped)
+	if err != nil {
+		return fmt.Errorf("store: the device cannot be read: %w", err)
+	}
+	if device == s.device {
+		return nil
+	}
+	lost := b.waiting
+	b = buffer{dropped: b.dropped + lost}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM events WHERE tenant_id = ?", s.tenant); err != nil {
+		return fmt.Errorf("store: the old events cannot be deleted: %w", err)
+	}
+	if lost > 0 {
+		if err := s.insertBufferFull(ctx, tx, contracts.Version, lost, &b); err != nil {
+			return err
 		}
 	}
+	_, err = tx.ExecContext(ctx, `UPDATE state SET device_id = ?, key_check = ?, dropped = ?,
+	waiting = ?, waiting_bytes = ?, last_sequence = ? WHERE tenant_id = ?`,
+		s.device, s.seal([]byte(keyCheck), 0, "key_check"), b.dropped, b.waiting, b.bytes, b.last, s.tenant)
 	if err != nil {
 		return fmt.Errorf("store: the new device cannot be stored: %w", err)
 	}
@@ -310,13 +329,13 @@ func (s *Store) verify(ctx context.Context) error {
 	err = s.reader.QueryRowContext(ctx, "SELECT device_id, key_check FROM state WHERE tenant_id = ?", s.tenant).
 		Scan(&device, &check)
 	if errors.Is(err, sql.ErrNoRows) {
-		return errors.New("store: the database holds nothing for this tenant")
+		return errNew
 	}
 	if err != nil {
 		return fmt.Errorf("store: the key check cannot be read: %w", err)
 	}
 	if device != s.device {
-		return errors.New("store: the database belongs to another device")
+		return errOtherDevice
 	}
 	if text, err := s.unseal(check, 0, "key_check"); err != nil || string(text) != keyCheck {
 		return errors.New("store: the key does not fit this database")

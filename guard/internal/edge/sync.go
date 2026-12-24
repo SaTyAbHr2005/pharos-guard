@@ -15,7 +15,7 @@ import (
 
 const (
 	maxBatch     = 500
-	maxBatchSize = 2 << 20
+	maxBatchSize = 1 << 20
 	longestPause = 5 * time.Minute
 )
 
@@ -57,7 +57,6 @@ func (e *Edge) syncWithServer(ctx context.Context) {
 			return
 		}
 		if err == nil {
-			e.contact.Store(&contact{last: time.Now()})
 			pause, wait = syncTime, syncTime
 			continue
 		}
@@ -88,13 +87,13 @@ type link struct {
 
 // once sends everything that waits.
 func (l *link) once(ctx context.Context) error {
-	if time.Since(l.heartbeat) >= heartbeatTime {
-		if _, err := l.note(ctx, "edge_health", health{Kind: "heartbeat"}); err != nil {
-			return err
-		}
-		l.heartbeat = time.Now()
-	}
 	for {
+		if time.Since(l.heartbeat) >= heartbeatTime {
+			if _, err := l.note(ctx, "edge_health", health{Kind: "heartbeat"}); err != nil {
+				return err
+			}
+			l.heartbeat = time.Now()
+		}
 		events, err := l.store.Unsent(ctx, maxBatch, maxBatchSize)
 		if err != nil {
 			return err
@@ -112,6 +111,7 @@ func (l *link) once(ctx context.Context) error {
 			return err
 		}
 		l.asked = time.Now()
+		l.contact.Store(&contact{last: l.asked})
 		if err := l.follow(ctx, answer); err != nil {
 			return err
 		}
@@ -192,6 +192,7 @@ func (l *link) follow(ctx context.Context, answer control.Answer) error {
 		_, err = l.note(ctx, "edge_health", health{Kind: "bundle_rejected"})
 		return err
 	}
+	l.reported = ""
 	l.log.Info("new policies", "bundle_version", l.rules.Load().version)
 	return nil
 }

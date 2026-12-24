@@ -403,7 +403,7 @@ func TestTenantsAreApart(t *testing.T) {
 	with.TenantID = "ten_01MAH2YAY8G7WRS80YJJNESXW0"
 	with.ReadOnly = true
 	_, err = Open(t.Context(), with)
-	wantError(t, err, "nothing for this tenant")
+	wantError(t, err, "nothing for this company")
 }
 
 func TestContextEnds(t *testing.T) {

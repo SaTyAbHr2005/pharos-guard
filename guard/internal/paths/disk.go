@@ -11,8 +11,11 @@ import (
 	"time"
 )
 
+// DiskTime is how long Pharos waits for the disk before it calls a path
+// unreadable. It is longer in tests, because a test machine can be very busy.
+var DiskTime = time.Second
+
 const (
-	diskTime = time.Second
 	maxLinks = 255
 	maxStuck = 32 // each stuck call holds a thread of the system
 )
@@ -31,8 +34,8 @@ func resolve(p place) (place, error) {
 		found place
 		err   error
 	}
-	deadline := time.Now().Add(diskTime)
-	timer := time.NewTimer(diskTime)
+	deadline := time.Now().Add(DiskTime)
+	timer := time.NewTimer(DiskTime)
 	defer timer.Stop()
 	select {
 	case stuck <- struct{}{}:

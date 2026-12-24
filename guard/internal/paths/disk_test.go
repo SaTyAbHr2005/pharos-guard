@@ -128,7 +128,7 @@ func TestStuckDisk(t *testing.T) {
 		})
 	}
 	calls.Wait()
-	if took := time.Since(start); took > 3*diskTime {
+	if took := time.Since(start); took > 3*DiskTime {
 		t.Errorf("took %v", took)
 	}
 	if len(stuck) != maxStuck {

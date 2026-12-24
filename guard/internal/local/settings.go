@@ -36,14 +36,15 @@ func parseSettings(files *Files, data []byte) error {
 	if read.Port < 1024 || read.Port > 65535 {
 		return errors.New("port must be a number from 1024 to 65535")
 	}
-	if err := checkSettings(read.Settings); err != nil {
+	if err := CheckSettings(read.Settings); err != nil {
 		return err
 	}
 	files.Settings, files.Port = read.Settings, read.Port
 	return nil
 }
 
-func checkSettings(settings contracts.Settings) error {
+// CheckSettings refuses what the schema cannot see, such as the same tool twice.
+func CheckSettings(settings contracts.Settings) error {
 	// A list that is missing looks like an empty one after it is written again,
 	// so the schema below cannot see the difference.
 	switch {

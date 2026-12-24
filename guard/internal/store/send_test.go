@@ -88,9 +88,13 @@ func TestEnrolledStore(t *testing.T) {
 	// The device was taken out and enrolled again.
 	with.DeviceID = newID(t, "dev")
 	fresh := open(t, with)
-	wantHealth(t, fresh, Health{Dropped: 2})
+	wantHealth(t, fresh, Health{Waiting: 1, Dropped: 2, LastSequence: 1})
+	if found, err := fresh.Unsent(t.Context(), 5, 1<<20); err != nil || len(found) != 1 || string(found[0].Details) != `{"kind":"buffer_full","events_dropped":2}` ||
+		found[0].Actor.DeviceID != with.DeviceID || found[0].Actor.UserID != with.UserID {
+		t.Errorf("the loss is recorded as %+v, %v", found, err)
+	}
 	wantLabels(t, fresh, child, "secret")
-	if got := own(fresh, with.DeviceID); got.DeviceSequence != 1 {
+	if got := own(fresh, with.DeviceID); got.DeviceSequence != 2 {
 		t.Errorf("got number %d", got.DeviceSequence)
 	}
 	// In standalone mode, another device is still a mistake.

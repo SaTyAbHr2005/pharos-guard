@@ -1,6 +1,7 @@
 package edge
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json/v2"
@@ -49,14 +50,14 @@ func (c *company) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(c.status)
 		return
 	}
+	if parts := strings.Split(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "."); len(parts) != 3 {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	} else if signature, err := base64.RawURLEncoding.DecodeString(parts[2]); err != nil || !ed25519.Verify(c.device, []byte(parts[0]+"."+parts[1]), signature) {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
 	if r.URL.Path == "/api/v1/bundles/latest" {
-		if parts := strings.Split(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "."); len(parts) != 3 {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		} else if signature, err := base64.RawURLEncoding.DecodeString(parts[2]); err != nil || !ed25519.Verify(c.device, []byte(parts[0]+"."+parts[1]), signature) {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
 		if c.bundle == nil {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -369,8 +370,12 @@ func TestRefusedBundles(t *testing.T) {
 			if got := e.rules.Load().version; got != 5 {
 				t.Errorf("version %d is in use", got)
 			}
-			if again(t, e.setup).rules.Load().version != 5 {
+			e.setup = again(t, e.setup)
+			if reported := e.link.reported; e.rules.Load().version != 5 {
 				t.Error("the refused one was kept")
+			} else {
+				e = e.linked()
+				e.link.reported = reported
 			}
 			rejected := 0
 			for _, event := range e.company.events {
@@ -380,6 +385,14 @@ func TestRefusedBundles(t *testing.T) {
 			}
 			if rejected != 1 {
 				t.Errorf("recorded %d times", rejected)
+			}
+			// After good policies, the same mistake counts as a new one.
+			e.publish(t, 7, nil)
+			e.link.refused = time.Time{}
+			e.work(t, 1)
+			e.once(t, "")
+			if got := e.rules.Load().version; got != 7 || e.link.reported != "" {
+				t.Errorf("version %d, still reported: %q", got, e.link.reported)
 			}
 			if strings.Contains(e.log.String(), "permit (") {
 				t.Error("the log quotes a policy")
@@ -436,14 +449,16 @@ func TestSessionsGoOnAfterEnrolment(t *testing.T) {
 func TestStatusShowsTheServer(t *testing.T) {
 	was := syncTime
 	syncTime = 20 * time.Millisecond
-	defer func() { syncTime = was }()
+	t.Cleanup(func() { syncTime = was }) // the last one, after the loop below has ended
 	e := enroll(t)
 	if status := e.serverStatus(); status.Address != e.company.URL || status.LastContact != nil || status.Problem != nil {
 		t.Errorf("before: %+v", status)
 	}
 	e.company.set(func() { e.company.status = http.StatusServiceUnavailable })
+	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
-	go func() { defer close(done); e.syncWithServer(t.Context()) }()
+	go func() { defer close(done); e.syncWithServer(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
 	until := func(is func(*ServerStatus) bool) {
 		t.Helper()
 		for end := time.Now().Add(20 * time.Second); !is(e.serverStatus()); time.Sleep(5 * time.Millisecond) {
@@ -455,7 +470,6 @@ func TestStatusShowsTheServer(t *testing.T) {
 	until(func(s *ServerStatus) bool { return s.Problem != nil && *s.Problem == "the server answered 503" })
 	e.company.set(func() { e.company.status = 0 })
 	until(func(s *ServerStatus) bool { return s.Problem == nil && s.LastContact != nil })
-	t.Cleanup(func() { <-done })
 	if standalone := start(t, nil); standalone.serverStatus() != nil {
 		t.Error("a device without a server shows one")
 	}

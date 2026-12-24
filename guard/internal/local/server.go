@@ -75,6 +75,18 @@ func Enroll(folder string, server Server, fingerprintKey []byte) error {
 	if err := SaveNote(folder, serverKeysNote, data); err != nil {
 		return err
 	}
+	// Policies that the new keys do not open would stop the next start. The server
+	// sends its newest ones again.
+	if data, err := readNote(folder, bundleNote, maxEnvelope); err != nil || data != nil {
+		if err == nil {
+			_, err = server.CheckBundle(data, 0)
+		}
+		if err != nil {
+			if err := RemoveNote(folder, bundleNote); err != nil {
+				return err
+			}
+		}
+	}
 	return SaveServer(folder, server)
 }
 
@@ -165,7 +177,7 @@ func (s Server) CheckBundle(data []byte, newerThan int64) (*Bundle, error) {
 	if _, err := envelope.Open(envelope.Bundle, data, named); err != nil {
 		return nil, errors.New("the bundle is not signed by a key that it names")
 	}
-	if err := checkSettings(found.Settings); err != nil {
+	if err := CheckSettings(found.Settings); err != nil {
 		return nil, err
 	}
 	return &Bundle{found, data}, nil

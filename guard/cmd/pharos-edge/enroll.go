@@ -50,8 +50,9 @@ func enroll(ctx context.Context, address, company string, useBrowser bool, out i
 	}
 	enrolled, err := control.Enroll(ctx, address, company, before.Key, show)
 	if errors.Is(err, control.ErrUnknown) && before.Key != nil {
-		// This device was taken out. It gets a new key, and so it is a new device.
-		fmt.Fprintln(out, "The old enrolment of this device has ended, so it gets a new one.")
+		// It was taken out, or somebody else enrolled it. It gets a new key, and so it
+		// is a new device.
+		fmt.Fprintln(out, "The old enrolment of this device does not count for you any more, so it gets a new one. Sign in once more.")
 		enrolled, err = control.Enroll(ctx, address, company, nil, show)
 	}
 	if err != nil {

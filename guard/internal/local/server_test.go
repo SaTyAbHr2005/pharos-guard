@@ -196,3 +196,38 @@ func TestStrangeAnswers(t *testing.T) {
 		t.Errorf("something was kept: %v, %v", server, err)
 	}
 }
+
+// A device that was away while the server changed its key has to be able to
+// enrol again.
+func TestEnrolmentAfterTheKeyChanged(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), ".pharos")
+	if _, err := Open(folder); err != nil {
+		t.Fatal(err)
+	}
+	old, oldName := newKey(t)
+	_, newName := newKey(t)
+	server, fingerprint := newServer(t, oldName), bytes.Repeat([]byte{7}, 32)
+	bundle, err := server.CheckBundle(newBundle(t, server.TenantID, 5, []string{oldName}, old), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Enroll(folder, server, fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveBundle(folder, &server, bundle); err != nil {
+		t.Fatal(err)
+	}
+	if err := Enroll(folder, server, fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := Read(folder); err != nil || files.BundleVersion != 5 {
+		t.Errorf("with the same key, the policies stay: %v", err)
+	}
+	server.SigningKeys = []string{newName}
+	if err := Enroll(folder, server, fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := Read(folder); err != nil || files.BundleVersion != 0 {
+		t.Errorf("with a new key: %v", err)
+	}
+}
