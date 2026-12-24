@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.4",
+  "schema_version": "0.5",
   "event_id": "evt_01MAH2YB410W6R6RDY1D31X88R",
   "event_type": "session_started",
   "occurred_at": "2026-12-23T09:15:30.268Z",

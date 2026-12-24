@@ -310,6 +310,7 @@ type Bundle struct {
 	TenantID      string   `json:"tenant_id"`
 	BundleVersion int64    `json:"bundle_version"`
 	CreatedAt     string   `json:"created_at"`
+	SigningKeys   []string `json:"signing_keys"`
 	Policies      []Policy `json:"policies"`
 	Settings      Settings `json:"settings"`
 }

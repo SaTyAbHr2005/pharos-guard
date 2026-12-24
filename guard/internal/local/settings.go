@@ -70,6 +70,7 @@ func checkSettings(settings contracts.Settings) error {
 	_, err := contracts.Encode(contracts.Bundle{
 		SchemaVersion: contracts.Version, TenantID: ids.LocalTenant, BundleVersion: 1,
 		CreatedAt: "2026-01-01T00:00:00.000Z", Settings: settings,
+		SigningKeys: []string{"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},
 	})
 	return err
 }

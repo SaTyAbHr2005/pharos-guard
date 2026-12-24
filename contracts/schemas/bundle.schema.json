@@ -8,6 +8,7 @@
     "tenant_id",
     "bundle_version",
     "created_at",
+    "signing_keys",
     "policies",
     "settings"
   ],
@@ -25,6 +26,16 @@
     },
     "created_at": {
       "$ref": "common.schema.json#/$defs/time"
+    },
+    "signing_keys": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9+/]{43}=$"
+      },
+      "minItems": 1,
+      "maxItems": 10,
+      "uniqueItems": true
     },
     "policies": {
       "type": "array",

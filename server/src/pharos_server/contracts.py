@@ -63,6 +63,7 @@ EvidenceId = Annotated[str, Field(pattern=f"^evd_{_ULID}$")]
 PolicyId = Annotated[str, Field(max_length=128, pattern=r"^[a-z0-9_]+(\.[a-z0-9_]+)*$")]
 PolicyIds = Annotated[list[PolicyId], Field(max_length=1000), AfterValidator(_different)]
 Sha256 = Annotated[str, Field(pattern="^sha256:[0-9a-f]{64}$")]
+PublicKey = Annotated[str, Field(pattern="^[A-Za-z0-9+/]{43}=$")]
 Name = Annotated[str, Field(min_length=1, max_length=256)]
 ShortText = Annotated[str, Field(min_length=1, max_length=300)]
 LongText = Annotated[str, Field(min_length=1, max_length=500)]
@@ -195,7 +196,7 @@ _NEEDS = {  # checkpoint: the parts that must be present. The others must be nul
 class Action(Contract):
     """What a connector sends to the decision engine."""
 
-    schema_version: Literal["0.4"]
+    schema_version: Literal["0.5"]
     action_id: ActionId
     checkpoint: Checkpoint
     occurred_at: Time
@@ -274,7 +275,7 @@ class Message(_Model):
 class Verdict(Contract):
     """The engine's answer to one action."""
 
-    schema_version: Literal["0.4"]
+    schema_version: Literal["0.5"]
     verdict_id: VerdictId
     action_id: ActionId
     decision: Decision
@@ -378,7 +379,7 @@ _DETAILS = {
 class Event(Contract):
     """The permanent record of something that happened."""
 
-    schema_version: Literal["0.4"]
+    schema_version: Literal["0.5"]
     event_id: EventId
     event_type: Literal[
         "session_started", "prompt_submitted", "action_decided", "action_finished", "output_sent",
@@ -436,7 +437,7 @@ class ApprovalDecision(_Model):
 class Approval(Contract):
     """A request to allow one exact action once."""
 
-    schema_version: Literal["0.4"]
+    schema_version: Literal["0.5"]
     approval_id: ApprovalId
     status: ApprovalStatus
     tenant_id: TenantId
@@ -478,7 +479,7 @@ class AbilitySet(_Model):
 class Abilities(Contract):
     """What one connector can do."""
 
-    schema_version: Literal["0.4"]
+    schema_version: Literal["0.5"]
     connector: ConnectorName
     abilities: AbilitySet
 
@@ -521,10 +522,13 @@ class Settings(_Model):
 class Bundle(Contract):
     """Policies and settings that a device downloads."""
 
-    schema_version: Literal["0.4"]
+    schema_version: Literal["0.5"]
     tenant_id: TenantId
     bundle_version: Number
     created_at: Time
+    signing_keys: Annotated[
+        list[PublicKey], Field(min_length=1, max_length=10), AfterValidator(_different)
+    ]
     policies: Annotated[list[Policy], Field(max_length=10000)]
     settings: Settings
 

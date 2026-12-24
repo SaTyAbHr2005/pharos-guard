@@ -4,7 +4,7 @@
   "title": "Shared parts of every message",
   "$defs": {
     "schema_version": {
-      "const": "0.4"
+      "const": "0.5"
     },
     "time": {
       "type": "string",
