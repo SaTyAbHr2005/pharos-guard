@@ -11,7 +11,7 @@ What each agent really lets an outside program see and stop. **Vendor field name
 | **Summary** | Seen only in a shortened copy of the page | No. Open the page first, then change the mark |
 | **Unknown** | The page does not say | No. Test it, then record the result |
 
-Everything below was read on **23 December 2026** and is **Verified** unless a line says otherwise. Only the LangChain facts in section 11 are Tested so far.
+Everything below was read on **23 December 2026** and is **Verified** unless a line says otherwise. Section 3 was read again on 24 December 2026. Tested facts are only in section 3 and in the LangChain part of section 11.
 
 Vendors change these formats often. Before starting a connector module, open its source page again and update this file first.
 
@@ -19,7 +19,7 @@ Vendors change these formats often. Before starting a connector module, open its
 
 | Connector ID | Agent | Module | How it connects | Expected level |
 |---|---|---|---|---|
-| `claude_code` | Claude Code | M5 | Command hook | `partly_protected`. `protected` only when an admin installed it, and after M5 has closed its gaps and answered F-1 to F-4 |
+| `claude_code` | Claude Code | M5 | Command hook | `partly_protected`. `protected` only when an admin installed it, and after F-12 is answered |
 | `codex` | OpenAI Codex | M6 | Command hook | `partly_protected` |
 | `mcp_gateway` | Any agent that uses MCP | M7 | Gateway | `partly_protected` |
 | `python_sdk` | Agents a company builds | M8 | Library | `partly_protected` |
@@ -36,6 +36,8 @@ Left out: Gemini CLI. Its own documentation says Antigravity CLI replaced it on 
 
 ### Abilities in Stage 1
 
+Every `yes` for `claude_code` is Tested. The other columns come from the vendors' pages.
+
 | Ability | `claude_code` | `codex` | `mcp_gateway` | `python_sdk` | `langchain` |
 |---|---|---|---|---|---|
 | `sees_prompt` | yes | yes | no | no | yes |
@@ -45,9 +47,9 @@ Left out: Gemini CLI. Its own documentation says Antigravity CLI replaced it on 
 | `can_ask_user` | yes | no | no | no | only when the developer's app shows the question |
 | `sees_tool_result` | yes | yes | yes | yes | yes |
 | `can_rewrite_tool_result` | yes | no | yes | yes | yes |
-| `covers_all_tools` | unknown until M5 closes its gaps | no | no, only MCP tools | no, only wrapped functions | no, see section 11 |
-| `strict_on_failure` | yes, with `onFailure` | unknown (F-7) | yes | yes | yes |
-| `user_cannot_disable` | only when installed by an admin | only when installed by an admin | no | no | no |
+| `covers_all_tools` | yes, from v2.1.332 | no | no, only MCP tools | no, only wrapped functions | no, see section 11 |
+| `strict_on_failure` | yes, with `onFailure`, from v2.1.295 | unknown (F-7) | yes | yes | yes |
+| `user_cannot_disable` | no. Unknown when installed by an admin (F-12) | only when installed by an admin | no | no | no |
 
 ## 2. Rules for every connector
 
@@ -63,19 +65,21 @@ Left out: Gemini CLI. Its own documentation says Antigravity CLI replaced it on 
 
 ## 3. Claude Code
 
-**Sources:** [hooks](https://code.claude.com/docs/en/hooks.md), [settings](https://code.claude.com/docs/en/settings.md), [managed settings](https://code.claude.com/docs/en/managed-settings.md)
+**Sources:** [hooks](https://code.claude.com/docs/en/hooks.md), [settings](https://code.claude.com/docs/en/settings.md), [settings reference](https://code.claude.com/docs/en/settings-reference.md), [managed settings](https://code.claude.com/docs/en/managed-settings.md), [headless use](https://code.claude.com/docs/en/headless.md), [environment variables](https://code.claude.com/docs/en/env-vars.md), [tools](https://code.claude.com/docs/en/tools-reference.md). All read on 24 December 2026.
+
+**Tested** in this section means: seen in real sessions of version 2.1.357 in the terminal on Windows 11, on 24 December 2026. The captured messages are in `guard/internal/connectors/claudecode/testdata/`.
 
 ### Events Pharos uses
 
-| Claude Code event | Pharos checkpoint | Can stop it? |
-|---|---|---|
-| `SessionStart` | `agent_startup` | No |
-| `UserPromptSubmit` | `input` | Yes |
-| `PreToolUse` | `pre_tool_call` | Yes |
-| `PostToolUse` | `post_tool_call` | No, the tool already ran. The result can be replaced |
-| `PostToolUseFailure` | `post_tool_call` with `is_error` true | No |
-| `PreSkillShellCommand` (needs v2.1.332) | `pre_tool_call` | Unknown (F-5) |
-| `SessionEnd` | `agent_shutdown` | No |
+| Claude Code event | Pharos checkpoint | Can stop it? | Mark |
+|---|---|---|---|
+| `SessionStart` | `agent_startup` | No | Tested |
+| `UserPromptSubmit` | `input` | Yes | Tested |
+| `PreToolUse` | `pre_tool_call` | Yes | Tested |
+| `PostToolUse` | `post_tool_call` | No, the tool already ran. The result can be replaced | Tested |
+| `PostToolUseFailure` | `post_tool_call` with `is_error` true | No | Tested |
+| `PreSkillShellCommand` (needs v2.1.332) | `pre_tool_call` | Yes. It cannot ask, change the command or see its output | Tested |
+| `SessionEnd` | `agent_shutdown` | No | Tested |
 
 `SessionStart` accepts only `command` and `mcp_tool` hooks, not `http`. This is one reason for D-017.
 
@@ -83,24 +87,31 @@ Left out: Gemini CLI. Its own documentation says Antigravity CLI replaced it on 
 
 | Event | Fields |
 |---|---|
-| Every event | `session_id`, `prompt_id` (missing until the first message), `transcript_path`, `cwd`, `permission_mode`, `hook_event_name`. Newer versions add `scratchpad_dir` (v2.1.257), `model` and `context_window` (v2.1.345). Inside a sub-agent also `agent_id` and `agent_type` |
+| Every event | `session_id`, `prompt_id` (missing until the first message), `transcript_path`, `cwd`, `permission_mode` (not on every event), `hook_event_name`. Newer versions add `scratchpad_dir` (v2.1.257), `model` and `context_window` (v2.1.345). Inside a sub-agent also `agent_id` and `agent_type` |
 | `PreToolUse` | `tool_name`, `tool_input`, `tool_use_id`. MCP tools also have `mcp_server` with `name` and `source` (v2.1.274) |
-| `PostToolUse` | The same, plus `tool_response` and `duration_ms` |
+| `PostToolUse` | The same, plus `tool_response` and `duration_ms`. `tool_input` holds what really ran, also when a hook changed it (Tested) |
 | `PostToolUseFailure` | `tool_name`, `tool_input`, `tool_use_id`, `error`, `is_interrupt`, `duration_ms` |
+| `PreSkillShellCommand` | `tool_name` (`Bash` or `PowerShell`), `tool_input` with `command`, `tool_use_id`, `command_name`, `command_source`, `invoked_by`. No event follows when the command has run |
 | `SessionStart` | `source`: `startup`, `resume`, `clear`, `compact` or `fork` |
 | `SessionEnd` | `reason`: `clear`, `resume`, `logout`, `prompt_input_exit` or `other` |
-| `UserPromptSubmit` | `prompt`, and `attachments` from v2.1.348. **Summary**, see F-5 |
+| `UserPromptSubmit` | `prompt`, and `attachments` with `type` (`image` or `document`), `media_type` and `file_path`. Files named with `@` are not listed anywhere (Tested) |
 
 - `permission_mode` is `default`, `plan`, `acceptEdits`, `auto`, `dontAsk` or `bypassPermissions`.
-- There is no field with the Claude Code version, so `agent.version` stays null.
+- No field has the version. The environment of a hook has `AI_AGENT`, for example `claude-code_2-1-357_harness` (Tested, not in the documentation). A project can set this variable too, so the version is only used to show a level and a notice, never to allow something.
+- Project settings can set most environment variables for hooks, but not the home folder and `CLAUDE_CONFIG_DIR` (Tested). So a project cannot lead a hook to another Pharos folder.
 - Paths for `Read`, `Write` and `Edit` arrive as absolute paths, with backslashes on Windows.
-- For MCP servers, base trust on `source`, not on `name`.
+- A long output is cut and can then hold half a character. Its JSON is not valid Unicode.
+
+**Sessions (Tested).** Inside a sub-agent, `session_id` is that of its parent. Resuming and continuing keep the `session_id`. A fork gets a new one, and no hook message names the old one. The conversation file does: near its start is a line with the type `derived-from`, and it is there from the first tool call on, but not yet at the start of the session or at the first message. This line is not in the documentation. A fork that is not saved never has it.
+
+**MCP servers (Verified).** `mcp_server.source` says who set up a server: `user`, `local`, `project`, `managed`, `enterprise`, `plugin`, `claudeai`, `dynamic`, `sdk`, `agent`, and maybe more later. Anybody can give a server the name of another one, so trust depends on the source. Pharos uses the plain name only for `user`, `local`, `managed`, `enterprise` and `claudeai`. All others become `<source>:<name>`, for example `project:crm`, so the settings for `crm` do not fit them.
 
 ### Tools
 
 | Claude Code tool | `tool.kind` | Input fields |
 |---|---|---|
 | `Bash`, `PowerShell` | `shell` | `command`, `description`, `timeout`, `run_in_background` |
+| `Monitor` | `shell` with a `command`, otherwise `other` | `command` or `ws` |
 | `Read` | `file_read` | `file_path`, `offset`, `limit` |
 | `Glob`, `Grep` | `file_search` | `pattern`, `path`, and for `Grep` also `glob` and more |
 | `Write` | `file_write` | `file_path`, `content` |
@@ -108,21 +119,23 @@ Left out: Gemini CLI. Its own documentation says Antigravity CLI replaced it on 
 | `NotebookEdit` | `file_write` | `notebook_path` and more ([Agent SDK reference](https://code.claude.com/docs/en/agent-sdk/typescript.md), because the hooks page does not list this tool) |
 | `WebFetch` | `web_fetch` | `url`, `prompt` |
 | `WebSearch` | `web_search` | `query`, `allowed_domains`, `blocked_domains` |
-| `Agent` | `sub_agent` | `prompt`, `description`, `subagent_type`, `model` |
+| `Agent`, `Workflow`, `REPL`, `SendMessage`, `CronCreate` | `sub_agent` | They start other work. Each tool call in it reaches the hooks by itself (Tested for `Agent`) |
 | `mcp__<server>__<tool>` | `mcp_tool` | Whatever that server defines |
-| Anything else | `other` | Harmless tools, such as `AskUserQuestion`, go on the connector's harmless list |
+| Anything else | `other` | A tool on the harmless list counts as a harmless `read`. Every other one is unknown and needs approval |
+
+The harmless list is `Harmless` in `message.go` of the connector: tools that talk to the person, keep notes for the agent or load instructions, such as `AskUserQuestion` and `TodoWrite`.
 
 ### Output
 
 A hook answers on stdout with exit code 0. Exit code 2 blocks, and stderr becomes the reason.
 
-| Verdict | Answer to `PreToolUse` |
-|---|---|
-| `allow` | Nothing. No output means the normal permission prompts still run. **Never send `allow`, because it skips those prompts** |
-| `allow` with a notice | `systemMessage` only. The page suggests this works but does not say so (F-3) |
-| `transform` | `updatedInput` with the **complete** new input, and no decision. How each permission mode treats it needs a test (F-3) |
-| `deny`, approver `self` | `permissionDecision` is `ask` |
-| `deny` | `permissionDecision` is `deny`. `permissionDecisionReason` goes to the agent, `systemMessage` goes to the person |
+| Verdict | Answer to `PreToolUse` | Mark |
+|---|---|---|
+| `allow` | Nothing. No output means the normal permission prompts still run. **Never send `allow`, because it skips those prompts** | Tested |
+| `allow` with a notice | `systemMessage` only | Tested in every mode |
+| `transform` | `updatedInput` with the **complete** new input, and no decision. The permission rules are then checked on the new input | Tested in every mode |
+| `deny`, approver `self` | `permissionDecision` is `ask`. The question reaches the person, also in `bypassPermissions`. Where nobody can answer, Claude Code refuses | Tested, not in `dontAsk` and `plan` |
+| `deny` | `permissionDecision` is `deny`. `permissionDecisionReason` goes to the agent, `systemMessage` goes to the person | Tested in every mode and in a sub-agent |
 
 ```json
 {
@@ -135,15 +148,45 @@ A hook answers on stdout with exit code 0. Exit code 2 blocks, and stderr become
 }
 ```
 
-- **Prompts** can be blocked but not rewritten. Send `decision` as `block` with a `reason`, and set `suppressOriginalPrompt` so that the message does not repeat the secret. **Summary**. The blocked prompt can still be stored on the person's disk.
-- **Results** can be replaced with `updatedToolOutput`, which must keep the shape of that tool's normal output. It changes only what the agent sees.
+- **Prompts** can be blocked but not rewritten: `decision` is `block`, with a `reason`. `suppressOriginalPrompt` inside `hookSpecificOutput` keeps the message from showing the secret again (Tested). The blocked prompt can still be stored on the person's disk.
+- **Results** can be replaced with `updatedToolOutput`, which must keep the shape of that tool's normal output. It changes only what the agent sees (Tested for Bash and MCP tools). No policy uses this before M14.
 - When several hooks answer, the strictest wins: `deny`, then `defer`, `ask`, `allow`.
+- When two hooks send `updatedInput`, the slower one wins (Tested). So another hook can change a command after Pharos checked it. Pharos then sees in `PostToolUse` that something else ran, and tells the person.
+- `systemMessage` and the other texts hold at most 10,000 characters.
 
 ### When the hook fails
 
-By default a crash, a timeout or a bad answer lets the action go ahead. Setting `onFailure` to `block` stops it instead. This needs v2.1.295, so the installer must check the version and refuse to call an older one protected. The default time limit is 600 seconds, or 30 seconds for `UserPromptSubmit`. All `SessionEnd` hooks together get only 1.5 seconds.
+**Tested:** a missing program, a crash with exit code 1 and a timeout let the action go ahead, unless `onFailure` is `block`. That setting needs v2.1.295. Exit code 2 always blocks.
 
-### Installing for a company
+**Tested, and easy to get wrong:** an answer that is cut off, such as `{"a": `, counts as plain text. The action goes ahead, also with `onFailure`. So `pharos-edge hook` makes its whole answer first and writes it in one piece.
+
+The default time limit is 600 seconds, or 30 seconds for `UserPromptSubmit`. All `SessionEnd` hooks together get 1.5 seconds.
+
+### Installing
+
+`pharos-edge install claude_code` adds one entry for each event above. A real entry:
+
+```json
+{
+  "matcher": "*",
+  "hooks": [
+    {
+      "type": "command",
+      "command": "C:\\Program Files\\Pharos\\pharos-edge.exe",
+      "args": ["hook", "claude_code"],
+      "timeout": 10,
+      "onFailure": "block"
+    }
+  ]
+}
+```
+
+- With `args`, the program is started directly without a shell. On Windows it must be a real `.exe`.
+- For one person, it goes into `settings.json` in the folder `.claude` of the home folder, or in `CLAUDE_CONFIG_DIR`. A running session notices the change by itself.
+- `disableAllHooks` in the settings of a person or a project switches these hooks off. So do the options `--bare` and `--safe-mode`. Pharos stops an agent that tries this, but not the person.
+- The programs inside the VS Code extension (2.1.346) and the desktop app (2.1.355) obey the same hooks from a settings file (Tested by starting these programs directly).
+
+For a company, `--scope managed` writes one file of its own, `managed-settings.d/pharos.json`, and never edits another team's settings.
 
 | System | Managed settings folder |
 |---|---|
@@ -151,41 +194,27 @@ By default a crash, a timeout or a bad answer lets the action go ahead. Setting 
 | macOS | `/Library/Application Support/ClaudeCode/` |
 | Linux and WSL | `/etc/claude-code/` |
 
-Pharos adds its own file, `managed-settings.d/pharos.json`, inside that folder, so it never edits another team's settings.
+It holds the same hooks and three more settings:
 
-```json
-{
-  "allowManagedHooksOnly": true,
-  "permissions": { "disableBypassPermissionsMode": "disable" },
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "C:\\Program Files\\Pharos\\pharos-edge.exe",
-            "args": ["hook", "claude_code"],
-            "timeout": 10,
-            "onFailure": "block"
-          }
-        ]
-      }
-    ]
-  }
-}
-```
+| Setting | Why |
+|---|---|
+| `allowManagedHooksOnly` | No other hook can change a command after Pharos checked it |
+| `requiredMinimumVersion`, `2.1.332` | Older versions do not start, because some of their commands never reach Pharos |
+| `CLAUDE_CODE_DISABLE_FILE_MENTIONS` in `env` (v2.1.299) | A file named with `@` is then read with the `Read` tool, where Pharos sees it (Tested) |
 
-- With `args`, the program is started directly without a shell. On Windows it must be a real `.exe`.
-- `allowManagedHooksOnly` matters for safety. Hooks run at the same time, so a hook from a downloaded project could rewrite a command after Pharos has checked it.
-- Personal settings cannot override managed settings.
+- Personal settings cannot override managed settings, and `disableAllHooks` outside them does not reach managed hooks.
+- When a company also sends settings from the Claude website or through its device management, Claude Code may use only those and skip this file. `managedSourcesBehavior` set to `merge` changes that. `/status` in Claude Code shows which source is used.
+- **Not tested yet:** a managed installation on a real machine (F-12). Until then Pharos shows `partly_protected` for it, never `protected`.
 
 ### Known gaps
 
 | Gap | What Pharos does |
 |---|---|
-| A file mentioned with `@` in a message is added without a tool call, so no hook sees it being read | Read the mentions from the message and add labels from them. An admin can also set `CLAUDE_CODE_DISABLE_FILE_MENTIONS=1` (v2.1.299) |
-| Shell commands that run while a skill loads do not fire `PreToolUse` | Use `PreSkillShellCommand` |
+| A file mentioned with `@` in a message is added without a tool call, so no hook sees it being read | Reads the mentions from the message and adds labels from their paths. The content is not checked for passwords. A managed installation closes this gap |
+| The output of a command that ran while a skill loaded is never shown to a hook | The command itself is checked. When its output can come from anywhere, the session gets `untrusted_content` |
+| When a person says no to a question, no event follows | The outcome stays empty |
+| Other programs that Claude Code starts, such as the status line and other hooks, are not tool calls | Nothing. A managed installation stops other hooks |
+| What a session did before Pharos was installed is unknown | Nothing. Start a new session after installing |
 | Calls rejected as invalid fire no tool hook | Nothing to do, the tool did not run |
 | A repeated or late answer cannot undo a tool that already ran | Decide before, never after |
 
@@ -418,14 +447,9 @@ Answer each one before the code that needs it. Then update the section above, ch
 
 | ID | Question | How to find out | Needed by |
 |---|---|---|---|
-| F-1 | Claude Code: does a hook's `deny` still hold in `bypassPermissions` and `auto` mode? | Run a blocked marker command in each mode | M5 |
-| F-2 | Claude Code: is `session_id` inside a sub-agent the parent's? | Log both and compare | M5 |
-| F-3 | Claude Code: does `systemMessage` work without a decision, and how does each mode treat `updatedInput` without one? | Test in every permission mode | M5 |
-| F-4 | Claude Code: what happens when two hooks both return `updatedInput`? | Install two test hooks | M5 |
-| F-5 | Claude Code: exact fields of `UserPromptSubmit`, its `attachments`, and `PreSkillShellCommand` | Read those parts of the hooks page in full | M5 |
-| F-6 | Claude Code: do the desktop app and editor extensions run the same managed hooks as the terminal? | Install once, test in each | M5 |
 | F-7 | Codex: what happens to the action when a local hook crashes, times out, exits with another code or prints bad JSON? | Test each case with a marker command | M6 |
 | F-8 | Codex: does `permissionDecision` set to `allow` skip Codex's own approval? | Test with approvals switched on | M6 |
 | F-9 | Codex: the patch format inside `apply_patch`, and how several hook answers combine | Read the schemas in the `openai/codex` repository | M6 |
 | F-10 | Codex: where `requirements.toml` lives on each system, and which shell runs `command_windows` | Read the managed configuration page, then test | M6 |
 | F-11 | Copilot Studio: `previousToolsOutputs` or `previousToolOutputs`? | Read the sample code or capture a real request | M24 |
+| F-12 | Claude Code: do managed hooks also run with `--bare` and `--safe-mode`, in the desktop app and in VS Code? Can a person without admin rights avoid them? | Install once as an administrator and try each | A level of `protected` |
