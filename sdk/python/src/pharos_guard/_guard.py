@@ -2,6 +2,7 @@
 
 import functools
 import inspect
+import logging
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
@@ -20,6 +21,7 @@ F = TypeVar("F", bound=Callable[..., Any])
 
 _READS = ("read", "fetch_external")
 _MAX_NAME = 256
+_log = logging.getLogger("pharos_guard")
 _NOTE = "Company policy stopped this action. Do not try another way. Tell the user what happened."
 
 
@@ -40,6 +42,11 @@ class Message:
 NOT_RUNNING = Message(
     "Pharos stopped this action.",
     "Pharos is not running, so nobody could check it.",
+    "Start it with: pharos-edge run. Or ask the person who manages Pharos.",
+)
+NOTHING_CHECKED = Message(
+    "Pharos is not running, so nothing is checked or recorded properly.",
+    "Only reading is allowed until it runs again.",
     "Start it with: pharos-edge run. Or ask the person who manages Pharos.",
 )
 UNEXACT = Message(
@@ -225,6 +232,7 @@ class Guard:
                 and set(declared["effects"]) <= set(_READS)
             ):
                 self.missed(session)
+                self.unchecked()
                 return None, {"decision": "allow", "message": None}
             raise PharosBlocked(NOT_RUNNING, reason_code="degraded") from None
         if verdict["decision"] == "transform":
@@ -252,6 +260,10 @@ class Guard:
         except EdgeError:
             self.missed(session)
             return None
+
+    def unchecked(self) -> None:
+        """Tell the developer that something went on without a check. No person sees it here."""
+        _log.warning("%s", NOTHING_CHECKED)
 
     def missed(self, session: Session) -> None:
         """Mark a session, because it read something that nobody saw."""

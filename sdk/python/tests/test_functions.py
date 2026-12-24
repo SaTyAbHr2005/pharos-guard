@@ -99,7 +99,7 @@ def test_without_an_edge_nothing_runs(stopped):
     assert not list((stopped.folder / "missed").glob("*"))
 
 
-def test_the_risk_rule_only_reads_and_does_not_forget(stopped):
+def test_the_risk_rule_only_reads_and_does_not_forget(stopped, caplog):
     office = Office(stopped.guard(on_failure="risk_rule"))
 
     @office.guard.tool(effects=["read"])
@@ -109,7 +109,9 @@ def test_the_risk_rule_only_reads_and_does_not_forget(stopped):
     with office.guard.session():
         assert marked() == 1  # before the body starts
     with office.guard.session():
+        caplog.clear()
         assert office.look() == "here"
+        assert caplog.text.count("Pharos is not running, so nothing is checked") == 1
         with pytest.raises(PharosBlocked):
             office.send("a@example.net")
         stopped.start(must=True)

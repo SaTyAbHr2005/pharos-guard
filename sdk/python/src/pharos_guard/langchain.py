@@ -176,6 +176,7 @@ class PharosMiddleware(AgentMiddleware):
         except EdgeError:
             if self._guard.on_failure == "risk_rule":
                 self._guard.missed(session)
+                self._guard.unchecked()
                 return None, text
             return NOT_RUNNING, None
         if verdict["decision"] == "allow":

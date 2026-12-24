@@ -88,7 +88,7 @@ Answer (error): Company policy stopped this action. Do not try another way. Tell
 
 ## When the edge is not running
 
-Every call is stopped after about one second. With `Guard(on_failure="risk_rule")`, functions that only read still run, and the session is then treated as if it had read private data.
+Every call is stopped after about one second. With `Guard(on_failure="risk_rule")`, functions that only read still run, and the session is then treated as if it had read private data. Each such call writes a warning to the logger `pharos_guard`, because the kit cannot show anything to a person.
 
 ## How long it takes
 
