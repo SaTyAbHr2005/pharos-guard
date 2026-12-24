@@ -4,6 +4,8 @@ package ids
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"math/big"
 	"regexp"
@@ -35,6 +37,18 @@ func New(prefix string) (string, error) {
 	// system has no randomness, which is safer than a predictable ID.
 	_, _ = rand.Read(random[:])
 	return build(prefix, time.Now().UnixMilli(), random)
+}
+
+// From makes the ID that always belongs to the same parts, such as the session
+// ID of a vendor. Nobody has to remember which ID was given out.
+func From(prefix string, parts ...string) (string, error) {
+	hash := sha256.New()
+	for _, part := range parts {
+		// The length keeps "ab", "c" and "a", "bc" apart.
+		fmt.Fprintf(hash, "%d:%s", len(part), part)
+	}
+	sum := hash.Sum(nil)
+	return build(prefix, int64(binary.BigEndian.Uint64(sum[:8])>>16), [10]byte(sum[8:18]))
 }
 
 // Valid reports whether id is a well-formed Pharos ID.

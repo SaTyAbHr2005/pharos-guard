@@ -84,3 +84,23 @@ func TestBuildRefusesBadInput(t *testing.T) {
 		}
 	}
 }
+
+func TestFrom(t *testing.T) {
+	seen := map[string][]string{}
+	for _, parts := range [][]string{{"claude_code", "a"}, {"claude_code", "b"}, {"codex", "a"}, {"claude_codea", ""}, {"", ""}, {""}, {}} {
+		id, err := From("ses", parts...)
+		if err != nil || !Valid(id) {
+			t.Fatalf("%q: %q, %v", parts, id, err)
+		}
+		if again, _ := From("ses", parts...); again != id {
+			t.Errorf("%q gave two IDs", parts)
+		}
+		if other, found := seen[id]; found {
+			t.Errorf("%q and %q have the same ID", parts, other)
+		}
+		seen[id] = parts
+	}
+	if _, err := From("nope", "a"); err == nil {
+		t.Error("an unknown prefix was accepted")
+	}
+}
