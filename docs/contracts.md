@@ -998,6 +998,14 @@ It holds no names of people, and nothing is counted for each person.
 
 The level is the newest one that the device reported with `connector_changed`. A device reports all of its connectors again when it enrols. Devices that were taken out do not count.
 
+### `POST /detect`
+
+A device asks what is in a piece of content, with its own token (see [Devices](#devices)). The request is `{ "schema_version", "parts" }`. A part is `{ "field", "kind", "text" }`: `field` is a JSON Pointer into the action, and `kind` is `text`, `bash`, `powershell`, `python`, `sql` or `path`. A request has at most 50 parts and 1 MiB.
+
+The answer is `{ "findings", "effects", "complete" }`. `findings` have the form of [section 6](#6-finding). `effects` are what code in the parts would do, in the form of [section 4](#4-effects). `complete` is false when a detector ran out of time, failed or could not read everything. The caller then treats the action like one with `degraded`.
+
+The content is not stored and not logged. Nothing in it is ever run.
+
 ## 15. Python SDK
 
 Package `pharos-guard` (D-016), imported as `pharos_guard`. It needs only Python 3.11 or newer. The LangChain part needs LangChain as well: `pharos-guard[langchain]`.

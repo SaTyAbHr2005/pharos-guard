@@ -50,6 +50,7 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-035](#d-035-few-packages-on-the-server) | Few packages on the server | Default |
 | [D-036](#d-036-the-dashboard-is-built-with-nextjs-and-astryx) | The dashboard is built with Next.js and Astryx | Default |
 | [D-037](#d-037-the-browser-never-gets-a-token) | The browser never gets a token | Default |
+| [D-038](#d-038-m11-to-m15-are-built-at-the-same-time) | M11 to M15 are built at the same time | Decided |
 
 ---
 
@@ -463,6 +464,14 @@ Versions and licences were looked up in the npm registry on 24 December 2026. On
 **One exception:** when a person signs out, the ID token goes through the browser to the login service, as OpenID Connect [asks for it](https://openid.net/specs/openid-connect-rpinitiated-1_0.html). It says who the person is, and the API does not accept it.
 
 **Cost:** every page needs the server of the dashboard. A static website is not possible.
+
+## D-038: M11 to M15 are built at the same time
+
+**Date:** 24 December 2026. It changes the order of D-002 for these five modules, not their scope.
+
+**Why:** the plan has them one after the other, but most of them only need the messages of an earlier module, and those are fixed in the contracts.
+
+**Meaning:** each part of the code has one owner while it is built. What needs two modules together, such as attacks of the pretend company against the sequence rules, is tested after they are joined. A module is Done only when all of its own lines are proven, as before.
 
 ---
 

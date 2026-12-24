@@ -33,7 +33,7 @@
 9. The checklist at the end of [security.md](security.md) was followed.
 10. The documents match the code, everything is pushed, and the status below shows Done with the date.
 
-Tasks for later stages are less detailed on purpose. Before starting a stage, go through its modules again and add what was learned.
+From M11 to M15, modules are built at the same time where they only share messages (D-038). Tasks for later stages are less detailed on purpose. Before starting a stage, go through its modules again and add what was learned.
 
 ## Status
 
@@ -52,12 +52,12 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M8 | [Python SDK and LangChain](#m8-python-sdk-and-langchain) | M4 | Done 24 December 2026 |
 | M9 | [Control plane](#m9-control-plane) | M5 | Done 24 December 2026 |
 | M10 | [Session story dashboard](#m10-session-story-dashboard) | M9 | Done 24 December 2026 |
-| M11 | [Stage 1 check](#m11-stage-1-check) | M5 to M10 | Not started |
+| M11 | [Stage 1 check](#m11-stage-1-check) | M5 to M10 | In progress |
 | **Stage 2** | **Detection** | | |
-| M12 | [Pretend company](#m12-pretend-company) | M11 | Not started |
-| M13 | [Code and command understanding](#m13-code-and-command-understanding) | M12 | Not started |
-| M14 | [Secrets and personal data](#m14-secrets-and-personal-data) | M13 | Not started |
-| M15 | [Labels and sequences](#m15-labels-and-sequences) | M14 | Not started |
+| M12 | [Pretend company](#m12-pretend-company) | M11 | In progress |
+| M13 | [Code and command understanding](#m13-code-and-command-understanding) | M12 | In progress |
+| M14 | [Secrets and personal data](#m14-secrets-and-personal-data) | M13 | In progress |
+| M15 | [Labels and sequences](#m15-labels-and-sequences) | M14 | In progress |
 | M16 | [Prompt-injection signal](#m16-prompt-injection-signal) | M15 | Not started |
 | M17 | [Stage 2 check and benchmarks](#m17-stage-2-check-and-benchmarks) | M12 to M16 | Not started |
 | **Stage 3** | **People** | | |
