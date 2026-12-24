@@ -402,7 +402,9 @@ So a faster language could save at most about 20 ms for each action. Rust was no
 | API to NATS | The answer waits until NATS wrote the batch to its disk (`sync_interval: always`). A full queue refuses new batches and never drops old ones | |
 | NATS to ClickHouse | The worker confirms a batch only after ClickHouse has stored it | The table keeps one row for each event. Every query uses `FINAL`, because ClickHouse removes doubles [only later](https://clickhouse.com/docs/engines/table-engines/mergetree-family/replacingmergetree) |
 
-When the same event arrives twice with different content, the first one stays.
+When the same event arrives twice with different content, the first one stays. A hacked device can still add an event with an old ID and a new number. It cannot change or remove one.
+
+**Tested on 24 December 2026:** NATS, ClickHouse, PostgreSQL, the API and the worker were killed one after the other while five devices sent 10,000 events. All of them were in ClickHouse exactly once.
 
 **One batch is one message.** NATS then writes to its disk once for 500 events, not 500 times.
 
@@ -412,7 +414,7 @@ When the same event arrives twice with different content, the first one stays.
 
 **Why:** the server never has a secret that could be used to pretend to be a device. Go and Python's `cryptography` both have Ed25519.
 
-**Meaning:** batches are signed as a whole (DSSE). For a download the device makes a token that is valid for two minutes.
+**Meaning:** batches are signed as a whole (DSSE). For each call the device also makes a token that is valid for one minute.
 
 ## D-035: Few packages on the server
 

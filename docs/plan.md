@@ -305,19 +305,19 @@ These five connectors come first because they can be tested without a company co
 
 **Tasks**
 
-- [ ] M9.1 Write a Compose file for PostgreSQL, NATS, ClickHouse and Keycloak
-- [ ] M9.2 Start the Control API with settings, health checks and the shared error format
-- [ ] M9.3 Write the first database migrations, with company separation enforced by the database itself
-- [ ] M9.4 Add sign-in with OpenID Connect, and roles
-- [ ] M9.5 Add device enrolment with a key for each device
-- [ ] M9.6 Start `pharos-decision`, which checks policies for the Control API
-- [ ] M9.7 Read the DSSE specification, then sign bundles and check them on the edge. Policies come from a folder until M22 adds the editor
-- [ ] M9.8 Receive event batches, queue them and store them in ClickHouse, without counting duplicates
-- [ ] M9.9 Build the session story from events
-- [ ] M9.10 Add the sessions endpoints
-- [ ] M9.11 Connect the edge: enrol, upload, download and heartbeat
-- [ ] M9.12 Make images for the API, the worker and `pharos-decision`
-- [ ] M9.13 Test that one company can never see another company's data, on every endpoint
+- [x] M9.1 Write a Compose file for PostgreSQL, NATS, ClickHouse and Keycloak
+- [x] M9.2 Start the Control API with settings, health checks and the shared error format
+- [x] M9.3 Write the first database migrations, with company separation enforced by the database itself
+- [x] M9.4 Add sign-in with OpenID Connect, and roles
+- [x] M9.5 Add device enrolment with a key for each device
+- [x] M9.6 Start `pharos-decision`, which checks policies for the Control API
+- [x] M9.7 Read the DSSE specification, then sign bundles and check them on the edge. Policies come from a folder until M22 adds the editor
+- [x] M9.8 Receive event batches, queue them and store them in ClickHouse, without counting duplicates
+- [x] M9.9 Build the session story from events
+- [x] M9.10 Add the sessions endpoints
+- [x] M9.11 Connect the edge: enrol, upload, download and heartbeat
+- [x] M9.12 Make images for the API, the worker and `pharos-decision`
+- [x] M9.13 Test that one company can never see another company's data, on every endpoint
 
 **Done when**
 

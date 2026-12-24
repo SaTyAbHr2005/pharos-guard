@@ -907,27 +907,29 @@ To open a session of somebody else, the request needs the header `Pharos-Reason`
 
 ### Devices
 
-`POST /devices/enroll` answers `{ "tenant_id", "user_id", "device_id", "groups", "signing_keys", "fingerprint_key" }`. Sending the same public key again gives the same answer. The device belongs to the person who signed in.
+`POST /devices/enroll` answers `{ "tenant_id", "user_id", "device_id", "groups", "signing_keys", "fingerprint_key" }`. Sending the same public key again gives the same answer. The device belongs to the person who signed in. A device that enrols again under a new ID, because it was taken out or because somebody else signs in, loses the events that the server has not got yet. It records how many.
 
-For `GET /bundles/latest` the device makes a token by itself: a JWT with the algorithm `EdDSA`, `iss` `<company ID>/<device ID>`, `aud` `pharos-api`, `iat`, and `exp` at most 120 seconds later.
+For its two other endpoints the device makes a token by itself, so that the server knows who is calling before it reads anything else: a JWT with the algorithm `EdDSA`, `iss` `<company ID>/<device ID>`, `aud` `pharos-api`, `iat`, and `exp` at most 120 seconds later.
 
 `POST /event-batches` answers `{ "accepted", "bundle_version", "groups" }` with status 200 when the queue has stored every event on its disk. Only then may the device forget them. The device asks for the bundle when `bundle_version` is higher than its own. An empty batch is allowed. A quiet device sends one every minute, so new policies reach every device within about a minute.
 
 | Status | Meaning for the device |
 |---|---|
-| 400, 413, 422 | This batch will never be accepted. The device sends it in halves until it finds the event, drops that one, counts it as dropped and records `local_error` |
+| 400, 413, 422 | This batch will never be accepted. The device sends it in halves until it finds the event. When a new heartbeat gets through, it drops that one event, counts it as dropped and records `local_error`. Otherwise the server refuses everything, and the device keeps all |
 | 401, 403 | The device is not known any more. It keeps its events and its policies, and tries again later |
 | 429, 5xx, no answer | It tries again later, with growing pauses of up to 5 minutes |
 
-The server refuses a batch when an event names another company, device or person than the one that enrolled, and sets `received_at` itself. An edge sends a heartbeat every 5 minutes.
+The server refuses a batch when an event names another company, device or person than the one that enrolled, and sets `received_at` itself. **Nothing that an agent writes may be a reason to refuse an event**, because the device would then drop it. An edge sends at most 1 MiB of events in one batch, or one larger event. The server takes 5 MiB. An edge sends a heartbeat every 5 minutes.
 
 ### `GET /sessions`
 
-Filters: `user_id`, `agent`, `from`, `to`, `stopped` (`true` or `false`), `limit` (1 to 200, 50 when left out) and `cursor`. The answer is `{ "sessions", "next_cursor" }`, newest first. A session is `{ "id", "parent_session_id", "user": { "id", "name" }, "device_id", "agent", "started_at", "last_event_at", "ended_at", "stopped", "labels" }`. Previews are never in the list.
+Filters: `user_id`, `agent`, `from`, `to`, `stopped` (`true` or `false`), `limit` (1 to 200, 50 when left out) and `cursor`. The answer is `{ "sessions", "next_cursor" }`, newest first. A session is `{ "id", "parent_session_id", "user": { "id", "name" }, "device_ids", "agent", "started_at", "last_event_at", "ended_at", "stopped", "labels" }`. Previews are never in the list.
+
+The ID of a session follows from the vendor's own (section 2). So a session can go on at another device of the same person, and stays one session. When two people have the same ID, each has a session of their own.
 
 ### `GET /sessions/{id}`
 
-`{ "session", "steps", "events_missing", "truncated" }`. `session` is like in the list. Steps are in the order of the device:
+`{ "session", "steps", "events_missing", "truncated" }`. `session` is like in the list. With `user_id` in the address, it is the session of that person. Without it, one's own comes first. When several other people have this ID, the answer is 409. Steps are in the order of the device, and one device after the other:
 
 ```json
 {
@@ -962,7 +964,7 @@ Filters: `user_id`, `agent`, `from`, `to`, `stopped` (`true` or `false`), `limit
 | `unknown` | It was allowed, and no result has come |
 | `null` | Not an action |
 
-`events_missing` counts the numbers that are missing between the first and the last event of the session on its device. Those events were lost, or are still on their way. A story has at most 5,000 events, and `truncated` says when there are more.
+`events_missing` counts the numbers that are missing between the first and the last event of the session on its device. Those events were lost, or are still on their way. A story has at most 5,000 events and about 16 MB, and `truncated` says when there are more. Previews are deleted after 30 days.
 
 ## 15. Python SDK
 

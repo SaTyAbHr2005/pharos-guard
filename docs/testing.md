@@ -49,6 +49,9 @@ The last column says which module adds each command. A command exists only when 
 | Speed of the hook command | `go test -run=NONE -bench=Hook -benchtime=200x ./cmd/pharos-edge` in `guard/` | M5 |
 | Speed of a whole decision | `go test -run=NONE -bench=Decide -benchtime=1000x ./internal/edge` in `guard/` | M4 |
 | Speed of the policy engine | `go test -run=NONE -bench=Benchmark -benchtime=1000x ./internal/decision` in `guard/` | M3 |
+| The server with its real databases, queue and sign-in | `py -3.11 scripts/dev.py up` once, then `py -3.11 -m pytest server/tests/live -m live`. It needs Docker and Go | M9 |
+| The same, while its parts are killed | `py -3.11 -m pytest -s server/tests/live/test_failures.py -m failures`. It stops containers of the development services, and takes about 40 seconds | M9 |
+| The images of the server | `py -3.11 scripts/dev.py images`, then `py -3.11 scripts/try_images.py` | M9 |
 | Python SDK | `py -3.11 -m pytest sdk/python/tests`. It needs Go, because it starts a real edge in a pretend home folder. The first time, `py -3.11 -m pip install -r sdk/python/requirements-dev.txt` | M8 |
 | Dashboard | `npm test` in `dashboard/` | M10 |
 | Benchmarks | Written in M17 | M17 |

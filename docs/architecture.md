@@ -288,7 +288,7 @@ Do not add a new top-level folder without a decision in [decisions.md](decisions
 | Shape | For | Parts |
 |---|---|---|
 | Standalone | One developer, Stage 1 tests | `pharos-edge` only |
-| Development | Building Pharos | Everything in Docker Compose, one tenant |
+| Development | Building Pharos | The services in Docker Compose, with two pretend companies. The programs of Pharos run directly (`scripts/dev.py serve`) or as images (`scripts/dev.py images`) |
 | Company | Real use | Helm on Kubernetes, two or more copies of each service |
 
 ## 15. Limits to state openly

@@ -2,7 +2,7 @@
 
 One place to see what people ask AI agents and what the agents do, to stop risky actions, and to explain why in plain words. It is designed for many agents, not for one vendor.
 
-> **Status: early.** Pharos works on your own machine with Claude Code, OpenAI Codex, agents that use MCP, and agents that you build in Python. There is no server and no dashboard yet. The [plan](docs/plan.md) shows what is built.
+> **Status: early.** Pharos works on your own machine with Claude Code, OpenAI Codex, agents that use MCP, and agents that you build in Python. A server for a whole company runs too, but it has no dashboard yet. The [plan](docs/plan.md) shows what is built.
 
 ## What it is for
 
@@ -28,6 +28,8 @@ This was [tested in real sessions](docs/testing.md#4-the-marker-test) of Claude 
 **For agents without hooks there is an MCP gateway.** It stands between an agent and its MCP servers, checks every tool call, removes passwords and keys from the answers, and hides a tool when its server changes the text that the agent reads. It was tested with Claude Code and Codex as agents, and with servers and clients made with the Go and TypeScript kits for MCP.
 
 **For agents that you build yourself there is a Python kit.** It protects single functions, whole [LangChain](https://www.langchain.com/langchain) agents and LangGraph graphs. A blocked function never starts, and passwords are removed before the model reads an answer. It was tested with a scripted model, normal and `async`.
+
+**For a company there is a server.** People enrol their computer once with the company's own login. From then on the computer gets signed policies from the server and sends what the agents do, without passwords and keys. The server keeps each session as one story, and one company can never see another one. In a test, five parts of it were killed while 10,000 events came in, and each event was stored exactly once.
 
 ### Try it
 
@@ -118,6 +120,40 @@ py -3.11 sdk/python/examples/office_agent.py
 ```
 
 The [README of the Python kit](sdk/python/README.md) shows how to use it in your own code.
+
+### Run the server on your computer
+
+You need Docker. This starts PostgreSQL, NATS, ClickHouse and Keycloak with two pretend companies, and shows their IDs:
+
+```powershell
+py -3.11 -m pip install -r server/requirements.txt
+```
+
+```powershell
+py -3.11 scripts/dev.py up
+```
+
+Start the server itself, and leave this window open:
+
+```powershell
+py -3.11 scripts/dev.py serve
+```
+
+In another window, publish the built-in policies:
+
+```powershell
+py -3.11 scripts/dev.py publish
+```
+
+Then connect your computer with the ID of `acme`. Sign in as `priya`. The password is `PHAROS_DEV_PEOPLE_PASSWORD` in the file `deploy/local/dev.json`:
+
+```powershell
+./bin/pharos-edge enroll http://127.0.0.1:47615 <company ID>
+```
+
+Start Pharos again after that. `pharos-edge status` shows the server and the number of its policies. There is no screen for the stories yet, only the [API](docs/contracts.md#14-server-api).
+
+To work without the server again, stop Pharos, delete `server.json`, `server-keys.json` and `bundle.json` in the folder `.pharos` in your home folder, and start it again.
 
 Good to know before you start:
 
