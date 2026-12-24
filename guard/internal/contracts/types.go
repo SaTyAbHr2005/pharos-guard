@@ -50,6 +50,13 @@ type Tool struct {
 	MCPServer    *string        `json:"mcp_server"`
 	Input        jsontext.Value `json:"input"`
 	Cwd          *string        `json:"cwd"`
+	Declared     *Declared      `json:"declared"` // only for a function
+}
+
+// Declared is what a developer says that a function does.
+type Declared struct {
+	Effects []string `json:"effects"`
+	Labels  []string `json:"labels"`
 }
 
 // Content is a message to or from the agent.

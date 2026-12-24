@@ -1,0 +1,16 @@
+{
+  "schema_version": "0.4",
+  "connector": "langchain",
+  "abilities": {
+    "sees_prompt": "yes",
+    "can_block_prompt": "yes",
+    "can_block_tool_call": "yes",
+    "can_rewrite_tool_call": "yes",
+    "can_ask_user": "yes",
+    "sees_tool_result": "yes",
+    "can_rewrite_tool_result": "yes",
+    "covers_all_tools": "no",
+    "strict_on_failure": "yes",
+    "user_cannot_disable": "no"
+  }
+}

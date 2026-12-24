@@ -51,7 +51,8 @@
             "vendor_call_id",
             "mcp_server",
             "input",
-            "cwd"
+            "cwd",
+            "declared"
           ],
           "properties": {
             "kind": {
@@ -89,6 +90,33 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 8192
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "declared": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "effects",
+                    "labels"
+                  ],
+                  "properties": {
+                    "effects": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "common.schema.json#/$defs/effect_type"
+                      },
+                      "minItems": 1,
+                      "uniqueItems": true
+                    },
+                    "labels": {
+                      "$ref": "common.schema.json#/$defs/labels"
+                    }
+                  }
                 },
                 {
                   "type": "null"
@@ -150,7 +178,10 @@
           ],
           "properties": {
             "is_error": {
-              "type": ["boolean", "null"]
+              "type": [
+                "boolean",
+                "null"
+              ]
             },
             "value": true,
             "duration_ms": {
@@ -290,7 +321,10 @@
             "type": "null"
           },
           "result": {
-            "type": ["object", "null"]
+            "type": [
+              "object",
+              "null"
+            ]
           }
         }
       }

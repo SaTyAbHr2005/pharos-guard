@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.3",
+  "schema_version": "0.4",
   "action_id": "act_01MAH2YB2WMTB8V4HKF3WM3TB9",
   "checkpoint": "pre_tool_call",
   "occurred_at": "2026-12-23T09:15:30.120Z",
@@ -30,7 +30,8 @@
     "vendor_call_id": "toolu_01",
     "mcp_server": null,
     "input": "ls",
-    "cwd": "C:/work/payroll"
+    "cwd": "C:/work/payroll",
+    "declared": null
   },
   "content": null,
   "result": null

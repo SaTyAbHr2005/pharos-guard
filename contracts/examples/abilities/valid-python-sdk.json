@@ -1,0 +1,16 @@
+{
+  "schema_version": "0.4",
+  "connector": "python_sdk",
+  "abilities": {
+    "sees_prompt": "no",
+    "can_block_prompt": "no",
+    "can_block_tool_call": "yes",
+    "can_rewrite_tool_call": "yes",
+    "can_ask_user": "no",
+    "sees_tool_result": "yes",
+    "can_rewrite_tool_result": "no",
+    "covers_all_tools": "no",
+    "strict_on_failure": "yes",
+    "user_cannot_disable": "no"
+  }
+}

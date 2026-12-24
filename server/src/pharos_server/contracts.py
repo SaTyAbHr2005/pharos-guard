@@ -153,6 +153,11 @@ Effects = Annotated[list[Effect], Field(max_length=1000)]
 # Action
 
 
+class Declared(_Model):
+    effects: Annotated[list[EffectType], Field(min_length=1), AfterValidator(_different)]
+    labels: Labels
+
+
 class Tool(_Model):
     kind: ToolKind
     name: Name
@@ -160,6 +165,7 @@ class Tool(_Model):
     mcp_server: Name | None
     input: dict[str, Any]
     cwd: PathText | None
+    declared: Declared | None
 
 
 class Content(_Model):
@@ -189,7 +195,7 @@ _NEEDS = {  # checkpoint: the parts that must be present. The others must be nul
 class Action(Contract):
     """What a connector sends to the decision engine."""
 
-    schema_version: Literal["0.3"]
+    schema_version: Literal["0.4"]
     action_id: ActionId
     checkpoint: Checkpoint
     occurred_at: Time
@@ -268,7 +274,7 @@ class Message(_Model):
 class Verdict(Contract):
     """The engine's answer to one action."""
 
-    schema_version: Literal["0.3"]
+    schema_version: Literal["0.4"]
     verdict_id: VerdictId
     action_id: ActionId
     decision: Decision
@@ -372,7 +378,7 @@ _DETAILS = {
 class Event(Contract):
     """The permanent record of something that happened."""
 
-    schema_version: Literal["0.3"]
+    schema_version: Literal["0.4"]
     event_id: EventId
     event_type: Literal[
         "session_started", "prompt_submitted", "action_decided", "action_finished", "output_sent",
@@ -430,7 +436,7 @@ class ApprovalDecision(_Model):
 class Approval(Contract):
     """A request to allow one exact action once."""
 
-    schema_version: Literal["0.3"]
+    schema_version: Literal["0.4"]
     approval_id: ApprovalId
     status: ApprovalStatus
     tenant_id: TenantId
@@ -472,7 +478,7 @@ class AbilitySet(_Model):
 class Abilities(Contract):
     """What one connector can do."""
 
-    schema_version: Literal["0.3"]
+    schema_version: Literal["0.4"]
     connector: ConnectorName
     abilities: AbilitySet
 
@@ -515,7 +521,7 @@ class Settings(_Model):
 class Bundle(Contract):
     """Policies and settings that a device downloads."""
 
-    schema_version: Literal["0.3"]
+    schema_version: Literal["0.4"]
     tenant_id: TenantId
     bundle_version: Number
     created_at: Time

