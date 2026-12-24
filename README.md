@@ -2,7 +2,7 @@
 
 One place to see what people ask AI agents and what the agents do, to stop risky actions, and to explain why in plain words. It is designed for many agents, not for one vendor.
 
-> **Status: early.** Pharos is not connected to any agent yet. The part that runs on your machine exists: it takes an action, decides and records it. The [plan](docs/plan.md) shows what is built.
+> **Status: early.** Pharos works on your own machine with one agent, Claude Code. There is no server and no dashboard yet. The [plan](docs/plan.md) shows what is built.
 
 ## What it is for
 
@@ -15,29 +15,60 @@ One place to see what people ask AI agents and what the agents do, to stop risky
 
 ## What works today
 
-`pharos-edge`, a program that runs on your machine. Another program sends it an action, such as a shell command, and it answers: allow, clean or block, with a message in plain words. On the way it
+`pharos-edge`, a program that runs on your machine. Before Claude Code runs a command, changes a file, opens a web page or reads your message, it asks Pharos. Pharos lets it go on, cleans the command, asks you, or blocks it with a message in plain words. On the way it
 
 - works out what the action would do, without running it: which files it reads, where it sends data, what it deletes;
-- finds common passwords and keys, and never stores or shows them;
+- finds common passwords and keys, also in what you type, and never stores or shows them;
 - remembers which private data the session has already touched;
-- protects its own files;
+- protects its own files, and the settings that make Claude Code ask it;
 - records every decision in an encrypted database.
 
-**No agent sends it real actions yet.** That starts with the next module.
+This was [tested in real sessions](docs/testing.md#4-the-marker-test) of Claude Code 2.1.357 on Windows 11: a blocked command never ran in any permission mode, in a sub-agent or with Pharos stopped, and the same command did run without the policy. Linux and macOS only have automatic tests so far.
 
-Start it in the `guard` folder:
+### Try it
 
-```powershell
-go run ./cmd/pharos-edge run
-```
-
-Then, in a second window:
+You need Go 1.27.5 or newer and Claude Code 2.1.332 or newer. Build the program in the `guard` folder:
 
 ```powershell
-go run ./cmd/pharos-edge status
+go build -o bin/ ./cmd/pharos-edge
 ```
 
-It keeps its settings, policies and events in the folder `.pharos` in your home folder. Without a server, nobody can be asked for approval, so an action that needs one is blocked.
+Start it, and leave this window open:
+
+```powershell
+./bin/pharos-edge run
+```
+
+In a second window, connect Claude Code:
+
+```powershell
+./bin/pharos-edge install claude_code
+```
+
+Then see how well it protects, and what happened:
+
+```powershell
+./bin/pharos-edge status
+```
+
+```powershell
+./bin/pharos-edge events
+```
+
+To take it back, run this. Your settings file becomes exactly what it was:
+
+```powershell
+./bin/pharos-edge uninstall claude_code
+```
+
+Good to know before you start:
+
+- **While Pharos is stopped, Claude Code can only read.** Everything else is blocked until you start Pharos again or uninstall it.
+- Pharos does not start by itself with your computer yet.
+- Do not move the program after installing. If you do, install again.
+- Tools from MCP servers are blocked until you list them in `settings.json`, because Pharos cannot know what they do.
+- Without a server, nobody but you can be asked. An action that needs somebody else's approval is blocked.
+- It keeps its settings, policies and events in the folder `.pharos` in your home folder.
 
 You can also read the [built-in policies](policies/builtin) and run their tests:
 
@@ -45,7 +76,7 @@ You can also read the [built-in policies](policies/builtin) and run their tests:
 go run ./cmd/pharos-edge policy test ../policies/tests
 ```
 
-Its answers were [compared with Cedar's own tool](docs/decisions.md#d-026-check-policies-with-the-go-checker-and-compare-it-with-cedars-own-tool), and the speed of the [policies](docs/benchmarks/policy-engine.md) and of a [whole decision](docs/benchmarks/edge.md) was measured.
+Its answers were [compared with Cedar's own tool](docs/decisions.md#d-026-check-policies-with-the-go-checker-and-compare-it-with-cedars-own-tool), and the speed of the [policies](docs/benchmarks/policy-engine.md), of a [whole decision](docs/benchmarks/edge.md) and of the [hook command](docs/benchmarks/hook.md) was measured.
 
 ## How it will work
 
@@ -57,7 +88,8 @@ Its answers were [compared with Cedar's own tool](docs/decisions.md#d-026-check-
 
 ## Planned agents
 
-- **First:** Claude Code, OpenAI Codex, any agent that uses MCP, and agents built in Python, including with LangChain.
+- **Works now:** Claude Code.
+- **Next:** OpenAI Codex, any agent that uses MCP, and agents built in Python, including with LangChain.
 - **Later:** Claude apps for Enterprise, Microsoft Copilot Studio, GitHub Copilot, Cursor, ChatGPT Enterprise (history only), OpenAI Agents SDK and AI chat websites.
 
 What each one lets Pharos see and stop is listed in [connector facts](docs/connectors.md).
@@ -82,6 +114,7 @@ What each one lets Pharos see and stop is listed in [connector facts](docs/conne
 - See everything that happens inside a vendor's own cloud.
 - Replace a sandbox or limited permissions. Pharos is a guardrail and can be bypassed.
 - Understand every command. Scripts and programs that it does not know are marked as partly hidden, and a policy can stop them.
+- Stop you from switching it off, or a project that you open. The settings of a downloaded project can turn off all hooks that you installed for yourself. Look at its `.claude/settings.json` before you open it.
 - Protect itself from other programs of the same user. They can read its files, as they can read all files of that user.
 
 ## Developing
