@@ -30,7 +30,7 @@ type change struct {
 // than Pharos needs.
 func (e *Edge) saw(agent contracts.Agent) *contracts.Message {
 	known, found := connectors[agent.Connector]
-	if !found || agent.Version == nil {
+	if !found || agent.Version == nil || known.minimum == "" {
 		return nil
 	}
 	seen := e.versions[agent.Connector]

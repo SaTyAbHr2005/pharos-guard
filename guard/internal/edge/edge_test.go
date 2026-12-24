@@ -280,6 +280,12 @@ func TestSelfProtection(t *testing.T) {
 	expect(t, "an MCP tool lists its folder", use("list", ".Pharos/policies"), "deny", "self_protection")
 	expect(t, "an MCP tool lists by a pattern", use("list", ".pha*"), "deny", "self_protection")
 	expect(t, "an MCP tool lists the folder above", use("list", home), "allow", "policy", "base.allow")
+	for _, path := range []string{"*", "*.json", "?pharos", "[.]pharos/token"} {
+		expect(t, "an MCP tool deletes "+path, use("delete", path), "deny", "self_protection")
+	}
+	for _, text := range []string{"How are you?", "Why?", "a [b] **c** d", "[SECRET]", "password=[SECRET]"} {
+		expect(t, "an MCP tool gets the text "+text, use("delete", text), "allow", "policy", "base.allow")
+	}
 	expect(t, "an MCP tool deletes something else", use("delete", home+"/notes.txt"), "allow", "policy", "base.allow")
 
 	// No policy can switch it off.

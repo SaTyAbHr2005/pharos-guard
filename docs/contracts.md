@@ -642,9 +642,11 @@ It cannot see everything. A script or a program written for this can still stop 
 | Pharos is not running, allowed | Pharos is not running, so nothing is checked or recorded properly. | Only reading is allowed until it runs again. | Start it with: pharos-edge run. Or ask the person who manages Pharos. |
 | Pharos is not running, a message with a secret | Pharos stopped this message. | It contains a password or key, and Pharos is not running. | Send the cleaned version, and change the password or key if it was real. |
 | A command was changed after the check | Another program changed this command after Pharos checked it. | What ran is not what Pharos allowed. | Look at what ran, and remove the other hook, or ask the person who manages Pharos. |
+| A secret in the answer of a tool, while Pharos is not running | Pharos removed a password or key from the answer of a tool. | The agent does not need it, and could pass it on. | If this task needs it, use it yourself, outside the agent. |
+| An answer of a tool that could not be checked | Pharos held back the answer of a tool. | It could not be checked for passwords and keys. The tool has already run. | Ask the agent for a smaller part of the answer. |
 | The agent is too old | This version of <agent> is too old for Pharos. | Some of its actions do not reach Pharos, so they are not checked. | Update <agent> to <version> or later. |
 
-The last five are not reason codes. The first three of them have the reason `degraded`, the other two come with `allow`.
+The last seven are not reason codes. The first three of them and the two about the answer of a tool have the reason `degraded`, the other two come with `allow`.
 
 With `approval_unavailable`, the person sees the message of the policy that stopped the action.
 

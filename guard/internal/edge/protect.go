@@ -29,8 +29,10 @@ const (
 var (
 	namesFolder = regexp.MustCompile(`(?i)\.pharos(?:[^a-z0-9_-]|$)`)
 	stopsThings = regexp.MustCompile(`(?i)\b(?:stop|kill|pkill|killall|taskkill|tskill|fuser|spps|kill-port|terminate|wmic|systemctl|launchctl|sc)\b`)
-	inWords     = regexp.MustCompile(`[A-Za-z0-9_.*?-]+`)
-	startsEdge  = regexp.MustCompile(`(?i)pharos-edge(?:\.exe)?["']?(?:\s+["']?([a-z-]+))?`)
+	// A pattern without a folder, such as *.json or ?pharos.
+	fitsNames  = regexp.MustCompile(`(?i)\A\S*(?:\*|pharos)\S*\z`)
+	inWords    = regexp.MustCompile(`[A-Za-z0-9_.*?-]+`)
+	startsEdge = regexp.MustCompile(`(?i)pharos-edge(?:\.exe)?["']?(?:\s+["']?([a-z-]+))?`)
 	// What an agent may ask of the program. Everything else is for people.
 	allowedForAgents = []string{"hook", "status", "policy"}
 )
@@ -149,6 +151,9 @@ func (own protection) named(tool contracts.Tool, changes bool) bool {
 			return
 		}
 		count++
+		if strings.ContainsAny(text, "*?[") && !strings.ContainsAny(text, `/\`) && !fitsNames.MatchString(text) {
+			return // "How are you?" is no pattern for files
+		}
 		// A pattern can fit everything in the folder before its first sign.
 		text, _, pattern := strings.Cut(strings.NewReplacer("*", "\x00", "?", "\x00", "[", "\x00").Replace(text), "\x00")
 		if pattern {

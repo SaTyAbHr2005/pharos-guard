@@ -28,6 +28,7 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/leaks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/mcpgateway"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/store"
 )
 
@@ -82,18 +83,28 @@ type connector struct {
 	minimum      string // the first version of the agent that Pharos fully supports
 	// check says for whom the connector is installed, and what it can do there.
 	check func(oldest string) (scope string, abilities contracts.AbilitySet)
+	// It asks about the answer of a tool before the agent gets it.
+	holdsResults bool
 }
 
 var connectors = map[string]connector{
 	claudecode.ID: {
 		claudecode.Abilities, claudecode.Harmless,
 		claudecode.SettingsFiles, claudecode.SettingsPatterns, claudecode.ChangesHooks, claudecode.SwitchesOff, claudecode.HidesSettings,
-		"Claude Code", claudecode.MinimumVersion, claudecode.Check,
+		"Claude Code", claudecode.MinimumVersion, claudecode.Check, false,
 	},
 	codex.ID: {
 		codex.Abilities, codex.Harmless,
 		codex.SettingsFiles, codex.SettingsPatterns, codex.ChangesHooks, codex.SwitchesOff, codex.HidesSettings,
-		"Codex", codex.MinimumVersion, codex.Check,
+		"Codex", codex.MinimumVersion, codex.Check, false,
+	},
+	// Its settings are in the folder of Pharos, which no agent may touch at all.
+	mcpgateway.ID: {
+		abilities: mcpgateway.Abilities, files: func() []string { return nil },
+		changesHooks: func(string, string) bool { return false },
+		switchesOff:  func(string) bool { return false },
+		hidesPlace:   func(string) bool { return false },
+		check:        mcpgateway.Check, holdsResults: true,
 	},
 }
 
@@ -285,10 +296,11 @@ func (e *Edge) after(ctx context.Context, action contracts.Action) (contracts.Ve
 	var findings []contracts.Finding
 	outcome := contracts.Outcome{Status: "unknown"}
 	content := jsontext.Value("null")
+	holds, checked := connectors[action.Agent.Connector].holdsResults, action.Result != nil
 	if action.Result == nil {
 		// The result was too large to send, or the connector cannot see it. What
 		// the agent has read was not checked, so expect the worst.
-		if slices.ContainsFunc(effects, bringsContent) {
+		if !holds && slices.ContainsFunc(effects, bringsContent) { // otherwise the agent never gets it
 			labels = union(labels, []string{"secret", "untrusted_content"})
 		}
 	} else {
@@ -302,10 +314,14 @@ func (e *Edge) after(ctx context.Context, action contracts.Action) (contracts.Ve
 		var err error
 		if findings, err = leaks.InJSON("/result/value", content); err != nil {
 			e.log.Error("the secret detector failed", "action_id", action.ActionID, "error", err)
-			labels = union(labels, []string{"secret"}) // it was not checked, so expect the worst
+			if checked = false; !holds {
+				labels = union(labels, []string{"secret"}) // it was not checked, so expect the worst
+			}
 		}
 	}
-	labels = union(labels, labelsOf(findings))
+	if !holds {
+		labels = union(labels, labelsOf(findings))
+	}
 	if showsFiles(*action.Tool) {
 		var shown strings.Builder
 		if err := eachString(content, func(text string) { shown.WriteString(text + "\n") }); err != nil {
@@ -327,20 +343,64 @@ func (e *Edge) after(ctx context.Context, action contracts.Action) (contracts.Ve
 	if err != nil {
 		return contracts.Verdict{}, err
 	}
+	// The tool has already run. Only a gateway still has something to stop.
+	answer, transform := decision.Answer{Decision: "allow", ReasonCode: "policy"}, (*contracts.Transform)(nil)
+	if holds {
+		answer, transform = resultFor(content, checked, findings, func(found []contracts.Finding) decision.Answer {
+			return e.engine.Decide(decision.Question{
+				UserID: ids.LocalUser, Connector: action.Agent.Connector, AgentProduct: action.Agent.Product,
+				Labels: union(union(known, guessed), labels), FindingCategories: categories(found), Degraded: degraded,
+				Tool: eventTool(*action.Tool), Result: &decision.Result{Labels: labelsOf(found)},
+			})
+		})
+		e.reportPolicyError(action, answer)
+		if answer.Decision == "allow" { // otherwise the agent never gets what was found
+			labels = union(labels, labelsOf(findings))
+		}
+	}
 	event.Effects, event.Findings, event.Outcome = redacted(effects), findings, &outcome
 	event.Labels, event.LabelsAdded = union(union(known, guessed), labels), without(labels, known)
-	if err := e.record(ctx, event, union(known, labels)); err != nil {
-		degraded = true
-	}
-	// The tool has already run, so there is nothing left to stop.
-	answer := decision.Answer{Decision: "allow", ReasonCode: "policy", Labels: event.Labels}
+	answer.Labels = event.Labels
 	if checked, found := e.checked[action.ActionID]; found && checked != readable(action.Tool.Input) {
 		e.log.Warn("a command was changed after it was checked", "action_id", action.ActionID)
 		message := changedCommand
 		answer.Message = &message
 	}
 	delete(e.checked, action.ActionID)
-	return newVerdict(action, answer, effects, findings, nil, degraded, start)
+	verdict, err := newVerdict(action, answer, effects, findings, transform, degraded, start)
+	if err != nil {
+		return contracts.Verdict{}, err
+	}
+	if verdict.Decision != "allow" {
+		enforcement := "enforced"
+		event.Verdict, event.Enforcement = eventVerdict(verdict), &enforcement
+	}
+	if err := e.record(ctx, event, union(known, labels)); err != nil {
+		verdict.Degraded = true
+	}
+	return verdict, nil
+}
+
+// resultFor decides what an agent gets of the answer of a tool.
+func resultFor(content jsontext.Value, checked bool, findings []contracts.Finding, ask func([]contracts.Finding) decision.Answer) (decision.Answer, *contracts.Transform) {
+	if !checked {
+		return decision.UncheckedResult(nil), nil
+	}
+	answer := ask(findings)
+	if answer.Decision != "transform" {
+		return answer, nil
+	}
+	refused := decision.UncheckedResult(nil)
+	cleaned, err := leaks.RedactJSON(content)
+	if err != nil || bytes.Equal(cleaned, content) || ask(nil).Decision != "allow" {
+		return refused, nil // cleaning does not help
+	}
+	if left, err := leaks.InJSON("/result/value", cleaned); err != nil || len(left) > 0 {
+		return refused, nil
+	}
+	return answer, &contracts.Transform{
+		Target: "tool_result", Value: cleaned, Changes: []string{"Secrets were replaced with [SECRET]."},
+	}
 }
 
 // The text is in docs/contracts.md, section 11.

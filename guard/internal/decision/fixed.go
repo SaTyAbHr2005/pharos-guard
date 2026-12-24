@@ -44,6 +44,41 @@ var (
 	}
 )
 
+// Texts for the answer of a tool that a gateway has not passed on yet.
+var (
+	secretInResult = contracts.Message{
+		What: "Pharos removed a password or key from the answer of a tool.",
+		Why:  "The agent does not need it, and could pass it on.",
+		Next: "If this task needs it, use it yourself, outside the agent.",
+	}
+	uncheckedResult = contracts.Message{
+		What: "Pharos held back the answer of a tool.",
+		Why:  "It could not be checked for passwords and keys. The tool has already run.",
+		Next: "Ask the agent for a smaller part of the answer.",
+	}
+)
+
+// UncheckedResult is for an answer of a tool that nobody could check.
+func UncheckedResult(labels []string) Answer {
+	message := uncheckedResult
+	return Answer{
+		Decision: "deny", ReasonCode: "degraded", Message: &message,
+		PolicyIDs: []string{}, SilentPolicyIDs: []string{}, Labels: labels,
+	}
+}
+
+// ResultRiskRule decides about the answer of a tool when the policies cannot be
+// asked. A secret is always removed.
+func ResultRiskRule(labels []string) Answer {
+	answer := Answer{Decision: "allow", ReasonCode: "degraded", PolicyIDs: []string{}, SilentPolicyIDs: []string{}, Labels: labels}
+	message := notRunningNotice
+	if slices.Contains(labels, "secret") {
+		answer.Decision, message = "transform", secretInResult
+	}
+	answer.Message = &message
+	return answer
+}
+
 // SelfProtection is the answer to an action that touches Pharos itself. No
 // policy is asked, so no policy can switch it off.
 func SelfProtection(labels []string) Answer {

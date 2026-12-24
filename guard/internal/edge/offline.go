@@ -1,6 +1,7 @@
 package edge
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"slices"
 	"time"
@@ -55,6 +56,19 @@ func Offline(files local.Files, program string, action contracts.Action) (contra
 		if _, _, touched := mentioned(analyser, own, action.Content.Mentions, start); touched {
 			answer, transform = decision.SelfProtection(nil), nil
 		}
+	case "post_tool_call":
+		if !connectors[action.Agent.Connector].holdsResults {
+			break
+		}
+		content, checked := jsontext.Value(nil), action.Result != nil
+		if checked {
+			content = action.Result.Value
+			findings, err = leaks.InJSON("/result/value", content)
+			checked = err == nil
+		}
+		answer, transform = resultFor(content, checked, findings, func(found []contracts.Finding) decision.Answer {
+			return decision.ResultRiskRule(labelsOf(found))
+		})
 	case "agent_startup":
 		answer = decision.NotRunning(silent, false)
 	}
