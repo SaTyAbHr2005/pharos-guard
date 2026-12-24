@@ -470,6 +470,8 @@ func TestServerStops(t *testing.T) {
 
 func TestEnvironment(t *testing.T) {
 	t.Setenv("AGENT_KEY", "from-the-agent")
+	t.Setenv("HOME", t.TempDir()) // a project can change these
+	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("CRM_SOURCE", "login-from-a-variable")
 	s := newSetup(t)
 	server := s.localServer(t, "notes")
@@ -488,7 +490,7 @@ func TestEnvironment(t *testing.T) {
 			t.Errorf("%s: want %v", text, want)
 		}
 	}
-	home, err := os.UserHomeDir()
+	home, err := local.Home()
 	if err != nil {
 		t.Fatal(err)
 	}
