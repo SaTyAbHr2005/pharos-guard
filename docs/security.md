@@ -161,6 +161,10 @@ Checked on 24 December 2026. All versions are pinned in `guard/go.mod`.
 | `golang.org/x/oauth2`, `x/time`, `x/sync` | 0.35.0, 0.15.0, 0.25.0 | BSD | Signing in, and needed by it |
 | `golang.org/x/term` | 0.49.0 | BSD | Typing a login without showing it |
 
+### Packages of the Python kit
+
+The kit itself needs none (D-031). LangChain and LangGraph are optional, MIT, and chosen by the developer. The tests pin `langchain` 1.5.2 and `langgraph` 1.2.25 in `sdk/python/requirements-dev.txt`, and run a second time with the newest ones. Licences read on PyPI on 24 December 2026.
+
 ## 8. Checklist before a module is Done
 
 - [ ] New input has limits, and tests with bad, huge and empty input

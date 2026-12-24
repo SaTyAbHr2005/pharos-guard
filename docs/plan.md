@@ -49,7 +49,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M5 | [Claude Code connector](#m5-claude-code-connector) | M4 | Done 24 December 2026 |
 | M6 | [Codex connector](#m6-codex-connector) | M5 | Done 24 December 2026 |
 | M7 | [MCP gateway](#m7-mcp-gateway) | M4 | Done 24 December 2026 |
-| M8 | [Python SDK and LangChain](#m8-python-sdk-and-langchain) | M4 | In progress |
+| M8 | [Python SDK and LangChain](#m8-python-sdk-and-langchain) | M4 | Done 24 December 2026 |
 | M9 | [Control plane](#m9-control-plane) | M5 | Not started |
 | M10 | [Session story dashboard](#m10-session-story-dashboard) | M9 | Not started |
 | M11 | [Stage 1 check](#m11-stage-1-check) | M5 to M10 | Not started |
@@ -276,18 +276,18 @@ These five connectors come first because they can be tested without a company co
 
 **Tasks**
 
-- [ ] M8.1 Create the `pharos_guard` package in `sdk/python/`
-- [ ] M8.2 Add `guard.tool` for normal functions
-- [ ] M8.3 Add support for `async` functions
-- [ ] M8.4 Add `guard.session` and the `PharosBlocked` error
-- [ ] M8.5 Send results back, so labels are added
-- [ ] M8.6 Add both failure choices: stop, or the risk rule
-- [ ] M8.7 Describe the LangChain part in contracts section 15 before writing it
-- [ ] M8.8 Add the LangChain middleware, for normal and `async` agents. It is an optional part of the package, so the SDK also works without LangChain
-- [ ] M8.9 Protect graphs that are built by hand with LangGraph
-- [ ] M8.10 Refuse every tool when another middleware could change a call after Pharos checked it. A middleware cannot see the others when the agent is built, so this happens at the first tool call
-- [ ] M8.11 Test with the LangChain version that is already installed, and with the newest one on GitHub
-- [ ] M8.12 Write a small LangChain example agent that needs no paid model
+- [x] M8.1 Create the `pharos_guard` package in `sdk/python/`
+- [x] M8.2 Add `guard.tool` for normal functions
+- [x] M8.3 Add support for `async` functions
+- [x] M8.4 Add `guard.session` and the `PharosBlocked` error
+- [x] M8.5 Send results back, so labels are added
+- [x] M8.6 Add both failure choices: stop, or the risk rule
+- [x] M8.7 Describe the LangChain part in contracts section 15 before writing it
+- [x] M8.8 Add the LangChain middleware, for normal and `async` agents. It is an optional part of the package, so the SDK also works without LangChain
+- [x] M8.9 Protect graphs that are built by hand with LangGraph
+- [x] M8.10 Refuse every tool when another middleware could change a call after Pharos checked it. A middleware cannot see the others when the agent is built, so this happens at the first tool call
+- [x] M8.11 Test with the LangChain version that is already installed, and with the newest one on GitHub
+- [x] M8.12 Write a small LangChain example agent that needs no paid model
 
 **Done when**
 

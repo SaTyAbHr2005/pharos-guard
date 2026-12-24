@@ -522,7 +522,7 @@ Reads activity afterwards through `GET /v1/compliance/activities`, up to 600 req
 
 ### LangChain and LangGraph
 
-**Source:** [custom middleware](https://docs.langchain.com/oss/python/langchain/middleware/custom). **Tested** on 23 December 2026 with `langchain` 1.5.2, `langgraph` 1.2.25 and Python 3.11, using a scripted model and a tool that creates a file. Newer versions are not tested yet.
+**Source:** [custom middleware](https://docs.langchain.com/oss/python/langchain/middleware/custom). **Tested** on 23 December 2026 with `langchain` 1.5.2, `langgraph` 1.2.25 and Python 3.11, using a scripted model and a tool that creates a file. On 24 December 2026 the tests of the Python kit also passed on GitHub with `langchain` 1.7.1, `langgraph` 1.3.6 and `langgraph-prebuilt` 1.2.0, on Windows and Linux. Each push repeats them with the newest version.
 
 | Topic | Fact |
 |---|---|
