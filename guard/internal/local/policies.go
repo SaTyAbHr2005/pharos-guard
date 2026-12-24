@@ -97,7 +97,7 @@ func addPolicies(folder string) error {
 	if err != nil {
 		return err
 	}
-	known := firstPolicies
+	known := slices.Clone(firstPolicies) // reading writes into it
 	data, err := ReadNote(folder, knownNote)
 	if err != nil {
 		return err
@@ -123,7 +123,7 @@ func addPolicies(folder string) error {
 				return named(path, err)
 			}
 		}
-		known, added = append(slices.Clip(known), policy.ID), true
+		known, added = append(known, policy.ID), true
 	}
 	if !added {
 		return nil

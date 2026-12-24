@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -565,6 +566,17 @@ func TestNewPoliciesReachAnOldFolder(t *testing.T) {
 			t.Errorf("%s: a deleted policy came back", step)
 		}
 		_ = os.Remove(policy("result.no_secrets"))
+	}
+	// Reading what one folder knows must not change what an old one means.
+	if slices.Contains(firstPolicies, "result.no_secrets") || firstPolicies[0] != "base.allow" {
+		t.Errorf("the list became %v", firstPolicies)
+	}
+	strange := []byte(`["a","b","c","d","e","f"]`)
+	if err := SaveNote(folder, "policies-known", strange); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(folder); err != nil || firstPolicies[0] != "base.allow" {
+		t.Errorf("the list became %v, %v", firstPolicies, err)
 	}
 }
 
