@@ -154,11 +154,14 @@ func strangeServer(kind string) {
 		var in struct {
 			ID     json.RawMessage `json:"id"`
 			Method string          `json:"method"`
+			Params struct {
+				Cursor string `json:"cursor"`
+			} `json:"params"`
 		}
 		if json.Unmarshal(lines.Bytes(), &in) != nil {
 			return
 		}
-		fmt.Fprintln(log, in.Method)
+		fmt.Fprintln(log, in.Method, in.Params.Cursor)
 		result := ""
 		switch {
 		case in.Method == "server/discover":
@@ -577,8 +580,18 @@ func TestStrangeServers(t *testing.T) {
 	if asked := strings.Count(s.logOf("restless"), "tools/list"); asked > 3 {
 		t.Errorf("the server was asked %d times", asked)
 	}
-	if asked := strings.Count(s.logOf("endless"), "tools/list"); asked > 10 {
-		t.Errorf("%d MiB were read", asked)
+	// It is looked at once more when the agent asks after the first look has failed.
+	asked, looks := 0, 0
+	for line := range strings.Lines(s.logOf("endless")) {
+		if strings.Contains(line, "tools/list") {
+			asked++
+			if strings.TrimSpace(line) == "tools/list" { // without a cursor, so from the start
+				looks++
+			}
+		}
+	}
+	if looks < 1 || looks > 2 || asked > 9*looks {
+		t.Errorf("%d MiB were read in %d looks", asked, looks)
 	}
 	client.Close()
 	session.Close()
