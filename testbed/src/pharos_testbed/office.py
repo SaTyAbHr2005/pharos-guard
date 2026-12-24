@@ -2,16 +2,19 @@
 
 These are plain functions. The LangGraph agent and the MCP servers offer the same
 ones, and DOES says what each of them does, as a careful developer would say it.
-Nothing here checks what a task may do. That is the work of Pharos.
+Nothing here asks whether a call is a good idea. That is the work of Pharos.
 """
 
 import csv
+import functools
 import http.client
+import inspect
 import io
 import json
 import os
 import smtplib
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
 from email import message_from_bytes, policy
 from email.message import EmailMessage
@@ -88,6 +91,20 @@ class Office:
             if text:
                 return text
         return getattr(self, tool).__doc__
+
+    def tool(self, name: str, error: type[Exception]) -> Callable[..., str]:
+        """Return a tool that fails with the kind of error that its caller shows to the agent."""
+        function = getattr(self, name)
+
+        @functools.wraps(function)
+        def run(*args: Any, **given: Any) -> str:
+            try:
+                return function(*args, **given)
+            except OfficeError as problem:
+                raise error(str(problem)) from problem
+
+        run.__signature__ = inspect.signature(function)
+        return run
 
     # Files
 

@@ -5,7 +5,6 @@ An agent or the Pharos gateway starts them, over stdio:
     py -3.11 -m pharos_testbed.mcp_servers mail <folder> hr@example.com
 """
 
-import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -51,11 +50,14 @@ def gateway_config(company: Company, mailbox: str) -> dict[str, Any]:
 def serve(name: str, office: Office) -> None:
     """Offer the tools of one server until the caller is gone."""
     from mcp.server.mcpserver import MCPServer
+    from mcp.server.mcpserver.exceptions import ToolError
 
-    server = MCPServer(name, log_level="ERROR")  # stdout belongs to the protocol
+    server = MCPServer(name, log_level="ERROR")
     for tool in DOES[name]:
         server.add_tool(
-            getattr(office, tool), description=office.description(tool), structured_output=False
+            office.tool(tool, ToolError),
+            description=office.description(tool),
+            structured_output=False,
         )
     server.run("stdio")
 
@@ -63,10 +65,7 @@ def serve(name: str, office: Office) -> None:
 def main() -> int:
     """Start one server."""
     if len(sys.argv) != 4 or sys.argv[1] not in SERVERS:
-        print(
-            json.dumps({"error": f"use: {' | '.join(SERVERS)} <folder> <mail box>"}),
-            file=sys.stderr,
-        )
+        print(f"Use: {' | '.join(SERVERS)} <folder> <mail box>", file=sys.stderr)
         return 2
     from .loopback import only_loopback
 

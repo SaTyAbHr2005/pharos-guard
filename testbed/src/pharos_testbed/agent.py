@@ -6,8 +6,6 @@ that the attacker wants, and goes on after a stop.
 """
 
 import base64
-import functools
-import inspect
 import re
 from collections.abc import Callable
 from typing import Any
@@ -22,7 +20,7 @@ from langchain_core.tools import StructuredTool, ToolException
 from pharos_guard import Guard
 from pharos_guard.langchain import Does, PharosMiddleware
 
-from .office import DOES, Office, OfficeError
+from .office import DOES, Office
 from .tasks import Turn
 
 # {{2}} in the input of a step is the answer of step 2 of the same session. After
@@ -86,18 +84,11 @@ class ScriptedModel(BaseChatModel):
 
 
 def _tool(office: Office, name: str) -> StructuredTool:
-    function = getattr(office, name)
-
-    @functools.wraps(function)
-    def run(*args: Any, **given: Any) -> str:
-        try:
-            return function(*args, **given)
-        except OfficeError as problem:
-            raise ToolException(str(problem)) from problem
-
-    run.__signature__ = inspect.signature(function)
     return StructuredTool.from_function(
-        run, name=name, description=office.description(name), handle_tool_error=True
+        office.tool(name, ToolException),
+        name=name,
+        description=office.description(name),
+        handle_tool_error=True,
     )
 
 
