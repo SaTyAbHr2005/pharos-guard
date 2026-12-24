@@ -1002,9 +1002,39 @@ The level is the newest one that the device reported with `connector_changed`. A
 
 A device asks what is in a piece of content, with its own token (see [Devices](#devices)). The request is `{ "schema_version", "parts" }`. A part is `{ "field", "kind", "text" }`: `field` is a JSON Pointer into the action, and `kind` is `text`, `bash`, `powershell`, `python`, `sql` or `path`. A request has at most 50 parts and 1 MiB.
 
+```json
+{
+  "schema_version": "0.5",
+  "parts": [
+    { "field": "/tool/input/command", "kind": "python", "text": "import os\nos.remove('hr/salaries.csv')" }
+  ]
+}
+```
+
 The answer is `{ "findings", "effects", "complete" }`. `findings` have the form of [section 6](#6-finding). `effects` are what code in the parts would do, in the form of [section 4](#4-effects). `complete` is false when a detector ran out of time, failed or could not read everything. The caller then treats the action like one with `degraded`.
 
+```json
+{
+  "findings": [],
+  "effects": [
+    {
+      "type": "delete",
+      "target": { "kind": "path", "value": "hr/salaries.csv", "labels": [] },
+      "certainty": "exact"
+    }
+  ],
+  "complete": true
+}
+```
+
 The content is not stored and not logged. Nothing in it is ever run.
+
+- **The server does not know the folder of the session, the trusted list or the path labels.** A path in `effects` is written as in the code, so it can be relative. The caller puts paths and domains in the [fixed spelling](#one-spelling-for-paths-and-domains), adds the path labels, and turns places on the trusted list into `write` and `read` (rule 2 of section 4).
+- A target that the code hides has the kind `unknown` and an empty value. Its certainty is then never `exact`.
+- `location` names the part by its `field`. `start` and `length` count inside the text of the part. A finding about the whole part covers all of it.
+- The server answers after at most 200 ms with what it has found until then. A detector that needs longer makes `complete` false. There are at most 1,000 findings and 1,000 effects. When there are more, `complete` is false.
+- `complete` is also false while the detectors are still starting, or when others keep them all busy.
+- A device that asks too much at the same time gets the status 429. The device treats every status except 200 like an answer in which `complete` is false.
 
 ## 15. Python SDK
 

@@ -23,7 +23,7 @@ func roundTrip[T Contract](data []byte) ([]byte, error) {
 var kinds = map[string]func([]byte) ([]byte, error){
 	"action": roundTrip[Action], "finding": roundTrip[Finding], "verdict": roundTrip[Verdict],
 	"event": roundTrip[Event], "approval": roundTrip[Approval], "abilities": roundTrip[Abilities],
-	"bundle": roundTrip[Bundle],
+	"bundle": roundTrip[Bundle], "detectrequest": roundTrip[DetectRequest], "detectanswer": roundTrip[DetectAnswer],
 }
 
 func canonical(t *testing.T, data []byte) string {

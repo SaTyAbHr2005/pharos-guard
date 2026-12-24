@@ -41,7 +41,7 @@ type named interface{ schemaName() string }
 
 // Contract is any top-level message.
 type Contract interface {
-	Action | Finding | Verdict | Event | Approval | Abilities | Bundle
+	Action | Finding | Verdict | Event | Approval | Abilities | Bundle | DetectRequest | DetectAnswer
 	named
 }
 

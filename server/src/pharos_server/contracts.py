@@ -67,6 +67,7 @@ PublicKey = Annotated[str, Field(pattern="^[A-Za-z0-9+/]{43}=$")]
 Name = Annotated[str, Field(min_length=1, max_length=256)]
 ShortText = Annotated[str, Field(min_length=1, max_length=300)]
 LongText = Annotated[str, Field(min_length=1, max_length=500)]
+Pointer = Annotated[str, Field(max_length=1024, pattern="^(/([^~/]|~[01])*)*$")]
 PathText = Annotated[str, Field(min_length=1, max_length=8192)]
 ConnectorName = Annotated[str, Field(max_length=64, pattern="^[a-z][a-z0-9_]*$")]
 Count = Annotated[int, Field(ge=0, le=_MAX_SAFE_INTEGER)]
@@ -225,7 +226,7 @@ class Action(Contract):
 
 
 class Location(_Model):
-    field: Annotated[str, Field(max_length=1024, pattern="^(/([^~/]|~[01])*)*$")]
+    field: Pointer
     start: Count
     length: Number
 
@@ -248,6 +249,30 @@ class Finding(Contract):
 
 
 Findings = Annotated[list[Finding], Field(max_length=1000)]
+
+
+# Detection
+
+
+class DetectPart(_Model):
+    field: Pointer
+    kind: Literal["text", "bash", "powershell", "python", "sql", "path"]
+    text: str
+
+
+class DetectRequest(Contract):
+    """What a device asks the detectors."""
+
+    schema_version: Literal["0.5"]
+    parts: Annotated[list[DetectPart], Field(min_length=1, max_length=50)]
+
+
+class DetectAnswer(Contract):
+    """What the detectors found. It is information, never a verdict."""
+
+    findings: Findings
+    effects: Effects
+    complete: bool
 
 
 # Verdict
