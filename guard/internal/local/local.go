@@ -211,13 +211,33 @@ func parseKeys(files *Files, data []byte) error {
 }
 
 // SaveNote keeps a small file in the folder, such as how a connector was
-// installed. It replaces an older one.
+// installed. It replaces an older one in one step, so nobody finds it missing.
 func SaveNote(folder, name string, data []byte) error {
-	if err := RemoveNote(folder, name); err != nil {
-		return err
+	path := notePath(folder, name)
+	temporary := path + ".tmp-" + rand.Text()
+	err := writeNew(temporary, data)
+	if err == nil {
+		err = retry(func() error { return os.Rename(temporary, path) })
 	}
+	if err = errors.Join(err, os.RemoveAll(temporary)); err != nil {
+		return named(path, err)
+	}
+	return nil
+}
+
+// KeepNote is like SaveNote, but an older note stays as it is.
+func KeepNote(folder, name string, data []byte) error {
 	return create(notePath(folder, name), func(temporary string) error { return writeNew(temporary, data) })
 }
+
+// Protect encrypts a login like the keys of Pharos, and Unprotect opens it.
+func Protect(data []byte) ([]byte, error) { return protect(data) }
+
+// Unprotect opens what Protect made for the same person on the same machine.
+func Unprotect(data []byte) ([]byte, error) { return unprotect(data) }
+
+// Describe says where the JSON of a settings file is wrong, without a value.
+func Describe(data []byte, err error) error { return describe(data, err) }
 
 // ReadNote returns what SaveNote kept, or nothing.
 func ReadNote(folder, name string) ([]byte, error) {

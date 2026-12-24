@@ -45,22 +45,31 @@ func create(path string, make func(temporary string) error) error {
 	temporary := path + ".tmp-" + rand.Text()
 	err := make(temporary)
 	if err == nil {
-		// On Windows a virus scanner can hold a new file for a moment.
-		for range 20 {
-			if err = rename(temporary, path); err == nil {
-				return nil
+		err = retry(func() error {
+			err := rename(temporary, path)
+			if err != nil {
+				if _, lost := os.Lstat(path); lost == nil {
+					return nil
+				}
 			}
-			if _, lost := os.Lstat(path); lost == nil {
-				err = nil
-				break
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
+			return err
+		})
 	}
 	if err = errors.Join(err, os.RemoveAll(temporary)); err != nil {
 		return named(path, err)
 	}
 	return nil
+}
+
+// retry is for Windows, where a virus scanner can hold a new file for a moment.
+func retry(try func() error) (err error) {
+	for range 20 {
+		if err = try(); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return err
 }
 
 func writeNew(path string, data []byte) error {
