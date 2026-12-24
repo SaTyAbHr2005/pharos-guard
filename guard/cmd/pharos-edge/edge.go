@@ -108,6 +108,9 @@ func showStatus(ctx context.Context, out io.Writer) error {
 		}
 		fmt.Fprintf(table, "%s\t%s\n", name, oneLine(fmt.Sprintf("%s: %s, installed for %s%s", connector.Connector,
 			strings.ReplaceAll(connector.ProtectionLevel, "_", " "), connector.Scope, version)))
+		if connector.LastSeen == nil {
+			fmt.Fprintf(table, "\t  no message since Pharos started. %s\n", agents[connector.Connector].quiet)
+		}
 		name = ""
 	}
 	if len(status.Connectors) == 0 {

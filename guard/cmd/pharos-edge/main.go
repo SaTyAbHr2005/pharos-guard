@@ -10,8 +10,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-
-	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/claudecode"
 )
 
 const usage = `Usage: pharos-edge <command>
@@ -19,11 +17,11 @@ const usage = `Usage: pharos-edge <command>
   run                                        Watch over the agents on this machine
   status                                     Show if Pharos is running, and its policies
   events [--limit <number>] [--json]         Show the newest events
-  install claude_code [--scope user|managed] Watch over Claude Code, for you or, as an
-                                             administrator, for everybody on this machine
-  uninstall claude_code [--scope ...]        Take that back
-  hook claude_code                           Answer a message of Claude Code. Its settings
-                                             call this, not a person
+  install <agent> [--scope user|managed]     Watch over claude_code or codex, for you or, as
+                                             an administrator, for everybody on this machine
+  uninstall <agent> [--scope ...]            Take that back
+  hook <agent>                               Answer a message of an agent. Its settings call
+                                             this, not a person
   policy test [--policies <folder>] <folder> Run the policy test files in a folder.
                                              Without --policies, they test the
                                              built-in policies
@@ -34,8 +32,10 @@ The commands are explained in docs/contracts.md, section 13.
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if len(os.Args) == 3 && os.Args[1] == "hook" && os.Args[2] == claudecode.ID {
-		os.Exit(runHook(ctx, os.Stdin, os.Stdout, os.Stderr))
+	if len(os.Args) == 3 && os.Args[1] == "hook" {
+		if from, known := agents[os.Args[2]]; known {
+			os.Exit(runHook(ctx, from, os.Stdin, os.Stdout, os.Stderr))
+		}
 	}
 	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
 }
@@ -58,15 +58,16 @@ func run(ctx context.Context, args []string, out, problems io.Writer) int {
 		if flags.Parse(args[1:]) == nil && flags.NArg() == 0 {
 			err = showEvents(ctx, *limit, *asJSON, out)
 		}
-	case len(args) >= 2 && (args[0] == "install" || args[0] == "uninstall") && args[1] == claudecode.ID:
+	case len(args) >= 2 && (args[0] == "install" || args[0] == "uninstall"):
 		flags := newFlags(args[0])
 		scope := flags.String("scope", "user", "")
-		if flags.Parse(args[2:]) == nil && flags.NArg() == 0 && (*scope == "user" || *scope == "managed") {
+		_, known := agents[args[1]]
+		if known && flags.Parse(args[2:]) == nil && flags.NArg() == 0 && (*scope == "user" || *scope == "managed") {
 			change := install
 			if args[0] == "uninstall" {
 				change = uninstall
 			}
-			err = change(ctx, *scope, out)
+			err = change(ctx, args[1], *scope, out)
 		}
 	case len(args) >= 2 && args[0] == "policy" && args[1] == "test":
 		flags := newFlags("policy test")

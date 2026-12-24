@@ -1,0 +1,48 @@
+package main
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/claudecode"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/codex"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
+)
+
+// agent is what the commands need to know about one agent with hooks.
+type agent struct {
+	name    string // for people
+	program string // its own command, which can say its version
+	minimum string // the first version that Pharos fully supports
+	read    func(data []byte, deviceID string, now time.Time) (hooks.Message, error)
+	answer  func(hooks.Message, contracts.Verdict) ([]byte, error)
+	layout  hooks.Layout
+	user    func() (string, error) // the settings file of the person
+	// For everybody on the machine. Without functions of its own, the file is
+	// changed like the one of a person.
+	managed          func() string
+	installManaged   func(program string) error
+	uninstallManaged func() error
+	next             string // what the person still has to do after installing
+	quiet            string // what to try when no message comes
+}
+
+var agents = map[string]agent{
+	claudecode.ID: {
+		name: "Claude Code", program: "claude", minimum: claudecode.MinimumVersion,
+		read: claudecode.Read, answer: claudecode.Answer, layout: claudecode.Layout, user: claudecode.UserSettings,
+		managed: claudecode.ManagedFile, installManaged: claudecode.InstallManaged, uninstallManaged: claudecode.UninstallManaged,
+		quiet: "Start a new session.",
+	},
+	codex.ID: {
+		name: "Codex", program: "codex", minimum: codex.MinimumVersion,
+		read: codex.Read, answer: codex.Answer, layout: codex.Layout, user: codex.UserSettings, managed: codex.ManagedFile,
+		next:  "One step is left: start codex, type /hooks, and trust the hooks of Pharos. Until then, Codex skips them and nothing is protected.",
+		quiet: "In Codex, type /hooks and trust them.",
+	},
+}
+
+func agentIDs() string { return strings.Join(slices.Sorted(maps.Keys(agents)), " or ") }

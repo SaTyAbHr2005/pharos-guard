@@ -18,7 +18,12 @@ import (
 // message returns a captured message of Claude Code with some fields changed.
 func message(t testing.TB, name string, changes map[string]any) []byte {
 	t.Helper()
-	data, err := os.ReadFile("../../internal/connectors/claudecode/testdata/" + name + ".json")
+	return messageOf(t, "claudecode", name, changes)
+}
+
+func messageOf(t testing.TB, folder, name string, changes map[string]any) []byte {
+	t.Helper()
+	data, err := os.ReadFile("../../internal/connectors/" + folder + "/testdata/" + name + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,9 +49,14 @@ func command(text string) map[string]any {
 // hook runs the command as Claude Code does and returns what it prints.
 func (m machine) hook(t *testing.T, input []byte) (code int, out, problems string) {
 	t.Helper()
+	return m.hookOf(t, "claude_code", input)
+}
+
+func (m machine) hookOf(t *testing.T, agent string, input []byte) (code int, out, problems string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	hook := m.command(ctx, "hook", "claude_code")
+	hook := m.command(ctx, "hook", agent)
 	var stdout, stderr bytes.Buffer
 	hook.Stdin, hook.Stdout, hook.Stderr = bytes.NewReader(input), &stdout, &stderr
 	err := hook.Run()
@@ -182,5 +192,56 @@ func TestHookWithAStrangerOnThePort(t *testing.T) {
 	defer stranger.Close()
 	if code, out, _ := m.hook(t, message(t, "pre_bash", command("rm notes.txt"))); code != 0 || !strings.Contains(out, `"deny"`) {
 		t.Errorf("exit code %d, %q", code, out)
+	}
+}
+
+// The same policies work for another agent, without a change.
+func TestCodexHook(t *testing.T) {
+	m, stopped := newMachine(t), newMachine(t)
+	m.run(t, io.Discard)
+	const deny, pin = `"permissionDecision":"deny"`, `"updatedInput":{"command":"if($true){`
+	for _, step := range []struct {
+		name    string
+		message string
+		changes map[string]any
+		want    string // a part of the answer. Empty means silence
+		offline string
+	}{
+		{"a session starts", "session_start", nil, "", "not running"},
+		{"a message", "prompt", nil, "", "not running"},
+		{"a message with a password", "prompt", map[string]any{"prompt": "my password=hunter2-x"}, "[SECRET]", "[SECRET]"},
+		{"read", "pre_shell", command("git status --short"), "", "not running"},
+		{"read, with quotes", "pre_shell", command("Get-Content 'a b.txt'"), pin, pin},
+		{"after it", "post_shell", command("git status --short"), "", ""},
+		{"a patch", "pre_patch", nil, "", deny},
+		{"a patch of the hooks", "pre_patch", command("*** Begin Patch\n*** Update File: .codex/hooks.json\n@@\n+x\n*** End Patch"), deny, deny},
+		{"an open interpreter", "pre_shell", command("python -i"), deny, deny},
+		{"an MCP tool that nobody listed", "pre_mcp", nil, deny, deny},
+		{"wait", "pre_wait", nil, "", "not running"},
+		{"a page from outside", "pre_shell", command("curl.exe -s https://news.example.net/a -o page.txt"), pin, deny},
+		{"then delete", "pre_shell", command("Remove-Item page.txt"), deny, deny},
+		{"without the hooks", "pre_shell", command("codex exec --disable hooks hello"), deny, deny},
+		{"the session ends", "session_end", nil, "", ""},
+	} {
+		for kind, on := range map[string]machine{"with the edge": m, "without it": stopped} {
+			want := step.want
+			if on.home == stopped.home {
+				want = step.offline
+			}
+			code, out, problems := on.hookOf(t, "codex", messageOf(t, "codex", step.message, step.changes))
+			if code != 0 || problems != "" || !strings.Contains(out, want) || (out == "") != (want == "") {
+				t.Errorf("%s, %s: exit code %d, %q, %q", step.name, kind, code, out, problems)
+			}
+			if strings.Contains(out, "hunter2") || strings.Contains(out, `"ask"`) {
+				t.Errorf("%s, %s: %s", step.name, kind, out)
+			}
+		}
+	}
+	if code, out, problems := m.hookOf(t, "codex", []byte("hello")); code != 2 || out != "" || problems == "" {
+		t.Errorf("not a message: exit code %d, %q, %q", code, out, problems)
+	}
+	// Codex says the output of a command, but not if it worked.
+	if table := m.output(t, 0, "events"); !strings.Contains(table, "ran: unknown") {
+		t.Errorf("the table is\n%s", table)
 	}
 }

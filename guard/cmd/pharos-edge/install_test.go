@@ -63,7 +63,7 @@ func TestInstallCommand(t *testing.T) {
 	if text() != "{ // marker" {
 		t.Error("damaged settings were changed")
 	}
-	for _, args := range [][]string{{"install"}, {"install", "codex"}, {"install", "claude_code", "--scope", "world"}, {"uninstall", "claude_code", "x"}} {
+	for _, args := range [][]string{{"install"}, {"install", "cursor"}, {"install", "claude_code", "--scope", "world"}, {"uninstall", "claude_code", "x"}} {
 		m.output(t, 2, args...)
 	}
 }
@@ -148,5 +148,28 @@ func TestManagedNeedsAProtectedProgram(t *testing.T) {
 	out, err := command.CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "only administrators can change") {
 		t.Errorf("%v: %s", err, out)
+	}
+}
+
+func TestInstallCodex(t *testing.T) {
+	m := newMachine(t)
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("CODEX_HOME", "")
+	if out := m.output(t, 0, "install", "codex"); !strings.Contains(out, "/hooks") {
+		t.Errorf("the person does not hear about the last step: %s", out)
+	}
+	m.run(t, io.Discard)
+	for _, want := range []string{"codex: partly protected, installed for user", "trust them"} {
+		if out := m.output(t, 0, "status"); !strings.Contains(out, want) {
+			t.Errorf("%q is not in %s", want, out)
+		}
+	}
+	m.hookOf(t, "codex", messageOf(t, "codex", "session_start", nil))
+	if out := m.output(t, 0, "status"); strings.Contains(out, "trust them") {
+		t.Errorf("a message came, but: %s", out)
+	}
+	m.output(t, 0, "uninstall", "codex")
+	if _, err := os.Stat(filepath.Join(m.home, ".codex", "hooks.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the file is still there: %v", err)
 	}
 }

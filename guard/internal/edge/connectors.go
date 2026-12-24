@@ -64,6 +64,7 @@ func (e *Edge) connectorStatus() []ConnectorStatus {
 			}
 		}
 	}
+	seen := maps.Clone(e.seen)
 	e.turn.Unlock()
 	found := []ConnectorStatus{}
 	for _, id := range slices.Sorted(maps.Keys(connectors)) {
@@ -72,7 +73,12 @@ func (e *Edge) connectorStatus() []ConnectorStatus {
 			version = *oldest[id]
 		}
 		if scope, abilities := connectors[id].check(version); scope != "" {
-			found = append(found, ConnectorStatus{id, scope, abilities.Level(), oldest[id]})
+			status := ConnectorStatus{id, scope, abilities.Level(), oldest[id], nil}
+			if at, was := seen[id]; was {
+				text := at.UTC().Format(timeFormat)
+				status.LastSeen = &text
+			}
+			found = append(found, status)
 		}
 	}
 	return found

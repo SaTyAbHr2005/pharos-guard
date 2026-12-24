@@ -66,6 +66,7 @@ type ConnectorStatus struct {
 	Scope           string  `json:"scope"`
 	ProtectionLevel string  `json:"protection_level"`
 	OldestVersion   *string `json:"oldest_version"` // of the agent, seen in the last day
+	LastSeen        *string `json:"last_seen"`      // when its last message came, since the edge started
 }
 
 // EventsStatus counts the events on this machine.

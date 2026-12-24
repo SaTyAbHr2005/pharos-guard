@@ -9,7 +9,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/claudecode"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/edge"
@@ -26,7 +25,7 @@ const (
 
 // runHook answers one message of an agent. Whatever goes wrong here must lead to
 // the stricter answer, because the agent carries on when a hook says nothing.
-func runHook(ctx context.Context, in io.Reader, out, problems io.Writer) int {
+func runHook(ctx context.Context, from agent, in io.Reader, out, problems io.Writer) int {
 	refuse := func() int {
 		fmt.Fprintln(problems, "Pharos could not read this message, so it stopped the action.")
 		return stopAction
@@ -44,7 +43,7 @@ func runHook(ctx context.Context, in io.Reader, out, problems io.Writer) int {
 		}
 		files.Folder = folder
 	}
-	message, readErr := claudecode.Read(data, files.DeviceID, time.Now())
+	message, readErr := from.read(data, files.DeviceID, time.Now())
 	if readErr != nil {
 		return refuse()
 	}
@@ -55,7 +54,7 @@ func runHook(ctx context.Context, in io.Reader, out, problems io.Writer) int {
 	if err != nil {
 		return refuse()
 	}
-	reply, err := claudecode.Answer(message, verdict)
+	reply, err := from.answer(message, verdict)
 	if err != nil {
 		return refuse()
 	}

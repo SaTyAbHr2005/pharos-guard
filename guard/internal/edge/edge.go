@@ -22,6 +22,7 @@ import (
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/analyse"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/claudecode"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/codex"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/decision"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
@@ -58,6 +59,8 @@ type Edge struct {
 	checked map[string]string
 	// When each version of an agent was last seen, by connector and version.
 	versions map[string]map[string]time.Time
+	// When each connector sent its last message.
+	seen map[string]time.Time
 	// The level of each installed connector, as the last event about it said.
 	levels map[string]string
 }
@@ -87,6 +90,11 @@ var connectors = map[string]connector{
 		claudecode.SettingsFiles, claudecode.SettingsPatterns, claudecode.ChangesHooks, claudecode.SwitchesOff, claudecode.HidesSettings,
 		"Claude Code", claudecode.MinimumVersion, claudecode.Check,
 	},
+	codex.ID: {
+		codex.Abilities, codex.Harmless,
+		codex.SettingsFiles, codex.SettingsPatterns, codex.ChangesHooks, codex.SwitchesOff, codex.HidesSettings,
+		"Codex", codex.MinimumVersion, codex.Check,
+	},
 }
 
 // New returns an edge. program is the file that is running, which agents must not change.
@@ -102,7 +110,7 @@ func New(files *local.Files, events *store.Store, program string, log *slog.Logg
 	return &Edge{
 		files: files, engine: engine, analyser: analyse.New(files.Settings, own.Own), store: events,
 		own: own, log: log, started: time.Now(), missed: map[string][]string{}, checked: map[string]string{},
-		versions: map[string]map[string]time.Time{},
+		versions: map[string]map[string]time.Time{}, seen: map[string]time.Time{},
 	}, nil
 }
 
@@ -439,6 +447,7 @@ func (e *Edge) event(action contracts.Action, kind string, content jsontext.Valu
 	if err != nil {
 		return contracts.Event{}, err
 	}
+	e.seen[action.Agent.Connector] = time.Now()
 	var described *contracts.EventContent
 	if content != nil {
 		text := readable(content)
