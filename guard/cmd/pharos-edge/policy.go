@@ -35,6 +35,9 @@ type policyTest struct {
 		Prompt            *struct {
 			Labels []string `json:"labels"`
 		} `json:"prompt"`
+		Result *struct {
+			Labels []string `json:"labels"`
+		} `json:"result"`
 	} `json:"given"`
 	Expect struct {
 		Decision  string   `json:"decision"`
@@ -146,6 +149,9 @@ func (test policyTest) run(engine *decision.Engine) string {
 		AgentProduct:      cmp.Or(given.AgentProduct, "test"),
 		FindingCategories: given.FindingCategories, Degraded: given.Degraded,
 		Tool: given.Tool, Effects: given.Effects,
+	}
+	if given.Result != nil {
+		question.Result = &decision.Result{Labels: given.Result.Labels}
 	}
 	if given.Prompt != nil {
 		question.Prompt = &decision.Prompt{Labels: given.Prompt.Labels}

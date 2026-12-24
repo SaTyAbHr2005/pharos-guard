@@ -19,6 +19,18 @@ namespace Pharos {
     "agent_product": String,
   };
 
+  // The answer of a tool, before the agent gets it.
+  type ResultContext = {
+    "labels": Set<String>,
+    "finding_categories": Set<String>,
+    "degraded": Bool,
+    "connector": String,
+    "agent_product": String,
+    "tool_kind": String,
+    "tool_name": String,
+    "mcp_server"?: String,
+  };
+
   type EffectContext = {
     "labels": Set<String>,
     "finding_categories": Set<String>,
@@ -37,7 +49,14 @@ namespace Pharos {
     context: PromptContext,
   };
 
-  // Use this group in a policy to mean every effect below, but not a message.
+  action "receive_result" appliesTo {
+    principal: User,
+    resource: Target,
+    context: ResultContext,
+  };
+
+  // Use this group in a policy to mean every effect below, but not a message or
+  // an answer.
   action "any_effect";
 
   action "read", "fetch_external", "write", "delete", "execute",

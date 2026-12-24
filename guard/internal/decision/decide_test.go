@@ -135,6 +135,8 @@ func TestWhatPoliciesCanAskAbout(t *testing.T) {
 	}
 	another := ask(effect("write", "secret"))
 	chat := Question{UserID: "usr_1", Groups: []string{"hr"}, Connector: "sdk", AgentProduct: "helper", Labels: []string{"confidential"}, Degraded: true, Prompt: &Prompt{Labels: []string{"secret"}}}
+	result := Question{UserID: "usr_1", Groups: []string{"hr"}, Connector: "sdk", AgentProduct: "helper", Labels: []string{"confidential"}, FindingCategories: []string{"secret"}, Tool: one.Tool, Result: &Result{Labels: []string{"secret"}}}
+	const receiveResult = `action == Pharos::Action::"receive_result"`
 	const anyEffect, submitPrompt = `action in Pharos::Action::"any_effect"`, `action == Pharos::Action::"submit_prompt"`
 	cases := []struct {
 		scope, condition string
@@ -162,6 +164,13 @@ func TestWhatPoliciesCanAskAbout(t *testing.T) {
 		{submitPrompt, `principal in Pharos::Group::"hr" && context.degraded && context.connector == "sdk" && context.agent_product == "helper"`, chat, one},
 		{submitPrompt, `resource.kind == "prompt" && resource.value == "" && resource.labels == ["secret"]`, chat, one},
 		{submitPrompt, `context.labels == ["confidential", "secret"]`, chat, one},
+		{submitPrompt, `true`, chat, result},
+		{anyEffect, `true`, one, result},
+		{receiveResult, `true`, result, one},
+		{receiveResult, `true`, result, chat},
+		{receiveResult, `resource.kind == "tool" && resource.value == "mail/send" && resource.labels == ["secret"]`, result, one},
+		{receiveResult, `context.labels == ["confidential", "secret"] && context.finding_categories == ["secret"] && !context.degraded`, result, one},
+		{receiveResult, `context.tool_kind == "mcp_tool" && context.tool_name == "send" && context has mcp_server && context.mcp_server == "mail"`, result, one},
 	}
 	for _, test := range cases {
 		t.Run(test.condition, func(t *testing.T) {
@@ -195,6 +204,11 @@ func TestNonsenseIsDenied(t *testing.T) {
 		"no tool":                unknown(func(q *Question) { q.Tool = nil }),
 		"effect and message":     unknown(func(q *Question) { q.Prompt = &Prompt{} }),
 		"message with a tool":    unknown(func(q *Question) { q.Prompt, q.Effects = &Prompt{}, nil }),
+		"an answer as an effect": ask(effect("receive_result")),
+		"effect and answer":      unknown(func(q *Question) { q.Result = &Result{} }),
+		"an answer, no tool":     {Result: &Result{}},
+		"answer and message":     {Result: &Result{}, Prompt: &Prompt{}},
+		"unknown answer label":   unknown(func(q *Question) { q.Result, q.Effects = &Result{Labels: []string{"x"}}, nil }),
 		"unknown message label":  {Prompt: &Prompt{Labels: []string{"x"}}},
 		"empty question":         {},
 	}
@@ -294,7 +308,8 @@ func everyQuestion() []Question {
 		}
 		questions = append(questions,
 			Question{UserID: "usr_local", Connector: "test", AgentProduct: "test", Labels: labels, Prompt: &Prompt{}},
-			Question{UserID: "usr_local", Connector: "test", AgentProduct: "test", Prompt: &Prompt{Labels: labels}})
+			Question{UserID: "usr_local", Connector: "test", AgentProduct: "test", Prompt: &Prompt{Labels: labels}},
+			Question{UserID: "usr_local", Connector: "test", AgentProduct: "test", Tool: &contracts.EventTool{Kind: "mcp_tool", Name: "x"}, Result: &Result{Labels: labels}})
 		for _, name := range effects {
 			for _, certainty := range []string{"exact", "partial", "unknown"} {
 				one := effect(name)
@@ -400,14 +415,14 @@ func TestPoliciesKnowEveryEffect(t *testing.T) {
 	if err := json.Unmarshal(data, &common); err != nil {
 		t.Fatal(err)
 	}
-	want := append([]string{"submit_prompt", "any_effect"}, common.Defs["effect_type"].Enum...)
+	want := append([]string{"submit_prompt", "receive_result", "any_effect"}, common.Defs["effect_type"].Enum...)
 	var have []string
 	for id := range engine(t).actions {
 		have = append(have, string(id.ID))
 	}
 	slices.Sort(want)
 	slices.Sort(have)
-	if len(want) != 12 || !slices.Equal(want, have) {
+	if len(want) != 13 || !slices.Equal(want, have) {
 		t.Errorf("contract: %v\npolicies: %v", want, have)
 	}
 }

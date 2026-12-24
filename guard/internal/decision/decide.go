@@ -25,8 +25,8 @@ const (
 	blocked
 )
 
-// Question is everything that a decision depends on. It has either Tool and
-// Effects, or Prompt.
+// Question is everything that a decision depends on. It has Tool and Effects,
+// Tool and Result, or Prompt.
 type Question struct {
 	UserID            string
 	Groups            []string
@@ -38,11 +38,17 @@ type Question struct {
 	Tool              *contracts.EventTool
 	Effects           []contracts.Effect
 	Prompt            *Prompt
+	Result            *Result
 }
 
 // Prompt is a person's message. Its text never reaches a policy.
 type Prompt struct {
 	Labels []string
+}
+
+// Result is the answer of a tool. Its text never reaches a policy.
+type Result struct {
+	Labels []string // what was found in it
 }
 
 // Answer is what the policies say. With the decision "transform", the caller
@@ -136,11 +142,24 @@ var anyEffect = cedar.NewEntityUID(actionType, "any_effect")
 func (e *Engine) requests(q Question) ([]request, []string, bool) {
 	labels := slices.Clone(q.Labels)
 	effects := q.Effects
-	ok := (q.Prompt == nil) == (len(effects) > 0) && (q.Prompt == nil) == (q.Tool != nil)
-	if q.Prompt != nil {
+	isEffect := q.Prompt == nil && q.Result == nil
+	ok := isEffect == (len(effects) > 0) && (q.Prompt == nil) == (q.Tool != nil)
+	switch {
+	case q.Prompt != nil && q.Result != nil:
+		ok = false
+	case q.Prompt != nil:
 		labels = append(labels, q.Prompt.Labels...)
 		effects = []contracts.Effect{{
 			Type: "submit_prompt", Target: contracts.Target{Kind: "prompt", Labels: q.Prompt.Labels},
+		}}
+	case q.Result != nil && q.Tool != nil:
+		labels = append(labels, q.Result.Labels...)
+		name := q.Tool.Name
+		if q.Tool.MCPServer != nil {
+			name = *q.Tool.MCPServer + "/" + name
+		}
+		effects = []contracts.Effect{{
+			Type: "receive_result", Target: contracts.Target{Kind: "tool", Value: name, Labels: q.Result.Labels},
 		}}
 	}
 	for _, effect := range effects {
@@ -149,7 +168,7 @@ func (e *Engine) requests(q Question) ([]request, []string, bool) {
 		if effect.Type == "read" || effect.Type == "fetch_external" {
 			labels = append(labels, effect.Target.Labels...)
 		}
-		if q.Prompt == nil {
+		if isEffect {
 			action := e.actions[cedar.NewEntityUID(actionType, cedar.String(effect.Type))]
 			ok = ok && action.Parents.Contains(anyEffect) &&
 				slices.Contains([]string{"exact", "partial", "unknown"}, effect.Certainty)
@@ -202,7 +221,7 @@ func (e *Engine) requests(q Question) ([]request, []string, bool) {
 		entities := maps.Clone(e.actions)
 		entities[user.UID], entities[target.UID] = user, target
 		about := maps.Clone(context)
-		if q.Prompt == nil {
+		if isEffect {
 			about["certainty"] = cedar.String(effect.Certainty)
 		}
 		requests = append(requests, request{cedar.Request{

@@ -29,7 +29,7 @@ func TestBuiltInPolicies(t *testing.T) {
 		{"policy", "test", "--policies", policyFolder, testFolder},
 	} {
 		code, text := call(args...)
-		if code != 0 || !strings.Contains(text, "6 policies, 29 checks, 0 failed") {
+		if code != 0 || !strings.Contains(text, "7 policies, 33 checks, 0 failed") {
 			t.Errorf("%v: exit code %d\n%s", args, code, text)
 		}
 	}

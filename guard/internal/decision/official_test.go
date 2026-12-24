@@ -92,6 +92,7 @@ func TestOfficialToolAgreesAboutPolicies(t *testing.T) {
 		`(principal, action, resource)`,
 		`(principal, action in Pharos::Action::"any_effect", resource)`,
 		`(principal, action == Pharos::Action::"submit_prompt", resource)`,
+		`(principal, action == Pharos::Action::"receive_result", resource)`,
 		`(principal is Pharos::User, action in [Pharos::Action::"read", Pharos::Action::"delete"], resource is Pharos::Target)`,
 	}
 	rules := []string{
