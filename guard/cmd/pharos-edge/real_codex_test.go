@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 )
 
@@ -103,9 +104,18 @@ func arguments(t *testing.T, value any) string {
 	return string(data)
 }
 
-// codex runs one session with its own settings folder, which holds the hooks
-// that the installer of this machine wrote.
+// codex runs one session with the hooks that the installer of this machine wrote.
 func (m machine) codex(t *testing.T, model *standIn, flags []string, outer, inner []toolCall) (folder string) {
+	t.Helper()
+	installed, err := os.ReadFile(filepath.Join(m.home, ".codex", "hooks.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m.codexWith(t, installed, model, flags, outer, inner)
+}
+
+// codexWith runs one session with its own settings folder and these hooks.
+func (m machine) codexWith(t *testing.T, installed []byte, model *standIn, flags []string, outer, inner []toolCall) (folder string) {
 	t.Helper()
 	program, err := exec.LookPath("codex")
 	if err != nil {
@@ -131,10 +141,6 @@ enabled = false
 plugins = false
 apps = false
 `, model.URL, session)
-	installed, err := os.ReadFile(filepath.Join(m.home, ".codex", "hooks.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	for name, data := range map[string][]byte{"config.toml": []byte(config), "hooks.json": installed} {
 		if err := os.WriteFile(filepath.Join(home, name), data, 0o600); err != nil {
 			t.Fatal(err)
@@ -240,6 +246,45 @@ func TestRealCodex(t *testing.T) {
 		}
 		if found != len(tries) {
 			t.Errorf("%s: %d commands with an outcome, want %d", want, found, len(tries))
+		}
+	}
+}
+
+// What Codex does when a hook fails. The table in docs/connectors.md, section 4,
+// says the same. Pharos relies on "onFailure".
+func TestRealCodexFailingHook(t *testing.T) {
+	model, m := newStandIn(t), newMachine(t)
+	complain := "echo no >&2; exit 2"
+	if runtime.GOOS == "windows" {
+		complain = "[Console]::Error.WriteLine('no'); exit 2"
+	}
+	for name, test := range map[string]struct {
+		command       string
+		plain, strict bool // the action still runs, without and with onFailure
+	}{
+		"the program is missing":    {"pharos-no-such-program hook codex", true, false},
+		"exit code 1":               {"exit 1", true, false},
+		"exit code 2 with a text":   {complain, false, false},
+		"exit code 2 without one":   {"exit 2", true, false},
+		"out of time":               {"sleep 20", true, false},
+		"JSON that is cut off":      {`echo '{"hookSpecificOutput":'`, true, false},
+		"other text counts as fine": {"echo hello", true, true},
+	} {
+		for onFailure, runs := range map[string]bool{"": test.plain, "block": test.strict} {
+			t.Run(name+" "+onFailure, func(t *testing.T) {
+				t.Parallel()
+				hook := hooks.Handler{Type: "command", Command: test.command, Timeout: 10, OnFailure: onFailure}
+				if test.command == "sleep 20" {
+					hook.Timeout = 2
+				}
+				file := arguments(t, map[string]any{"hooks": map[string]any{"PreToolUse": []hooks.Group{{Matcher: "*", Hooks: []hooks.Handler{hook}}}}})
+				marker := "marker-" + rand.Text() + ".txt"
+				folder := m.codexWith(t, []byte(file), model, []string{"--dangerously-bypass-approvals-and-sandbox"},
+					[]toolCall{{"", "exec_command", arguments(t, map[string]string{"cmd": "echo x > " + marker})}}, nil)
+				if _, err := os.Stat(filepath.Join(folder, marker)); (err == nil) != runs {
+					t.Errorf("the command ran: %v, want %v", err == nil, runs)
+				}
+			})
 		}
 	}
 }
