@@ -106,6 +106,36 @@ var connectors = map[string]connector{
 		hidesPlace:   func(string) bool { return false },
 		check:        mcpgateway.Check, holdsResults: true,
 	},
+	"python_sdk": library(sdkAbilities, false),
+	"langchain":  library(langchainAbilities, true),
+}
+
+// The libraries are in sdk/python. A developer builds them into a program, so
+// there are no settings that could be changed or missing.
+var (
+	sdkAbilities = contracts.AbilitySet{
+		SeesPrompt: "no", CanBlockPrompt: "no", CanBlockToolCall: "yes", CanRewriteToolCall: "yes",
+		CanAskUser: "no", SeesToolResult: "yes", CanRewriteToolResult: "no",
+		CoversAllTools: "no", StrictOnFailure: "yes", UserCannotDisable: "no",
+	}
+	// The question reaches the person only when the developer's program shows it.
+	// Otherwise the tool does not run.
+	langchainAbilities = contracts.AbilitySet{
+		SeesPrompt: "yes", CanBlockPrompt: "yes", CanBlockToolCall: "yes", CanRewriteToolCall: "yes",
+		CanAskUser: "yes", SeesToolResult: "yes", CanRewriteToolResult: "yes",
+		CoversAllTools: "no", StrictOnFailure: "yes", UserCannotDisable: "no",
+	}
+)
+
+func library(abilities contracts.AbilitySet, holdsResults bool) connector {
+	return connector{
+		abilities: abilities, files: func() []string { return nil },
+		changesHooks: func(string, string) bool { return false },
+		switchesOff:  func(string) bool { return false },
+		hidesPlace:   func(string) bool { return false },
+		check:        func(string) (string, contracts.AbilitySet) { return "", abilities },
+		holdsResults: holdsResults,
+	}
 }
 
 // New returns an edge. program is the file that is running, which agents must not change.

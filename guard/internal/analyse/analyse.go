@@ -193,6 +193,10 @@ func (r *reader) tool(tool contracts.Tool) {
 		r.mcp(tool)
 		return
 	}
+	if tool.Kind == "function" && tool.Declared != nil {
+		r.stated(tool.Name, tool.Declared.Effects, tool.Declared.Labels)
+		return
+	}
 	if tool.Kind == "sub_agent" {
 		r.add("execute", "tool", tool.Name, partial)
 		return
@@ -277,19 +281,24 @@ func (r *reader) mcp(tool contracts.Tool) {
 		if server == "" || known.Server != server || known.Tool != tool.Name {
 			continue
 		}
-		for _, effect := range known.Effects {
-			labels := slices.Clone(known.Labels)
-			if effect == "fetch_external" && !slices.Contains(known.Effects, "send_external") && !slices.Contains(labels, "untrusted_content") {
-				labels = append(labels, "untrusted_content")
-			}
-			r.add(effect, "tool", name, exact, labels...)
-		}
+		r.stated(name, known.Effects, known.Labels)
 	}
 	if r.added == 0 {
 		r.add("execute", "unknown", name, unknown)
 		return
 	}
 	r.startupFiles(tool.Input)
+}
+
+// stated adds what a person said that a tool or a function does.
+func (r *reader) stated(name string, effects, known []string) {
+	for _, effect := range effects {
+		labels := slices.Clone(known)
+		if effect == "fetch_external" && !slices.Contains(effects, "send_external") && !slices.Contains(labels, "untrusted_content") {
+			labels = append(labels, "untrusted_content")
+		}
+		r.add(effect, "tool", name, exact, labels...)
+	}
 }
 
 // startupFiles looks for the path of a startup file in the input of a tool that
