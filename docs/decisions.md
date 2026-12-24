@@ -48,6 +48,8 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-033](#d-033-accepted-events-are-never-lost-and-never-counted-twice) | Accepted events are never lost and never counted twice | Default |
 | [D-034](#d-034-a-device-signs-with-its-own-ed25519-key) | A device signs with its own Ed25519 key | Default |
 | [D-035](#d-035-few-packages-on-the-server) | Few packages on the server | Default |
+| [D-036](#d-036-the-dashboard-is-built-with-nextjs-and-astryx) | The dashboard is built with Next.js and Astryx | Default |
+| [D-037](#d-037-the-browser-never-gets-a-token) | The browser never gets a token | Default |
 
 ---
 
@@ -430,6 +432,35 @@ When the same event arrives twice with different content, the first one stays. A
 | Migrations | Numbered SQL files and a few lines of code. No package | |
 
 Servers for development: PostgreSQL 18.7, NATS 2.15.4, ClickHouse 26.8.74.6 (long-term support) and Keycloak 26.8.4. Versions and licences were looked up on 24 December 2026.
+
+## D-036: The dashboard is built with Next.js and Astryx
+
+**Date:** 24 December 2026
+
+| Need | Choice | Licence |
+|---|---|---|
+| Framework | `next` 16.5.3, `react` 19.3.1 | MIT |
+| Components with keyboard and screen reader support | [`@astryxdesign/core`](https://github.com/meta/astryx) 0.7.34, with a theme of our own | MIT |
+| Sign-in with OpenID Connect | `openid-client` 6.9.1, which brings `jose` | MIT |
+| Tests | `vitest` 5.1.2, `@playwright/test` 1.66.1, `@axe-core/playwright` 4.14.1 | MIT, Apache-2.0, MPL-2.0 |
+
+Versions and licences were looked up in the npm registry on 24 December 2026. Only the first three groups are part of the running dashboard.
+
+**Why Astryx:** it is plain CSS with tokens, so it works with a strict content security policy, and it needs no other package at run time except `@stylexjs/stylex`.
+
+**Risk:** it is younger than a year and below version 1.0, and it changes every few weeks. So the version is pinned exactly, and only `dashboard/src/ui/` imports it. Another library can then replace it in one place.
+
+**Not used:** GSAP, because its [licence](https://gsap.com/standard-license) is free of charge but not an open-source licence. The motion in [DESIGN.md](../DESIGN.md#6-motion) does not need it.
+
+## D-037: The browser never gets a token
+
+**Date:** 24 December 2026
+
+**Why:** the dashboard shows text that an attacker may have written (T-15). If such a text ever ran as a script, a token in the browser could be stolen and used from anywhere.
+
+**Meaning:** the browser talks only to the dashboard, and the dashboard calls the API from its own server. The tokens of a person are in a cookie that is encrypted with a key of the dashboard, that scripts cannot read (`HttpOnly`) and that other sites cannot use (`SameSite`). The dashboard has no database and no rights of its own: what a person may see is decided by the API alone, from the person's token.
+
+**Cost:** every page needs the server of the dashboard. A static website is not possible.
 
 ---
 

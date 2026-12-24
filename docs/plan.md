@@ -51,7 +51,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M7 | [MCP gateway](#m7-mcp-gateway) | M4 | Done 24 December 2026 |
 | M8 | [Python SDK and LangChain](#m8-python-sdk-and-langchain) | M4 | Done 24 December 2026 |
 | M9 | [Control plane](#m9-control-plane) | M5 | Done 24 December 2026 |
-| M10 | [Session story dashboard](#m10-session-story-dashboard) | M9 | Not started |
+| M10 | [Session story dashboard](#m10-session-story-dashboard) | M9 | In progress |
 | M11 | [Stage 1 check](#m11-stage-1-check) | M5 to M10 | Not started |
 | **Stage 2** | **Detection** | | |
 | M12 | [Pretend company](#m12-pretend-company) | M11 | Not started |
@@ -334,9 +334,9 @@ These five connectors come first because they can be tested without a company co
 
 **Tasks**
 
-- [ ] M10.1 Study 5 to 10 real products and write `DESIGN.md`: concept, references, colours, type, layout, motion, visuals, components, experience and quality bar. No screen is built before this exists
+- [x] M10.1 Study 5 to 10 real products and write `DESIGN.md`: concept, references, colours, type, layout, motion, visuals, components, experience and quality bar. No screen is built before this exists
 - [ ] M10.2 Create the Next.js project and add it to `scripts/check.py`
-- [ ] M10.3 Add sign-in and roles
+- [ ] M10.3 Add sign-in and roles, and the endpoints that the overview and the agent list need
 - [ ] M10.4 Build the session story timeline, the main screen
 - [ ] M10.5 Build the overview
 - [ ] M10.6 Build the agent list with protection levels
