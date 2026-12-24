@@ -83,6 +83,30 @@ def test_a_service_that_is_away(service, monkeypatch):
     assert len(service.asked) == before
 
 
+def test_a_known_key_never_waits(service, monkeypatch):
+    service.key("one")
+    # The clock must go on here, because the time limits need it.
+    service.sign_in._keys[ISSUER].asked_at -= 31
+    monkeypatch.setattr(signin, "_ANSWER_TIME", 0.2)
+
+    async def both():
+        hangs = asyncio.Event()
+
+        async def never(_):
+            hangs.set()
+            await asyncio.sleep(60)
+
+        monkeypatch.setattr(service.sign_in, "_ask", never)
+        stranger = asyncio.create_task(service.sign_in._key(ISSUER, "unknown"))
+        await hangs.wait()
+        known = await asyncio.wait_for(service.sign_in._key(ISSUER, "one"), 0.1)
+        with pytest.raises(LoginServiceError):
+            await stranger
+        return known
+
+    assert asyncio.run(both()).key_id == "one"
+
+
 @pytest.mark.parametrize(
     "changes",
     [

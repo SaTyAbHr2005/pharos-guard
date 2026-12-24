@@ -18,6 +18,7 @@ _MAX_TOKEN = 16_000
 _MAX_DOCUMENT = 1 << 20
 _KEEP_KEYS = 600.0  # seconds
 _ASK_AGAIN = 30.0
+_ANSWER_TIME = 10.0  # for both answers together
 _LEEWAY = 30
 _DEVICE_AUDIENCE = "pharos-api"
 _DEVICE_TOKEN_TIME = 120
@@ -169,6 +170,9 @@ class SignIn:
         if not isinstance(name, str):
             raise NotSignedIn
         keys = self._keys.setdefault(issuer, _Keys())
+        # A key that is known and not old never waits for the login service.
+        if name in keys.found and time.monotonic() - keys.asked_at <= _KEEP_KEYS:
+            return keys.found[name]
         async with keys.turn:  # many callers at once ask only one time
             age = time.monotonic() - keys.asked_at
             # An unknown name can be a new key. But callers must not make us ask all the time.
@@ -176,9 +180,10 @@ class SignIn:
             if wanted and age > _ASK_AGAIN:
                 keys.asked_at = time.monotonic()
                 try:
-                    keys.found = await self._ask(issuer)
+                    async with asyncio.timeout(_ANSWER_TIME):
+                        keys.found = await self._ask(issuer)
                     keys.answered = True
-                except LoginServiceError:
+                except (LoginServiceError, TimeoutError):
                     keys.answered = False  # the keys from before still count
         if name in keys.found:
             return keys.found[name]
