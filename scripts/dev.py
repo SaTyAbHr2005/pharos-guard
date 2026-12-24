@@ -3,7 +3,8 @@
 py -3.11 scripts/dev.py up      starts PostgreSQL, NATS, ClickHouse and Keycloak, and sets them up
 py -3.11 scripts/dev.py serve   runs the API, the worker and pharos-decision until Ctrl+C
 py -3.11 scripts/dev.py publish signs the built-in policies for both companies, while serve runs
-py -3.11 scripts/dev.py images  builds images of those three programs and runs them in Docker
+py -3.11 scripts/dev.py dashboard  builds the dashboard and runs it until Ctrl+C, while serve runs
+py -3.11 scripts/dev.py images  builds images of all programs and runs them in Docker
 py -3.11 scripts/dev.py down    stops the services and keeps their data
 py -3.11 scripts/dev.py reset   stops them and deletes their data
 
@@ -25,6 +26,7 @@ LOCAL = ROOT / "deploy/local"
 VALUES = LOCAL / "dev.json"
 TIME_LIMIT = 600  # seconds. The first start downloads the images
 API_PORT = 47615
+DASHBOARD_PORT = 47618
 PORTS = {
     "PHAROS_POSTGRES_PORT": 47610,
     "PHAROS_NATS_PORT": 47611,
@@ -42,25 +44,37 @@ PASSWORDS = (
     "PHAROS_KEYCLOAK_ADMIN_PASSWORD",
     "PHAROS_DEV_PEOPLE_PASSWORD",
     "PHAROS_DECISION_TOKEN",
+    "PHAROS_DASHBOARD_KEY",
 )
 
 
 def values() -> dict[str, str]:
     """Return the passwords and ports, and make them the first time."""
-    if VALUES.exists():
-        return json.loads(VALUES.read_text(encoding="utf-8"))
-    LOCAL.mkdir(parents=True, exist_ok=True)
+    known = json.loads(VALUES.read_text(encoding="utf-8")) if VALUES.exists() else {}
     # NATS would read a password of digits as a number, so it starts with a letter.
     made = {name: "p" + secrets.token_hex(20) for name in PASSWORDS}
+    made["PHAROS_DASHBOARD_KEY"] = secrets.token_hex(32)
     made |= {name: os.environ.get(name, str(port)) for name, port in PORTS.items()}
+    if made.keys() <= known.keys():
+        return known
+    made |= known  # an older file has no value for something new
+    LOCAL.mkdir(parents=True, exist_ok=True)
+    VALUES.unlink(missing_ok=True)
     with os.fdopen(os.open(VALUES, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as file:
         json.dump(made, file, indent=2)
     return made
 
 
 def environment(part: str) -> dict[str, str]:
-    """Return the settings of one part: owner, api, worker or decision."""
+    """Return the settings of one part: owner, api, worker, decision or dashboard."""
     made = values()
+    if part == "dashboard":
+        return {
+            "PHAROS_DASHBOARD_KEY": made["PHAROS_DASHBOARD_KEY"],
+            "PHAROS_DASHBOARD_URL": f"http://127.0.0.1:{DASHBOARD_PORT}",
+            "PHAROS_API_URL": f"http://127.0.0.1:{API_PORT}",
+            "NEXT_TELEMETRY_DISABLED": "1",
+        }
     users = {
         "owner": ("pharos_owner", "POSTGRES_OWNER", "pharos_worker", "NATS_WORKER", "OWNER"),
         "api": ("pharos_app", "POSTGRES_APP", "pharos_api", "NATS_API", "READER"),
@@ -160,6 +174,23 @@ def serve() -> int:
     return 1
 
 
+def dashboard() -> int:
+    """Build the dashboard, and run it until somebody presses Ctrl+C."""
+    npm = shutil.which("npm")
+    if npm is None:
+        print("Node.js is not installed or not on PATH")
+        return 1
+    folder, env = ROOT / "dashboard", {**os.environ, **environment("dashboard")}
+    if not (folder / "node_modules").exists():
+        subprocess.run([npm, "ci", "--ignore-scripts"], cwd=folder, check=True)  # noqa: S603
+    subprocess.run([npm, "run", "build"], cwd=folder, env=env, check=True)  # noqa: S603
+    print(f"The dashboard is on http://127.0.0.1:{DASHBOARD_PORT}. Press Ctrl+C to stop.")
+    try:
+        return subprocess.run([npm, "start"], cwd=folder, env=env, check=False).returncode  # noqa: S603
+    except KeyboardInterrupt:
+        return 0
+
+
 def compose(*words: str) -> int:
     """Run Docker Compose with these values."""
     docker = shutil.which("docker")
@@ -182,8 +213,9 @@ def main() -> int:
         "down": ("--profile", "images", "down"),
         "reset": ("--profile", "images", "down", "--volumes"),
     }
-    if sys.argv[1:] in (["serve"], ["publish"]):
-        return serve() if sys.argv[1] == "serve" else publish()
+    programs = {"serve": serve, "publish": publish, "dashboard": dashboard}
+    if len(sys.argv) == 2 and sys.argv[1] in programs:  # noqa: PLR2004
+        return programs[sys.argv[1]]()
     if len(sys.argv) != 2 or sys.argv[1] not in commands:
         print(__doc__)
         return 2
@@ -191,7 +223,7 @@ def main() -> int:
     if code == 0 and sys.argv[1] == "up":
         set_up()
     if code == 0 and sys.argv[1] == "images":
-        print("The API is on http://127.0.0.1:47617")
+        print("The API is on http://127.0.0.1:47617, the dashboard on http://127.0.0.1:47620")
     return code
 
 
