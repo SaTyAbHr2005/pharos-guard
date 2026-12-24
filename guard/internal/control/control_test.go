@@ -1,0 +1,217 @@
+package control
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json/v2"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
+)
+
+func client(t *testing.T, address string) (*Client, ed25519.PublicKey) {
+	t.Helper()
+	public, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return New(local.Server{Address: address, TenantID: "ten_x", DeviceID: "dev_y", Key: key}), public
+}
+
+func TestAddresses(t *testing.T) {
+	for address, want := range map[string]string{
+		"https://pharos.example.com":       "https://pharos.example.com",
+		"https://pharos.example.com/base/": "https://pharos.example.com/base",
+		"http://127.0.0.1:47615":           "http://127.0.0.1:47615",
+		"http://[::1]:1":                   "http://[::1]:1",
+		"http://pharos.example.com":        "",
+		"http://127.0.0.1.example.com":     "",
+		"https://user:pw@example.com":      "",
+		"https://example.com?x=1":          "",
+		"https://example.com#x":            "",
+		"file:///etc/passwd":               "",
+		"pharos.example.com":               "",
+		"":                                 "",
+	} {
+		if got, err := CheckAddress(address); got != want || (err == nil) != (want != "") {
+			t.Errorf("%q: %q, %v", address, got, err)
+		}
+	}
+}
+
+// Neither the events nor the token may go anywhere else.
+func TestRedirectsAreNotFollowed(t *testing.T) {
+	reached := false
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	defer other.Close()
+	for _, status := range []int{301, 302, 307, 308} {
+		server := httptest.NewServer(http.RedirectHandler(other.URL, status))
+		c, _ := client(t, server.URL)
+		if _, err := c.Send(t.Context(), nil); err == nil {
+			t.Errorf("%d: sent", status)
+		}
+		if _, err := c.Bundle(t.Context()); err == nil {
+			t.Errorf("%d: downloaded", status)
+		}
+		server.Close()
+	}
+	if reached {
+		t.Error("the other server was asked")
+	}
+}
+
+func TestAnswers(t *testing.T) {
+	var status int
+	var body string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer server.Close()
+	c, _ := client(t, server.URL)
+	for _, test := range []struct {
+		status int
+		body   string
+		want   error // nil here means any other error
+	}{
+		{400, "", ErrRefused}, {413, "", ErrRefused}, {422, "", ErrRefused},
+		{401, "", ErrUnknown}, {403, "", ErrUnknown},
+		{200, `{"accepted":0,"bundle_version":0,"groups":[]}`, nil}, // it was sent one event
+		{200, "<html>", nil}, {200, "", nil}, {204, "", nil}, {404, "", nil}, {500, "secret text", nil},
+	} {
+		status, body = test.status, test.body
+		_, err := c.Send(t.Context(), make([]contracts.Event, 1))
+		if err == nil || test.want != nil && !errors.Is(err, test.want) || test.want == nil && (errors.Is(err, ErrRefused) || errors.Is(err, ErrUnknown)) {
+			t.Errorf("%d %q: %v", test.status, test.body, err)
+		}
+		if err != nil && (strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), server.URL)) {
+			t.Errorf("the error says too much: %v", err)
+		}
+	}
+	if status = 404; true {
+		if _, err := c.Bundle(t.Context()); !errors.Is(err, ErrNoBundle) {
+			t.Errorf("got %v", err)
+		}
+	}
+}
+
+// The clock of a laptop can be wrong by hours.
+func TestTokenFitsTheClockOfTheServer(t *testing.T) {
+	ahead := 3 * time.Hour
+	var token string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		w.Header().Set("Date", time.Now().Add(ahead).UTC().Format(http.TimeFormat))
+		_, _ = w.Write([]byte(`{"accepted":0,"bundle_version":0,"groups":[]}`))
+	}))
+	defer server.Close()
+	c, public := client(t, server.URL)
+	if _, err := c.Send(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Bundle(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.Split(token, ".")
+	signature, _ := base64.RawURLEncoding.DecodeString(parts[2])
+	if !ed25519.Verify(public, []byte(parts[0]+"."+parts[1]), signature) {
+		t.Error("the signature is wrong")
+	}
+	data, _ := base64.RawURLEncoding.DecodeString(parts[1])
+	var claims struct {
+		Issuer string `json:"iss"`
+		Made   int64  `json:"iat"`
+		Ends   int64  `json:"exp"`
+	}
+	if err := json.Unmarshal(data, &claims); err != nil {
+		t.Fatal(err)
+	}
+	off := time.Until(time.Unix(claims.Made, 0)) - ahead
+	if claims.Issuer != "ten_x/dev_y" || claims.Ends-claims.Made != 60 || off.Abs() > 5*time.Second {
+		t.Errorf("got %+v, off by %v", claims, off)
+	}
+}
+
+// Any web page can open the address that waits for the browser.
+func TestCallbackTakesOnlyItsOwnAnswer(t *testing.T) {
+	const right = "/callback?code=c&state=right&iss=https%3A%2F%2Flogin.example.com"
+	for target, taken := range map[string]bool{
+		right: true,
+		"/callback?error=access_denied&state=right&iss=https%3A%2F%2Flogin.example.com": true,
+		"/callback?code=c&state=wrong&iss=https%3A%2F%2Flogin.example.com":              false,
+		"/callback?code=c&iss=https%3A%2F%2Flogin.example.com":                          false,
+		"/callback?code=c&state=right&iss=https%3A%2F%2Fevil.example.com":               false,
+		"/callback?code=c&state=right":                                                  false,
+		"/other?code=c&state=right&iss=https%3A%2F%2Flogin.example.com":                 false,
+	} {
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		answers := make(chan string, 1)
+		handler := callback(ctx, "127.0.0.1:5", "right", "https://login.example.com", true, answers)
+		for _, request := range []*http.Request{
+			httptest.NewRequest("POST", target, nil), httptest.NewRequest("GET", target, nil),
+		} {
+			request.Host = "127.0.0.1:5"
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+			if (recorder.Code == http.StatusOK) != (taken && request.Method == "GET") {
+				t.Errorf("%s %s: %d", request.Method, target, recorder.Code)
+			}
+		}
+		if got := len(answers) == 1; got != taken {
+			t.Errorf("%s: taken %v", target, got)
+		}
+		cancel()
+	}
+	request := httptest.NewRequest("GET", right, nil)
+	request.Host = "evil.example.com"
+	recorder := httptest.NewRecorder()
+	callback(t.Context(), "127.0.0.1:5", "right", "https://login.example.com", true, nil).ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusNotFound {
+		t.Error("another host was taken")
+	}
+}
+
+func TestLoginServicesThatAreNotTaken(t *testing.T) {
+	var about map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _ = json.MarshalWrite(w, about) }))
+	defer server.Close()
+	never := func(string) error { t.Error("the browser was opened"); return errors.New("no") }
+	good := map[string]any{"issuer": server.URL, "authorization_endpoint": server.URL + "/a", "token_endpoint": server.URL + "/t"}
+	for name, change := range map[string]map[string]any{
+		"another name":          {"issuer": "https://evil.example.com"},
+		"a program":             {"authorization_endpoint": "file:///c:/windows/system32/calc.exe"},
+		"without https":         {"authorization_endpoint": "http://login.example.com"},
+		"a token without https": {"token_endpoint": "http://login.example.com"},
+	} {
+		about = map[string]any{}
+		for _, from := range []map[string]any{good, change} {
+			for key, value := range from {
+				about[key] = value
+			}
+		}
+		if _, err := signIn(t.Context(), plainClient(), server.URL, "pharos", never); err == nil {
+			t.Errorf("%s was taken", name)
+		}
+	}
+	if _, err := signIn(t.Context(), plainClient(), "http://login.example.com", "pharos", never); err == nil {
+		t.Error("an issuer without https was taken")
+	}
+	about = good
+	opened := ""
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	_, err := signIn(ctx, plainClient(), server.URL, "pharos", func(page string) error { opened = page; return nil })
+	page, _ := url.Parse(opened)
+	query := page.Query()
+	if err == nil || query.Get("code_challenge_method") != "S256" || len(query.Get("state")) < 20 || !strings.HasPrefix(query.Get("redirect_uri"), "http://127.0.0.1:") {
+		t.Errorf("got %s, %v", opened, err)
+	}
+}

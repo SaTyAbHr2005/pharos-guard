@@ -363,6 +363,7 @@ func TestRefusedBundles(t *testing.T) {
 			spoil(&e)
 			for range 3 { // it is recorded once
 				e.work(t, 1)
+				e.link.refused = time.Time{} // five minutes later
 				e.once(t, "")
 			}
 			if got := e.rules.Load().version; got != 5 {
