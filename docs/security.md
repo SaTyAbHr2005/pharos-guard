@@ -32,7 +32,7 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-1 | The hook is removed | Admin install, missing heartbeat raises an alert, self-protection | M4, M5, M9 |
 | T-2 | An agent changes Pharos's settings or policies | Self-protection that no policy can switch off, signed bundles | M4, M9 |
 | T-3 | An agent approves its own action | No approve command and no approve endpoint on the machine (D-020) | M4, M19 |
-| T-4 | Another hook rewrites a command after Pharos checked it | Only hooks set by an admin may run | M5 |
+| T-4 | Another hook rewrites a command after Pharos checked it | With an admin install only its hooks may run. Otherwise Pharos sees afterwards that something else ran, and tells the person | M5 |
 | T-5 | A command is written to confuse the analyser | Unreadable commands need approval. Tricks are part of the test set | M4, M13 |
 | T-6 | A path is disguised | Compare fully resolved paths (section 4) | M4 |
 | T-7 | A script is changed between approval and run | The approval covers the hash of every file involved | M2, M19 |
@@ -54,6 +54,10 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-23 | A secret ends up in the records of Pharos | Secrets are removed before a preview is cut and stored. Without that step there is no preview. Events are encrypted | M4, M14 |
 | T-24 | Pharos itself tells an attacker's server something, or waits for it, by looking at a network path | Paths on other machines are never opened | M4 |
 | T-25 | A caller claims to be another person or in another group | In standalone mode the edge uses its own user, no groups and its own device | M4, M9 |
+| T-26 | Another program takes the port while the edge is stopped, then reads what people write or answers in its place | The edge proves itself with the token before a caller sends anything | M5 |
+| T-27 | A downloaded project brings settings that switch the hooks off, or an MCP server with the name of a trusted one | An admin install is meant to resist the first (F-12). A server counts as trusted only when the person or the company set it up | M5 |
+| T-28 | An agent starts another agent without the hooks | Commands that do this are stopped. A script can still hide it | M5 |
+| T-29 | A copied or continued conversation loses what it had read | IDs that follow from the vendor's, the labels of the original, and the worst case while it is unknown | M5 |
 
 When a module adds a new way in, add a row here.
 
