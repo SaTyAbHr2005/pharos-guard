@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -218,5 +219,43 @@ func TestLoginServicesThatAreNotTaken(t *testing.T) {
 	query := page.Query()
 	if err == nil || query.Get("code_challenge_method") != "S256" || len(query.Get("state")) < 20 || !strings.HasPrefix(query.Get("redirect_uri"), "http://127.0.0.1:") {
 		t.Errorf("got %s, %v", opened, err)
+	}
+}
+
+// The page tells the person to go back, also when they refused.
+func TestTheBrowserGetsTheWholePage(t *testing.T) {
+	var address string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.MarshalWrite(w, map[string]any{"issuer": address, "authorization_endpoint": address + "/a", "token_endpoint": address + "/t"})
+	}))
+	defer server.Close()
+	address = server.URL
+	for range 20 {
+		pages := make(chan string, 1)
+		_, err := signIn(t.Context(), plainClient(), address, "pharos", func(page string) error {
+			asked, err := url.Parse(page)
+			if err != nil {
+				return err
+			}
+			query := asked.Query()
+			back := query.Get("redirect_uri") + "?" + url.Values{"error": {"access_denied"}, "state": {query.Get("state")}, "iss": {address}}.Encode()
+			go func() {
+				response, err := http.Get(back)
+				if err != nil {
+					pages <- err.Error()
+					return
+				}
+				defer response.Body.Close()
+				data, err := io.ReadAll(response.Body)
+				if err != nil {
+					data = []byte(err.Error())
+				}
+				pages <- string(data)
+			}()
+			return nil
+		})
+		if page := <-pages; err == nil || page != donePage {
+			t.Fatalf("got %q, %v", page, err)
+		}
 	}
 }

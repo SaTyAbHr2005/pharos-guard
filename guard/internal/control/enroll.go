@@ -154,7 +154,7 @@ func signIn(ctx context.Context, web *http.Client, issuer, client string, show f
 		ReadHeaderTimeout: 5 * time.Second, ErrorLog: log.New(io.Discard, "", 0),
 	}
 	go func() { _ = back.Serve(listener) }()
-	defer back.Close()
+	defer stop(back)
 	if err := show(config.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier))); err != nil {
 		return "", err
 	}
@@ -193,4 +193,14 @@ func callback(ctx context.Context, address, state, issuer string, namesSelf bool
 		case <-ctx.Done():
 		}
 	})
+}
+
+// stop ends the server after the browser has the whole page. A browser can also
+// hold a connection open without asking anything, so it does not wait for long.
+func stop(server *http.Server) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if server.Shutdown(ctx) != nil {
+		_ = server.Close()
+	}
 }
