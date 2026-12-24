@@ -68,6 +68,9 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-37 | An agent accepts a changed tool by itself | The command needs a terminal, and hooks stop an agent that calls it. A program with a terminal of its own can still do it | M7 |
 | T-38 | A server paints over the screen on which a person accepts its tools, or hides text in signs that cannot be seen | Nothing that a server writes reaches the terminal as it is, and such signs are written out | M7 |
 | T-39 | An agent writes a line into a PowerShell profile, and PowerShell runs it before every later command | A policy blocks changes to the file and to its folder, also through copies, links, archives, patches and MCP tools. A script or program that writes it by itself is not seen | After M7 |
+| T-40 | Another middleware changes a call after Pharos checked it | Pharos stops the run unless it is the last one, and the tool gets the checked arguments | M8 |
+| T-41 | A developer states the wrong effects for a function | The policies then decide about something else. Pharos cannot find that out | M8 |
+| T-42 | A thread or task loses its session, and with it the labels | It then counts as the copy of an unknown conversation | M8 |
 
 When a module adds a new way in, add a row here.
 

@@ -44,9 +44,9 @@ Every `yes` for `claude_code` and `codex` is Tested. The other columns come from
 | `can_block_prompt` | yes | yes | no | no | yes |
 | `can_block_tool_call` | yes | yes | yes | yes | yes |
 | `can_rewrite_tool_call` | yes | yes | yes | yes | yes |
-| `can_ask_user` | yes | no | no | no | only when the developer's app shows the question |
+| `can_ask_user` | yes | no | no | no | yes, when the developer's program shows the question |
 | `sees_tool_result` | yes | yes | yes | yes | yes |
-| `can_rewrite_tool_result` | yes | no | yes | yes | yes |
+| `can_rewrite_tool_result` | yes | no | yes | no, the value goes back to the developer's program | yes |
 | `covers_all_tools` | yes, from v2.1.332 | no | no, only MCP tools | no, only wrapped functions | no, see section 11 |
 | `strict_on_failure` | yes, with `onFailure`, from v2.1.295 | yes, with `onFailure`, from 0.173.0 | yes | yes | yes |
 | `user_cannot_disable` | no. Unknown when installed by an admin (F-12) | no. Unknown when installed by an admin (F-13) | no | no | no |
@@ -533,6 +533,7 @@ Reads activity afterwards through `GET /v1/compliance/activities`, up to 600 req
 | The person's message | `before_agent` can clean it, or end the run before the model is called |
 | Asking a person | `interrupt()` pauses the agent, and the tool ran only after a yes. The developer's app must show the question. The check then runs a second time, so one action must not be recorded twice. When conversations were not saved with a checkpointer, the tool did not run |
 | Order | **Pharos must be the last middleware in the list.** When it was first, another middleware changed the call after the check, and the changed call ran. The vendor's page advises putting critical middleware first |
+| Finding a wrong order | A middleware does not see the others. But the function that it gets to run the tool is the one of `ToolNode` itself only for the last middleware (read in the source of `langgraph-prebuilt` 1.1.3) |
 | Session | `request.runtime.config["configurable"]["thread_id"]`. It is missing when the developer sets none |
 | Graphs built by hand | `ToolNode` accepts `wrap_tool_call` and `awrap_tool_call`. Without them, nothing is checked |
 | Not covered | Agents where the developer did not add it, and tools called directly from Python. Tools that the model's provider runs on its own servers are not covered either. That last point was read in the source of `create_agent`, not tested |

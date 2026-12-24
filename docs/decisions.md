@@ -43,6 +43,7 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-028](#d-028-protect-the-local-keys-with-the-operating-system) | Protect the local keys with the operating system | Default |
 | [D-029](#d-029-the-gateway-hides-every-tool-that-nobody-accepted) | The gateway hides every tool that nobody accepted | Default |
 | [D-030](#d-030-the-gateway-cleans-results-with-a-policy) | The gateway cleans results with a policy | Default |
+| [D-031](#d-031-the-python-sdk-needs-no-other-package) | The Python SDK needs no other package | Default |
 
 ---
 
@@ -368,6 +369,14 @@ So a faster language could save at most about 20 ms for each action. Rust was no
 **Meaning:** a new Cedar action, `receive_result`, and the built-in policy `result.no_secrets`. Only the gateway asks this question for now. Hooks follow in M14, because a coding agent could write a cleaned file back and break it.
 
 **New packages:** the [Go SDK for MCP](https://github.com/modelcontextprotocol/go-sdk) 1.9.1 and what it needs, and `golang.org/x/term` to type a login without showing it. The licences are listed in [security.md](security.md#packages-of-the-gateway).
+
+## D-031: The Python SDK needs no other package
+
+**Date:** 24 December 2026
+
+**Why:** the SDK runs inside the programs of other people. Every package it needs could clash with theirs, and could be hacked.
+
+**Meaning:** the SDK uses only Python's standard library. LangChain is optional (`pharos-guard[langchain]`), and it is loaded only by `pharos_guard.langchain`. The tests check every message of the SDK against the schema files.
 
 ---
 

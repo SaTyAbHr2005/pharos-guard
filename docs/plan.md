@@ -49,7 +49,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M5 | [Claude Code connector](#m5-claude-code-connector) | M4 | Done 24 December 2026 |
 | M6 | [Codex connector](#m6-codex-connector) | M5 | Done 24 December 2026 |
 | M7 | [MCP gateway](#m7-mcp-gateway) | M4 | Done 24 December 2026 |
-| M8 | [Python SDK and LangChain](#m8-python-sdk-and-langchain) | M4 | Not started |
+| M8 | [Python SDK and LangChain](#m8-python-sdk-and-langchain) | M4 | In progress |
 | M9 | [Control plane](#m9-control-plane) | M5 | Not started |
 | M10 | [Session story dashboard](#m10-session-story-dashboard) | M9 | Not started |
 | M11 | [Stage 1 check](#m11-stage-1-check) | M5 to M10 | Not started |
@@ -285,7 +285,7 @@ These five connectors come first because they can be tested without a company co
 - [ ] M8.7 Describe the LangChain part in contracts section 15 before writing it
 - [ ] M8.8 Add the LangChain middleware, for normal and `async` agents. It is an optional part of the package, so the SDK also works without LangChain
 - [ ] M8.9 Protect graphs that are built by hand with LangGraph
-- [ ] M8.10 Refuse to start when another middleware could change a call after Pharos checked it
+- [ ] M8.10 Refuse every tool when another middleware could change a call after Pharos checked it. A middleware cannot see the others when the agent is built, so this happens at the first tool call
 - [ ] M8.11 Test with the LangChain version that is already installed, and with the newest one on GitHub
 - [ ] M8.12 Write a small LangChain example agent that needs no paid model
 
@@ -544,7 +544,8 @@ These five connectors come first because they can be tested without a company co
 - [ ] M19.3 Build the approval page with enough context to decide
 - [ ] M19.4 Add Slack
 - [ ] M19.5 Add Microsoft Teams
-- [ ] M19.6 Send each request to every group it needs, and expire old ones
+- [ ] M19.6 Add the effects that a developer stated for a function to the action hash
+- [ ] M19.7 Send each request to every group it needs, and expire old ones
 
 **Done when**
 
