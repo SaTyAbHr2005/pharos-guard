@@ -17,6 +17,8 @@ import (
 const usage = `Usage: pharos-edge <command>
 
   run                                        Watch over the agents on this machine
+  autostart on|off|status                    Start Pharos by itself when you sign in,
+                                             without a window
   status                                     Show if Pharos is running, and its policies
   events [--limit <number>] [--json]         Show the newest events
   install <agent> [--scope user|managed]     Watch over claude_code or codex, for you or, as
@@ -60,6 +62,10 @@ func run(ctx context.Context, args []string, out, problems io.Writer) int {
 	switch {
 	case len(args) == 1 && args[0] == "run":
 		err = runEdge(ctx, out, problems)
+	case len(args) == 2 && args[0] == "run" && args[1] == "--background": // for autostart
+		err = runInBackground(ctx, problems)
+	case len(args) == 2 && args[0] == "autostart":
+		err = manageAutostart(ctx, args[1], out)
 	case len(args) == 1 && args[0] == "status":
 		err = showStatus(ctx, out)
 	case len(args) >= 1 && args[0] == "events":
