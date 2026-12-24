@@ -1,0 +1,23 @@
+{
+  "captured": {
+    "version": "2.1.357",
+    "date": "2026-12-24",
+    "changed": "names, paths and IDs were replaced"
+  },
+  "message": {
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "transcript_path": "C:\\home\\.claude\\projects\\C--work-payroll\\00000000-0000-4000-8000-000000000001.jsonl",
+    "cwd": "C:\\work\\payroll",
+    "prompt_id": "00000000-0000-4000-8000-000000000002",
+    "permission_mode": "default",
+    "hook_event_name": "UserPromptSubmit",
+    "prompt": "Which colour is this? One word.",
+    "attachments": [
+      {
+        "type": "image",
+        "media_type": "image/png",
+        "file_path": "C:\\home\\.claude\\projects\\C--work-payroll\\00000000-0000-4000-8000-000000000003\\tool-results\\image-1.png"
+      }
+    ]
+  }
+}

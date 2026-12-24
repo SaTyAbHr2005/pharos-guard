@@ -1,0 +1,38 @@
+{
+  "captured": {
+    "version": "2.1.357",
+    "date": "2026-12-24",
+    "changed": "names, paths and IDs were replaced"
+  },
+  "message": {
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "transcript_path": "C:\\home\\.claude\\projects\\C--work-payroll\\00000000-0000-4000-8000-000000000001.jsonl",
+    "cwd": "C:\\work\\payroll",
+    "prompt_id": "00000000-0000-4000-8000-000000000002",
+    "permission_mode": "default",
+    "effort": {
+      "level": "medium"
+    },
+    "model": "claude-haiku-5-5",
+    "context_window": {
+      "context_window_size": 1000000
+    },
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Grep",
+    "tool_input": {
+      "pattern": "milk",
+      "glob": "*.txt",
+      "output_mode": "content"
+    },
+    "tool_response": {
+      "mode": "content",
+      "numFiles": 0,
+      "filenames": [],
+      "content": "hr\\pay.txt:1:milk money\nnotes.txt:1:buy milk",
+      "numLines": 2,
+      "totalLines": 2
+    },
+    "tool_use_id": "toolu_01Example",
+    "duration_ms": 60
+  }
+}

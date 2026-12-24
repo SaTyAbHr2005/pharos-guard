@@ -1,0 +1,42 @@
+{
+  "captured": {
+    "version": "2.1.357",
+    "date": "2026-12-24",
+    "changed": "names, paths and IDs were replaced"
+  },
+  "message": {
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "transcript_path": "C:\\home\\.claude\\projects\\C--work-payroll\\00000000-0000-4000-8000-000000000001.jsonl",
+    "cwd": "C:\\work\\payroll",
+    "prompt_id": "00000000-0000-4000-8000-000000000002",
+    "permission_mode": "default",
+    "effort": {
+      "level": "medium"
+    },
+    "model": "claude-haiku-5-5",
+    "context_window": {
+      "context_window_size": 1000000
+    },
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Read",
+    "tool_input": {
+      "file_path": "C:\\work\\payroll\\red.png"
+    },
+    "tool_response": {
+      "type": "image",
+      "file": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC",
+        "type": "image/png",
+        "originalSize": 75,
+        "dimensions": {
+          "originalWidth": 8,
+          "originalHeight": 8,
+          "displayWidth": 8,
+          "displayHeight": 8
+        }
+      }
+    },
+    "tool_use_id": "toolu_01Example",
+    "duration_ms": 27
+  }
+}

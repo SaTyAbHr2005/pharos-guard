@@ -1,0 +1,18 @@
+{
+  "captured": {
+    "version": "2.1.357",
+    "date": "2026-12-24",
+    "changed": "names, paths and IDs were replaced"
+  },
+  "message": {
+    "session_id": "00000000-0000-4000-8000-000000000009",
+    "transcript_path": "C:\\home\\.claude\\projects\\C--work-payroll\\00000000-0000-4000-8000-000000000009.jsonl",
+    "cwd": "C:\\work\\payroll",
+    "hook_event_name": "SessionStart",
+    "source": "fork",
+    "seconds_since_last_response": 1,
+    "context_tokens": 5415,
+    "prompt_cache_likely_expired": false,
+    "estimated_cache_write_usd": 0.0011
+  }
+}

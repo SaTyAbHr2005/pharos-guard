@@ -1,0 +1,31 @@
+{
+  "captured": {
+    "version": "2.1.357",
+    "date": "2026-12-24",
+    "changed": "names, paths and IDs were replaced"
+  },
+  "message": {
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "transcript_path": "C:\\home\\.claude\\projects\\C--work-payroll\\00000000-0000-4000-8000-000000000001.jsonl",
+    "cwd": "C:\\work\\payroll",
+    "prompt_id": "00000000-0000-4000-8000-000000000002",
+    "permission_mode": "default",
+    "effort": {
+      "level": "medium"
+    },
+    "model": "claude-haiku-5-5",
+    "context_window": {
+      "context_window_size": 1000000
+    },
+    "hook_event_name": "PostToolUseFailure",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "ls no-such-folder",
+      "description": "List contents of no-such-folder once"
+    },
+    "tool_use_id": "toolu_01Example",
+    "error": "Exit code 2\nls: cannot access 'no-such-folder': No such file or directory",
+    "is_interrupt": false,
+    "duration_ms": 584
+  }
+}
