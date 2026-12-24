@@ -446,7 +446,7 @@ Servers for development: PostgreSQL 18.7, NATS 2.15.4, ClickHouse 26.8.74.6 (lon
 
 Versions and licences were looked up in the npm registry on 24 December 2026. Only the first three groups are part of the running dashboard.
 
-**Why Astryx:** it is plain CSS with tokens, so it works with a strict content security policy, and it needs no other package at run time except `@stylexjs/stylex`.
+**Why Astryx:** it is plain CSS with tokens, so it works with a strict content security policy. One fixed rule that its lists add has to be allowed by its hash. It needs no other package at run time except `@stylexjs/stylex`.
 
 **Risk:** it is younger than a year and below version 1.0, and it changes every few weeks. So the version is pinned exactly, and only `dashboard/src/ui/` imports it. Another library can then replace it in one place.
 
@@ -459,6 +459,8 @@ Versions and licences were looked up in the npm registry on 24 December 2026. On
 **Why:** the dashboard shows text that an attacker may have written (T-15). If such a text ever ran as a script, a token in the browser could be stolen and used from anywhere.
 
 **Meaning:** the browser talks only to the dashboard, and the dashboard calls the API from its own server. The tokens of a person are in a cookie that is encrypted with a key of the dashboard, that scripts cannot read (`HttpOnly`) and that other sites cannot use (`SameSite`). The dashboard has no database and no rights of its own: what a person may see is decided by the API alone, from the person's token.
+
+**One exception:** when a person signs out, the ID token goes through the browser to the login service, as OpenID Connect [asks for it](https://openid.net/specs/openid-connect-rpinitiated-1_0.html). It says who the person is, and the API does not accept it.
 
 **Cost:** every page needs the server of the dashboard. A static website is not possible.
 

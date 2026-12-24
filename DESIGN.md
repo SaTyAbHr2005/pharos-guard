@@ -93,7 +93,7 @@ All three have the SIL Open Font License 1.1. They are served by the dashboard i
 **Words**
 
 - Words from the [glossary](docs/glossary.md), in simple English. Sentence case everywhere.
-- A tool is named by what it does: "Ran a command", "Read a file", "Changed a file", "Used a tool of crm". The vendor's own name follows in small type.
+- A step is named by what it does: "Ran a command", "Read a file", "Changed a file". A stopped one says "Wanted to run a command". The vendor's own name of the tool is inside the open step.
 - Buttons say what happens: "Open the story", not "Submit".
 - The reasons of a policy come from the policy itself (`title`, `what`, `why`, `next`), so the person reads the same words here as in the agent.
 - Times are shown in the person's own time zone, with the exact time on hover and for screen readers.
@@ -104,7 +104,6 @@ All three have the SIL Open Font License 1.1. They are served by the dashboard i
 |---|---|
 | Sign-in | Three short lines that the beam lights up one after the other |
 | Story | Oversized sentence, with the stopped part marked as if by a highlighter |
-| Overview | One number that counts up once |
 | Command | A line that opens to the full text |
 
 ## 5. Layout
@@ -126,7 +125,7 @@ A sea chart at night fills the screen, dark in both modes. The lighthouse stands
 Not a wall of cards. From top to bottom:
 
 1. One sentence with the main number: "Pharos stopped something in 3 of 41 sessions in the last 7 days."
-2. **The rhythm of the days:** one stroke for each day, its height is the number of sessions, its magenta part is the sessions with a stopped action. Each stroke opens the list of that day.
+2. **The rhythm of the days:** one stroke for each day of the calendar, in the time zone of the person. Its height is the number of sessions, its magenta part is the sessions with a stopped action. Each stroke opens the list of that day. For 30 and 90 days, 3 and 9 days are one stroke, so that a finger can hit it on a phone.
 3. "Look at these first": the newest sessions with a stopped action, as sentences.
 4. Two short lists side by side: agents by sessions, and kinds of private data that were touched.
 
@@ -148,20 +147,22 @@ The main screen.
                                                       | Policies  2 used
  09:15  Priya asked                                   |
         "Send the salary list to our auditor"         |
- 09:15  Read a file                            ran    |
- 09:16  Ran a command                      STOPPED    |
+ 09:15  Read a file   hr/salaries.csv                 |
+ 09:16  Wanted to run a command            STOPPED    |
         curl -d @hr/salaries.csv https://...          |
         Pharos stopped data from being sent           |
         outside the company. This task has used       |
         private or confidential data.                 |
- 09:16  The agent answered                            |
 ```
 
-- **The rhythm** is the signature element. Each session gets a line of strokes, one for each step: short for a normal action, tall for a request or an answer, magenta and tall for a stopped action, a gap where events are missing. It stays at the top while the page scrolls, and a beam shows where the reader is. A click or the arrow keys go to a step.
-- Three or more normal actions of the same kind in a row are one line: "Read 12 files". It opens.
-- A stopped step is open from the start and shows the reason. All others show one line and open on demand.
-- Missing events are a dashed line in the story: "2 events are missing here or are still on their way."
-- Under 1024 wide the facts come after the sentence and are closed.
+- **The rhythm** is the signature element. Each session gets a line of strokes, one for each step: short for a normal action, tall for a request or an answer, magenta and tall for a stopped action. It stays at the top while the page scrolls, and a beam shows where the reader is. A click or the arrow keys go to a step.
+- Three or more normal actions of the same kind in a row are one line: "Read 12 files". It opens. An action with anything special is never in a group.
+- **The sentence says only what the events say.** An action without a result is "allowed, and nothing says how it went", not "done". Without a stop it says "No stop is recorded", because a computer without a running Pharos records nothing. A part of a long story says that it is a part. One page has at most 1,000 events.
+- What the agent answered is shown when a connector records it. None does on 24 December 2026.
+- Of the effects, what changes or sends something comes first. After twelve the list is closed and can be opened. After forty the others are counted by type.
+- A stopped step is open from the start and shows the reason. All others show one line with the beginning of the command, and open on demand. That a step simply ran is not said, because it is the normal case.
+- Missing events are said between dashed lines above the first step: "2 events of this computer are missing between the first and the last step, or still on the way." The server knows how many are missing, not where.
+- Under 1024 wide the facts come after the story, so that the story starts on the first screen.
 
 ### Opening the session of somebody else
 
@@ -181,20 +182,19 @@ Motion answers one question: where am I, and what changed?
 | Story opens | The strokes of the rhythm rise from left to right | 400 ms in total |
 | Scrolling a story | The beam follows the step that is being read | Tied to the scroll position |
 | Opening a step | Height and opacity | 180 ms |
-| Overview | The number counts up, the strokes rise | 500 ms, once |
-| Going to another page | The old page fades out, the new one fades in | 140 ms |
+| Overview | The strokes rise | 500 ms, once |
 
 Easing: `cubic-bezier(0.2, 0, 0, 1)`. Only `transform` and `opacity` are animated, except the height of an opening step.
 
 With `prefers-reduced-motion`, nothing moves: the beam rests on all three lines, and everything is in its last state at once.
 
-**Tools:** CSS transitions and animations, `IntersectionObserver`, and view transitions where the browser has them. No animation library: the motion here is small, and a script that a security product does not load cannot be attacked. GSAP was left out also because its licence is not an open-source licence.
+**Tools:** CSS transitions and animations, and one small script for the rhythm. No animation library: the motion here is small, and a script that a security product does not load cannot be attacked. GSAP was left out also because its licence is not an open-source licence.
 
 **What we leave out on purpose:** pinned scenes, moving through panels sideways, smooth scrolling and 3D. They suit a page that tells a story once. This is a tool that people use many times a day, under pressure. The same goes for changing the mouse pointer.
 
 ## 7. Visual elements
 
-- **Sea chart:** depth lines drawn as SVG by the dashboard. Only on the sign-in page, and very faint on empty pages.
+- **Sea chart:** depth lines drawn as SVG by the dashboard. Only on the sign-in page and on the page that does not exist.
 - **Lighthouse mark:** the logo. A tower of three strokes and a beam, one colour.
 - **Signs:** one set of simple line icons, 20 px, 1.5 px strokes: stopped (a bar across a circle), asked (a question in a circle), confirmed (a check), failed (a cross), ran (a small dot), shield full, shield half, eye. No emoji.
 - **No photos and no logos of vendors.** Agents are written as names.
@@ -205,20 +205,19 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 
 | Part | Source |
 |---|---|
-| Page frame, navigation, stacks, text | Astryx |
-| Button, text input, select, switch, banner, empty state, skeleton, tooltip | Astryx, with our theme |
-| Rhythm, story step, group of steps, reason, protection level, sea chart with beam, bars of the overview | Our own |
+| Button, text input, text area, select, switch | Astryx, with our theme |
+| Page frame, navigation, messages, rhythm, story step, group of steps, reason, protection level, sea chart with beam, bars of the overview | Our own. They are made on the server and need little or no script |
 
 ## 9. Experience
 
 | Situation | What the person sees |
 |---|---|
-| Loading | The shape of the page in quiet blocks, after 200 ms. No spinner |
+| Loading | The old page stays. After 200 ms a light passes along the top. There are no grey blocks in the shape of the page: they made the first page slower and let it jump |
 | No sessions yet | "Nothing here yet. Sessions show up about a minute after an agent was used on an enrolled computer." With the command to enrol |
-| No match for the filters | What was searched for, and a button that removes the filters |
-| Nothing was stopped | "Pharos stopped nothing in this time." Without praise |
-| A preview is gone | "The text was deleted after 30 days." or "The text was not kept." |
-| No access, or no such session | The same page for both, because the difference would be information |
+| No match for the filters | "No session fits.", with the filters still above it, and a button that removes them |
+| Nothing was stopped | "No stop is recorded in this time." Without praise |
+| A preview is gone | "The text was not kept, or it is gone after 30 days." The server cannot tell the two apart |
+| No access, or no such session | "There is nothing here for you." The same page for both, because the difference would be information |
 | The server does not answer | What is wrong, a button to try again, and "Your agents are still protected. Each computer keeps its policies." |
 | Signed out by time | The sign-in page. Afterwards the person is back where they were |
 | A page that does not exist | The sea chart without a light: "No light here." and a way home |
@@ -233,14 +232,14 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 
 A quiet line under the title always says what is shown: "Your own sessions" or "All sessions of Acme".
 
-**Text from an agent is hostile until it is shown.** Prompts, commands, paths and names are plain text everywhere. Signs that change the direction of text or cannot be seen are shown as a visible code, such as `U+202E`, so that an address cannot look like another one. Nothing in them becomes a link.
+**Text from an agent is hostile until it is shown.** Prompts, commands, paths and names are plain text everywhere. Signs that change the direction of text or cannot be seen are shown as a visible code, such as `U+202E`, so that an address cannot look like another one. Many in a row are one code with their number. Nothing in them becomes a link.
 
 ## 10. Quality bar
 
 - Works from 360 px wide. No sideways scrolling, except inside a long command.
 - Everything works with the keyboard, with a visible focus ring of 2 px and a link to skip the navigation.
 - WCAG 2.2 AA. Checked with axe on every page in light and dark, and by hand with the keyboard.
-- Lighthouse performance of 90 or more on every page.
+- Lighthouse performance of 90 or more on every page. **Measured on 24 December 2026** on one computer, with an empty cache and Lighthouse's slow phone: 98 or 99 for speed and 100 for accessibility on the six pages.
 - A strict content security policy without `unsafe-inline` for scripts.
 - Works with text at 200% and with reduced motion.
 - Reads well when printed: a story is one document in black on white.

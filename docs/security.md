@@ -42,8 +42,8 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-11 | Fake or changed events | A key for each device, signed batches, sequence numbers | M9 |
 | T-12 | A forged or old policy bundle | Signatures, version numbers that only go up, two people to publish | M9, M22 |
 | T-13 | One company sees another's data | Company ID on every record, enforced by the database, tested on every endpoint | M9 |
-| T-14 | An insider reads colleagues' prompts | Redacted by default, reason required, every view logged | M10, M21 |
-| T-15 | Harmful text in an event attacks the dashboard | Shown as plain text only, strict content security policy | M10 |
+| T-14 | An insider reads colleagues' prompts | Redacted by default, reason required, every view logged. The dashboard loads nothing of the text before the reason is given | M10, M21 |
+| T-15 | Harmful text in an event attacks the dashboard | Shown as plain text only, strict content security policy with a new nonce for each page. The browser never gets a token (D-037). Letters that hide or turn text around are shown as a code | M10 |
 | T-16 | Harmful text in an event attacks a model | The model has no tools and cannot change a verdict | M16, M31 |
 | T-17 | An MCP server changes a tool after it was trusted | The tool's hash changes, and it is hidden | M7 |
 | T-18 | A token is passed on to the wrong server | Each server has its own token. The agent's token is never forwarded | M7 |
@@ -187,6 +187,20 @@ Checked on 24 December 2026. All versions are pinned in `server/requirements.txt
 | `nats-py` | 2.17.0 | Apache-2.0 | The queue |
 | `httpx`, `anyio` | 0.28.1, 4.16.0 | BSD, MIT | ClickHouse, login services, `pharos-decision` |
 | `PyJWT`, `cryptography` | 2.15.1, 51.0.1 | MIT, Apache-2.0 or BSD | Tokens and signatures |
+| `tzdata` | 2025.3 | Apache-2.0 | Names of time zones, also the old ones that browsers use |
+
+### Packages of the dashboard
+
+Checked on 24 December 2026. All versions are pinned exactly, and `npm audit` found no known fault. Install scripts of packages are switched off (`npm ci --ignore-scripts`).
+
+| Package | Version | Licence | For |
+|---|---|---|---|
+| `next`, `react`, `react-dom` | 16.5.3, 19.3.1, 19.3.1 | MIT | Pages |
+| `@astryxdesign/core`, `@astryxdesign/theme-neutral`, `@stylexjs/stylex` | 0.7.34, 0.7.34, 0.19.2 | MIT | Form controls (D-036) |
+| `openid-client`, `jose` | 6.9.1, 6.3.1 | MIT | Sign-in and encrypted cookies |
+| `@fontsource-variable/*` | 5.3.1 | OFL-1.1 | Three fonts, served by the dashboard |
+
+The command-line tool of Astryx is not a part of the project, because one of its packages has known faults.
 
 ## 8. Checklist before a module is Done
 

@@ -53,7 +53,8 @@ The last column says which module adds each command. A command exists only when 
 | The same, while its parts are killed | `py -3.11 -m pytest -s server/tests/live/test_failures.py -m failures`. It stops containers of the development services, and takes about 40 seconds | M9 |
 | The images of the server | `py -3.11 scripts/dev.py images`, then `py -3.11 scripts/try_images.py` | M9 |
 | Python SDK | `py -3.11 -m pytest sdk/python/tests`. It needs Go, because it starts a real edge in a pretend home folder. The first time, `py -3.11 -m pip install -r sdk/python/requirements-dev.txt` | M8 |
-| Dashboard | `npm test` in `dashboard/` | M10 |
+| Dashboard, its words and its sign-in | `npm test` in `dashboard/` | M10 |
+| Dashboard in a real browser, wide and 360 px, light and dark, with axe | While `dev.py serve` runs: `npm run build`, then `npm run browser` in `dashboard/`. It takes about 40 seconds. On Windows it uses the installed Edge | M10 |
 | Benchmarks | Written in M17 | M17 |
 
 - On Linux, use `python3.11` instead of `py -3.11`.

@@ -2,7 +2,7 @@
 
 One place to see what people ask AI agents and what the agents do, to stop risky actions, and to explain why in plain words. It is designed for many agents, not for one vendor.
 
-> **Status: early.** Pharos works on your own machine with Claude Code, OpenAI Codex, agents that use MCP, and agents that you build in Python. A server for a whole company runs too, but it has no dashboard yet. The [plan](docs/plan.md) shows what is built.
+> **Status: early.** Pharos works on your own machine with Claude Code, OpenAI Codex, agents that use MCP, and agents that you build in Python. A server for a whole company and a dashboard to read the sessions run too. The [plan](docs/plan.md) shows what is built.
 
 ## What it is for
 
@@ -123,10 +123,10 @@ The [README of the Python kit](sdk/python/README.md) shows how to use it in your
 
 ### Run the server on your computer
 
-You need Docker. This starts PostgreSQL, NATS, ClickHouse and Keycloak with two pretend companies, and shows their IDs:
+You need Docker, and [Node.js](https://nodejs.org) for the dashboard. This starts PostgreSQL, NATS, ClickHouse and Keycloak with two pretend companies, and shows their IDs:
 
 ```powershell
-py -3.11 -m pip install -r server/requirements.txt
+py -3.11 -m pip install -r server/requirements-dev.txt
 ```
 
 ```powershell
@@ -151,7 +151,21 @@ Then connect your computer with the ID of `acme`. Sign in as `priya`. The passwo
 ./bin/pharos-edge enroll http://127.0.0.1:47615 <company ID>
 ```
 
-Start Pharos again after that. `pharos-edge status` shows the server and the number of its policies. There is no screen for the stories yet, only the [API](docs/contracts.md#14-server-api).
+Start Pharos again after that. `pharos-edge status` shows the server and the number of its policies.
+
+To look at the sessions, start the dashboard in one more window. It is on `http://127.0.0.1:47618`, and it asks for the ID of the company:
+
+```powershell
+py -3.11 scripts/dev.py dashboard
+```
+
+To see it with content before you connect a computer, send some made-up sessions first:
+
+```powershell
+py -3.11 scripts/demo.py
+```
+
+`priya` and `leo` see only their own sessions. `sam` is in the security team, sees all sessions, and has to give a reason before opening one of somebody else.
 
 To work without the server again, stop Pharos, delete `server.json`, `server-keys.json` and `bundle.json` in the folder `.pharos` in your home folder, and start it again.
 
