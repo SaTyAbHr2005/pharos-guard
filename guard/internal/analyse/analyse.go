@@ -195,6 +195,7 @@ func (r *reader) tool(tool contracts.Tool) {
 	}
 	if tool.Kind == "function" && tool.Declared != nil {
 		r.stated(tool.Name, tool.Declared.Effects, tool.Declared.Labels)
+		r.startupFiles(tool.Input)
 		return
 	}
 	if tool.Kind == "sub_agent" {
