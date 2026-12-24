@@ -252,6 +252,7 @@ func TestUnreadableMessages(t *testing.T) {
 		"input is text":    captured(t, "pre_shell", map[string]any{"tool_input": "marker"}),
 		"no prompt":        captured(t, "prompt", map[string]any{"prompt": nil}),
 		"a long name":      captured(t, "pre_shell", map[string]any{"tool_name": strings.Repeat("x", 300)}),
+		"a long session":   captured(t, "pre_shell", map[string]any{"session_id": strings.Repeat("x", 300)}),
 		"huge":             []byte(`{"a":"` + strings.Repeat("x", hooks.MaxMessage) + `"}`),
 	} {
 		message, err := Read(data, device, time.Now())

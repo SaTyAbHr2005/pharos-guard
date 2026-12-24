@@ -32,7 +32,7 @@ func (r *reader) patch(text string) {
 			}
 			types = []string{"write"}
 		}
-		if strings.Contains(place, "://") || strings.HasPrefix(place, "./file:") || place == "./" {
+		if strings.HasPrefix(place, "./file:") || place == "./" {
 			r.unreadable = true
 			return
 		}
