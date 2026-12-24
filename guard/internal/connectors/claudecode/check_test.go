@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
 )
 
 // inEmptyFolders keeps a test away from the real settings.
@@ -35,7 +37,7 @@ func TestCheck(t *testing.T) {
 		}
 	}
 	want("2.1.357", "", "partly_protected", "unknown", "unknown", "unknown")
-	if _, err := Install(user, program); err != nil {
+	if _, err := Layout.Install(user, program); err != nil {
 		t.Fatal(err)
 	}
 	want("", "user", "partly_protected", "unknown", "unknown", "no")
@@ -48,7 +50,7 @@ func TestCheck(t *testing.T) {
 	}
 	// Nobody has tried this one yet, so it must not say "protected".
 	want("2.1.357", "managed", "partly_protected", "yes", "yes", "unknown")
-	if err := InstallManaged(program); !errors.Is(err, ErrInstalled) {
+	if err := InstallManaged(program); !errors.Is(err, hooks.ErrInstalled) {
 		t.Errorf("a second time: %v", err)
 	}
 	if err := InstallManaged(program + "2"); err != nil {
@@ -57,16 +59,16 @@ func TestCheck(t *testing.T) {
 	if err := UninstallManaged(); err != nil {
 		t.Fatal(err)
 	}
-	if err := UninstallManaged(); !errors.Is(err, ErrNotInstalled) {
+	if err := UninstallManaged(); !errors.Is(err, hooks.ErrNotInstalled) {
 		t.Errorf("a second time: %v", err)
 	}
 	want("2.1.357", "user", "partly_protected", "yes", "yes", "no")
 	// The hooks are there, but they start something else, or nothing.
 	for _, wrong := range []string{filepath.Join(filepath.Dir(program), "other.exe"), program + "3", `\\server\share\pharos-edge.exe`, "pharos-edge"} {
-		if err := Uninstall(user, nil); err != nil {
+		if err := Layout.Uninstall(user, nil); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Install(user, wrong); err != nil {
+		if _, err := Layout.Install(user, wrong); err != nil {
 			t.Fatal(err)
 		}
 		want("2.1.357", "", "partly_protected", "unknown", "unknown", "unknown")
@@ -98,7 +100,7 @@ func TestOlder(t *testing.T) {
 		{"2.1.331", "2.1.332", true}, {"2.1.332", "2.1.332", false}, {"2.1.1000", "2.1.332", false}, {"2.1.99", "2.1.332", true},
 		{"2.0.400", "2.1.332", true}, {"3.0.0", "2.1.332", false}, {"10.0.0", "9.9.9", false},
 	} {
-		if got := Older(test.a, test.b); got != test.want {
+		if got := hooks.Older(test.a, test.b); got != test.want {
 			t.Errorf("%s and %s: got %v", test.a, test.b, got)
 		}
 	}

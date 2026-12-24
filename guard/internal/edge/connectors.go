@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/claudecode"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
@@ -42,7 +42,7 @@ func (e *Edge) saw(agent contracts.Agent) *contracts.Message {
 	if len(seen) < maxVersions {
 		seen[*agent.Version] = time.Now()
 	}
-	if !claudecode.Older(*agent.Version, known.minimum) {
+	if !hooks.Older(*agent.Version, known.minimum) {
 		return nil
 	}
 	// The text is in docs/contracts.md, section 11.
@@ -59,7 +59,7 @@ func (e *Edge) connectorStatus() []ConnectorStatus {
 	oldest := map[string]*string{}
 	for id, seen := range e.versions {
 		for version, at := range seen {
-			if time.Since(at) <= versionTime && (oldest[id] == nil || claudecode.Older(version, *oldest[id])) {
+			if time.Since(at) <= versionTime && (oldest[id] == nil || hooks.Older(version, *oldest[id])) {
 				oldest[id] = &version
 			}
 		}

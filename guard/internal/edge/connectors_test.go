@@ -69,7 +69,7 @@ func TestChangesOfAConnector(t *testing.T) {
 		}
 	}
 	look(s.Edge, "")
-	record, err := claudecode.Install(settings, pretendProgram(t))
+	record, err := claudecode.Layout.Install(settings, pretendProgram(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestChangesOfAConnector(t *testing.T) {
 		t.Fatal(err)
 	}
 	look(again, "") // it was recorded before the restart
-	if err := claudecode.Uninstall(settings, &record); err != nil {
+	if err := claudecode.Layout.Uninstall(settings, &record); err != nil {
 		t.Fatal(err)
 	}
 	look(again, `{"connector":"claude_code","change":"removed","protection_level":"monitor_only"}`)
@@ -101,7 +101,7 @@ func TestOldVersions(t *testing.T) {
 	}
 	settings := filepath.Join(t.TempDir(), "settings.json")
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Dir(settings))
-	if _, err := claudecode.Install(settings, pretendProgram(t)); err != nil {
+	if _, err := claudecode.Layout.Install(settings, pretendProgram(t)); err != nil {
 		t.Fatal(err)
 	}
 	status := s.connectorStatus()

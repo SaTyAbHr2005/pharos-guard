@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/claudecode"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/edge"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
 )
@@ -46,7 +47,7 @@ func install(ctx context.Context, scope string, out io.Writer) error {
 		where, err = installForUser(program)
 	}
 	switch {
-	case errors.Is(err, claudecode.ErrInstalled):
+	case errors.Is(err, hooks.ErrInstalled):
 		fmt.Fprintln(out, "Claude Code already asks Pharos. Nothing was changed.")
 	case err != nil:
 		return err
@@ -56,7 +57,7 @@ func install(ctx context.Context, scope string, out io.Writer) error {
 	switch version := installedVersion(ctx); {
 	case version == "":
 		fmt.Fprintf(out, "Pharos could not find the version of Claude Code. It needs %s or later.\n", claudecode.MinimumVersion)
-	case claudecode.Older(version, claudecode.MinimumVersion):
+	case hooks.Older(version, claudecode.MinimumVersion):
 		fmt.Fprintf(out, "Claude Code %s is too old, so some actions do not reach Pharos. Update it to %s or later.\n",
 			version, claudecode.MinimumVersion)
 	}
@@ -79,16 +80,16 @@ func installForUser(program string) (string, error) {
 	if _, err := local.Open(folder); err != nil {
 		return "", err
 	}
-	if found, all := claudecode.Installed(path); all && found == program {
-		return path, claudecode.ErrInstalled
+	if found, all := claudecode.Layout.Installed(path); all && found == program {
+		return path, hooks.ErrInstalled
 	}
-	record, err := claudecode.Install(path, program)
-	if errors.Is(err, claudecode.ErrInstalled) {
+	record, err := claudecode.Layout.Install(path, program)
+	if errors.Is(err, hooks.ErrInstalled) {
 		// For another copy of the program, or somebody changed the hooks.
 		if err := uninstallForUser(folder, path); err != nil {
 			return path, err
 		}
-		record, err = claudecode.Install(path, program)
+		record, err = claudecode.Layout.Install(path, program)
 	}
 	if err != nil {
 		return path, err
@@ -98,7 +99,7 @@ func installForUser(program string) (string, error) {
 		err = local.SaveNote(folder, noteFor(path), data)
 	}
 	if err != nil {
-		return path, errors.Join(err, claudecode.Uninstall(path, &record))
+		return path, errors.Join(err, claudecode.Layout.Uninstall(path, &record))
 	}
 	return path, nil
 }
@@ -137,7 +138,7 @@ func uninstall(_ context.Context, scope string, out io.Writer) error {
 		}
 		err = uninstallForUser(folder, path)
 	}
-	if errors.Is(err, claudecode.ErrNotInstalled) {
+	if errors.Is(err, hooks.ErrNotInstalled) {
 		fmt.Fprintln(out, "Claude Code does not ask Pharos. Nothing was changed.")
 		return nil
 	}
@@ -149,16 +150,16 @@ func uninstall(_ context.Context, scope string, out io.Writer) error {
 }
 
 func uninstallForUser(folder, path string) error {
-	var record *claudecode.Record
+	var record *hooks.Record
 	data, err := local.ReadNote(folder, noteFor(path))
 	if err == nil && data != nil {
-		var found claudecode.Record
+		var found hooks.Record
 		if json.Unmarshal(data, &found) == nil {
 			record = &found
 		}
 	}
 	// Without a record, only the hooks of Pharos are taken out.
-	if err := claudecode.Uninstall(path, record); err != nil {
+	if err := claudecode.Layout.Uninstall(path, record); err != nil {
 		return err
 	}
 	if data == nil {

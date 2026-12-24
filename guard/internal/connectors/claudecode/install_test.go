@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
 )
 
 const program = `C:\Program Files\Pharos\pharos-edge.exe`
@@ -38,7 +40,7 @@ func content(t testing.TB, path string) string {
 func meaning(t testing.TB, text string) map[string]any {
 	t.Helper()
 	var value map[string]any
-	if err := json.Unmarshal([]byte(strings.TrimPrefix(text, byteOrderMark)), &value); err != nil {
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(text, "\ufeff")), &value); err != nil {
 		t.Fatalf("%v in %s", err, text)
 	}
 	return value
@@ -55,7 +57,7 @@ func withoutOurs(t testing.TB, text string) map[string]any {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if ours(raw) < 0 {
+			if !strings.Contains(string(raw), ID) {
 				left = append(left, one)
 			}
 		}
@@ -92,24 +94,24 @@ func TestInstallAndUninstall(t *testing.T) {
 	for name, before := range settingsTexts {
 		t.Run(name, func(t *testing.T) {
 			path := settingsFile(t, before)
-			record, err := Install(path, program)
+			record, err := Layout.Install(path, program)
 			if err != nil {
 				t.Fatal(err)
 			}
 			after := content(t, path)
-			if found, all := Installed(path); !all || found != program {
+			if found, all := Layout.Installed(path); !all || found != program {
 				t.Fatalf("installed is %q, %v in\n%s", found, all, after)
 			}
-			if strings.TrimSpace(strings.TrimPrefix(before, byteOrderMark)) != "" {
+			if strings.TrimSpace(strings.TrimPrefix(before, "\ufeff")) != "" {
 				want := withoutOurs(t, before)
 				if got := withoutOurs(t, after); !reflect.DeepEqual(got, want) {
 					t.Errorf("other settings changed:\n got %v\nwant %v", got, want)
 				}
 			}
-			if _, err := Install(path, program); !errors.Is(err, ErrInstalled) || content(t, path) != after {
+			if _, err := Layout.Install(path, program); !errors.Is(err, hooks.ErrInstalled) || content(t, path) != after {
 				t.Errorf("a second time: %v", err)
 			}
-			if err := Uninstall(path, &record); err != nil {
+			if err := Layout.Uninstall(path, &record); err != nil {
 				t.Fatal(err)
 			}
 			if got := content(t, path); got != before {
@@ -121,20 +123,20 @@ func TestInstallAndUninstall(t *testing.T) {
 
 func TestInstallWithoutAFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "new", ".claude", "settings.json")
-	record, err := Install(path, program)
+	record, err := Layout.Install(path, program)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if text := content(t, path); !strings.HasPrefix(text, "{\n  \"hooks\": {\n    \"SessionStart\": [\n      {\n        \"matcher\"") || !strings.HasSuffix(text, "}\n") {
 		t.Errorf("it does not look nice:\n%s", text)
 	}
-	if err := Uninstall(path, &record); err != nil {
+	if err := Layout.Uninstall(path, &record); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the file is still there: %v", err)
 	}
-	if err := Uninstall(path, &record); !errors.Is(err, ErrNotInstalled) {
+	if err := Layout.Uninstall(path, &record); !errors.Is(err, hooks.ErrNotInstalled) {
 		t.Errorf("a second time: %v", err)
 	}
 }
@@ -144,7 +146,7 @@ func TestUninstallAfterOtherChanges(t *testing.T) {
 	for name, before := range settingsTexts {
 		for _, withRecord := range []bool{true, false} {
 			path := settingsFile(t, before)
-			record, err := Install(path, program)
+			record, err := Layout.Install(path, program)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -158,18 +160,18 @@ func TestUninstallAfterOtherChanges(t *testing.T) {
 			if !withRecord {
 				given = nil
 			}
-			if err := Uninstall(path, given); err != nil {
+			if err := Layout.Uninstall(path, given); err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
 			got, want := meaning(t, content(t, path)), map[string]any{}
-			if strings.TrimSpace(strings.TrimPrefix(before, byteOrderMark)) != "" {
+			if strings.TrimSpace(strings.TrimPrefix(before, "\ufeff")) != "" {
 				want = meaning(t, before)
 			}
 			want["added"] = map[string]any{"by": "a person"}
 			if withRecord && !reflect.DeepEqual(got, want) {
 				t.Errorf("%s:\n got %v\nwant %v", name, got, want)
 			}
-			if _, all := Installed(path); all || strings.Contains(content(t, path), "pharos") {
+			if _, all := Layout.Installed(path); all || strings.Contains(content(t, path), "pharos") {
 				t.Errorf("%s: something is left: %s", name, content(t, path))
 			}
 		}
@@ -180,10 +182,10 @@ func TestSettingsThatPharosDoesNotTouch(t *testing.T) {
 	for name, text := range map[string]string{
 		"not JSON": "hello marker", "a comment": "{\n  // marker\n}", "a list": "[]", "cut off": `{"a": "marker`, "a name twice": `{"a":1,"a":2}`,
 		"hooks is a list": `{"hooks":[]}`, "an event is an object": `{"hooks":{"PreToolUse":{}}}`, "hooks are off": `{"disableAllHooks":true}`,
-		"two values": "{} {}", "huge": `{"a":"` + strings.Repeat("x", maxSettings) + `"}`,
+		"two values": "{} {}", "huge": `{"a":"` + strings.Repeat("x", hooks.MaxSettings) + `"}`,
 	} {
 		path := settingsFile(t, text)
-		if _, err := Install(path, program); err == nil || strings.Contains(err.Error(), "marker") {
+		if _, err := Layout.Install(path, program); err == nil || strings.Contains(err.Error(), "marker") {
 			t.Errorf("%s: %v", name, err)
 		}
 		if content(t, path) != text {
@@ -206,7 +208,7 @@ func TestWeakenedHooksAreNoticed(t *testing.T) {
 		"only for some actions": {`"type":"command"`, `"if":"Bash(git *)","type":"command"`},
 	} {
 		path := settingsFile(t, `{"a":1}`)
-		if _, err := Install(path, program); err != nil {
+		if _, err := Layout.Install(path, program); err != nil {
 			t.Fatal(err)
 		}
 		text := content(t, path)
@@ -220,7 +222,7 @@ func TestWeakenedHooksAreNoticed(t *testing.T) {
 		if err := os.WriteFile(path, []byte(weaker), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, all := Installed(path); all {
+		if _, all := Layout.Installed(path); all {
 			t.Errorf("%s: was not noticed", name)
 		}
 	}
@@ -229,7 +231,7 @@ func TestWeakenedHooksAreNoticed(t *testing.T) {
 // A hook that somebody adds next to the one of Pharos stays, and Pharos goes.
 func TestAnotherHookInTheSameGroup(t *testing.T) {
 	path := settingsFile(t, `{"a":1}`)
-	record, err := Install(path, program)
+	record, err := Layout.Install(path, program)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,10 +240,10 @@ func TestAnotherHookInTheSameGroup(t *testing.T) {
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if found, all := Installed(path); !all || found != program {
+	if found, all := Layout.Installed(path); !all || found != program {
 		t.Errorf("installed is %q, %v", found, all)
 	}
-	if err := Uninstall(path, &record); err != nil {
+	if err := Layout.Uninstall(path, &record); err != nil {
 		t.Fatal(err)
 	}
 	if got := content(t, path); strings.Contains(got, "claude_code") || strings.Count(got, own) != 2 {
@@ -250,16 +252,16 @@ func TestAnotherHookInTheSameGroup(t *testing.T) {
 }
 
 func TestSettingsThatWouldGetTooLarge(t *testing.T) {
-	text := `{"a":"` + strings.Repeat("x", maxSettings-200) + `"}`
+	text := `{"a":"` + strings.Repeat("x", hooks.MaxSettings-200) + `"}`
 	path := settingsFile(t, text)
-	if _, err := Install(path, program); err == nil || content(t, path) != text {
+	if _, err := Layout.Install(path, program); err == nil || content(t, path) != text {
 		t.Errorf("got %v", err)
 	}
 }
 
 func TestDamagedRecord(t *testing.T) {
 	path := settingsFile(t, "{}")
-	record, err := Install(path, program)
+	record, err := Layout.Install(path, program)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,11 +269,11 @@ func TestDamagedRecord(t *testing.T) {
 	for _, cut := range [][2]int{{-1, 5}, {5, 1}, {0, len(text) + 1}} {
 		damaged := record
 		damaged.Cuts = [][2]int{cut}
-		if err := Uninstall(path, &damaged); err == nil || content(t, path) != text {
+		if err := Layout.Uninstall(path, &damaged); err == nil || content(t, path) != text {
 			t.Errorf("%v: %v", cut, err)
 		}
 	}
-	if err := Uninstall(settingsFile(t, "{}"), &record); !errors.Is(err, ErrNotInstalled) {
+	if err := Layout.Uninstall(settingsFile(t, "{}"), &record); !errors.Is(err, hooks.ErrNotInstalled) {
 		t.Errorf("the record of another file: %v", err)
 	}
 }
@@ -280,7 +282,7 @@ func TestDamagedRecord(t *testing.T) {
 // through without any other sign.
 func TestEveryHookIsInstalled(t *testing.T) {
 	path := settingsFile(t, "{}")
-	if _, err := Install(path, program); err != nil {
+	if _, err := Layout.Install(path, program); err != nil {
 		t.Fatal(err)
 	}
 	var got struct {
@@ -326,7 +328,7 @@ func TestManaged(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := settingsFile(t, string(text))
-	if found, all := Installed(path); !all || found != program {
+	if found, all := Layout.Installed(path); !all || found != program {
 		t.Errorf("installed is %q, %v", found, all)
 	}
 	for _, part := range []string{`"allowManagedHooksOnly": true`, `"requiredMinimumVersion": "2.1.332"`, `"CLAUDE_CODE_DISABLE_FILE_MENTIONS": "1"`} {
@@ -411,14 +413,14 @@ func TestAnyLayoutComesBack(t *testing.T) {
 		if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		record, err := Install(path, program)
+		record, err := Layout.Install(path, program)
 		if err != nil {
 			t.Fatalf("round %d: %v in %q", round, err, before)
 		}
-		if _, all := Installed(path); !all {
+		if _, all := Layout.Installed(path); !all {
 			t.Fatalf("round %d: not installed in %q", round, content(t, path))
 		}
-		if err := Uninstall(path, &record); err != nil {
+		if err := Layout.Uninstall(path, &record); err != nil {
 			t.Fatalf("round %d: %v", round, err)
 		}
 		if got := content(t, path); got != before {
@@ -430,7 +432,7 @@ func TestAnyLayoutComesBack(t *testing.T) {
 // Claude Code can write its settings while Pharos installs its hooks.
 func TestSettingsThatChangeAtTheSameMoment(t *testing.T) {
 	path := settingsFile(t, `{"new":1}`)
-	if err := replace(path, []byte(`{"old":1}`), []byte(`{"pharos":1}`)); err == nil || content(t, path) != `{"new":1}` {
+	if err := hooks.Replace(path, []byte(`{"old":1}`), []byte(`{"pharos":1}`), 0o600); err == nil || content(t, path) != `{"new":1}` {
 		t.Errorf("got %v, %s", err, content(t, path))
 	}
 	if files, err := os.ReadDir(filepath.Dir(path)); err != nil || len(files) != 1 {
