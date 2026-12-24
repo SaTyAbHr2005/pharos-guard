@@ -53,7 +53,7 @@ func TestCheckBundle(t *testing.T) {
 		change func(*contracts.Bundle)
 		want   string
 	}{
-		"the built-in policies": {func(*contracts.Bundle) {}, `{"problems":[]}`},
+		"the built-in policies": {func(*contracts.Bundle) {}, `{"problems":[],"policies":[{"id":"base.allow","title":"Allow what no other policy stops","what":null,"why":null,"next":null},{"id":"base.unreadable","title":"Unreadable actions need approval","what":"Pharos stopped this action.",`},
 		"a broken policy":       {func(b *contracts.Bundle) { b.Policies[0].Cedar = "permit (" }, `policy \"base.allow\"`},
 		"a wrong number":        {func(b *contracts.Bundle) { b.BundleVersion = 0 }, "bundle_version"},
 		"the same tool twice": {func(b *contracts.Bundle) {

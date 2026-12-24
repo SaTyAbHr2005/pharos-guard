@@ -60,6 +60,7 @@ type Engine struct {
 // rule is what Pharos reads from the notes of one policy.
 type rule struct {
 	id         string
+	title      string
 	strictness strictness
 	approver   string             // only with needsApproval
 	message    *contracts.Message // nil for a permit without a notice
@@ -122,6 +123,28 @@ func New(policies []contracts.Policy) (*Engine, error) {
 		return nil, errors.Join(problems...)
 	}
 	return engine, nil
+}
+
+// Words is what a policy says to people. The last three are nil without a message.
+type Words struct {
+	ID    string  `json:"id"`
+	Title string  `json:"title"`
+	What  *string `json:"what"`
+	Why   *string `json:"why"`
+	Next  *string `json:"next"`
+}
+
+// Words returns the words of every policy, sorted by ID.
+func (e *Engine) Words() []Words {
+	found := make([]Words, 0, len(e.rules))
+	for _, id := range slices.Sorted(maps.Keys(e.rules)) {
+		one := Words{ID: e.rules[id].id, Title: e.rules[id].title}
+		if message := e.rules[id].message; message != nil {
+			one.What, one.Why, one.Next = &message.What, &message.Why, &message.Next
+		}
+		found = append(found, one)
+	}
+	return found
 }
 
 func byID(a, b contracts.Policy) int { return cmp.Compare(a.ID, b.ID) }
@@ -228,7 +251,7 @@ func readNotes(policy *cedar.Policy) (rule, error) {
 			return rule{}, fmt.Errorf("@%s must have 1 to %d characters", name, limit)
 		}
 	}
-	found := rule{id: string(notes["id"])}
+	found := rule{id: string(notes["id"]), title: string(notes["title"])}
 	if !policyIDPattern.MatchString(found.id) {
 		return rule{}, errors.New("@id may hold only small letters, digits, _ and single dots")
 	}

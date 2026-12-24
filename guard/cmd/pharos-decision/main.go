@@ -80,12 +80,13 @@ func handler(token string, log *slog.Logger) http.Handler {
 			answer(w, http.StatusBadRequest, problem{"The bundle could not be read.", http.StatusBadRequest})
 			return
 		}
-		problems := check(body)
+		problems, words := check(body)
 		// The reasons quote the policies, so only their number is logged.
 		log.Info("checked a bundle", "bytes", len(body), "problems", len(problems))
 		answer(w, http.StatusOK, struct {
-			Problems []string `json:"problems"`
-		}{problems})
+			Problems []string         `json:"problems"`
+			Policies []decision.Words `json:"policies"`
+		}{problems, words})
 	})
 	want := sha256.Sum256([]byte("Bearer " + token))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -110,19 +111,21 @@ func handler(token string, log *slog.Logger) http.Handler {
 	})
 }
 
-// check says why an edge would refuse this bundle. It is empty when it would not.
-func check(data []byte) []string {
+// check says why an edge would refuse this bundle. When it would not, there is no
+// reason, and check returns what the policies say to people.
+func check(data []byte) ([]string, []decision.Words) {
 	bundle, err := contracts.Decode[contracts.Bundle](data)
 	if err != nil {
-		return []string{err.Error()}
+		return []string{err.Error()}, []decision.Words{}
 	}
 	if err := local.CheckSettings(bundle.Settings); err != nil {
-		return []string{err.Error()}
+		return []string{err.Error()}, []decision.Words{}
 	}
-	if _, err := decision.New(bundle.Policies); err != nil {
-		return strings.Split(err.Error(), "\n")
+	engine, err := decision.New(bundle.Policies)
+	if err != nil {
+		return strings.Split(err.Error(), "\n"), []decision.Words{}
 	}
-	return []string{}
+	return []string{}, engine.Words()
 }
 
 type problem struct {
