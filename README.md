@@ -31,6 +31,12 @@ This was [tested in real sessions](docs/testing.md#4-the-marker-test) of Claude 
 
 **For a company there is a server.** People enrol their computer once with the company's own login. From then on the computer gets signed policies from the server and sends what the agents do, without passwords and keys. The server keeps each session as one story, and one company can never see another one. In a test, five parts of it were killed while 10,000 events came in, and each event was stored exactly once.
 
+**There is a dashboard to read it.** Each session is a story that starts with one sentence: what was asked, what the agent did, and what was stopped. The data in these pictures is made up.
+
+![A session story. It says: You asked Claude Code for something. It did 2 things. Pharos stopped 1 action. Below are the steps, and the reason why a command that sends a salary list was stopped.](docs/images/story.png)
+
+![The overview of the security team. It says: Pharos stopped something in 6 of 21 sessions in the last 7 days. Below are one bar for each day and the sessions to look at first.](docs/images/overview.png)
+
 ### Try it
 
 You need Go 1.27.5 or newer and Claude Code 2.1.332 or Codex 0.173.0 or newer. Build the program in the `guard` folder:
