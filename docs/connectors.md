@@ -369,7 +369,7 @@ OpenAI's own page says to treat hooks as a guardrail and not as a complete bound
 
 ## 5. MCP gateway
 
-**Sources:** version 2026-07-28 of the [changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog.md), [tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools.md), [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http.md), [versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning.md), [authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization.md) and [security practices](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices.md), and the [Go SDK](https://github.com/modelcontextprotocol/go-sdk)
+**Sources:** version 2026-07-28 of the [changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog.md), [tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools.md), [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http.md), [versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning.md), [authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization.md) and [security practices](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices.md), and the [Go SDK](https://github.com/modelcontextprotocol/go-sdk). All read on 24 December 2026.
 
 ### Protocol facts
 
@@ -382,6 +382,10 @@ OpenAI's own page says to treat hooks as a guardrail and not as a complete bound
 | HTTP headers | `MCP-Protocol-Version` and `Mcp-Method` on every request, `Mcp-Name` on tool calls. They must match the body, otherwise error `-32020` |
 | Transports | stdio and Streamable HTTP. The old HTTP+SSE transport is deprecated |
 | Older versions | 2025-11-25 and earlier use `initialize` and `Mcp-Session-Id`. The gateway must support both styles |
+| Old local servers | They answer an unknown first request with any error, or not at all. So a client tries `server/discover` and falls back after an error or some time |
+| Requests by a server | Removed in 2026-07-28. A server answers with `resultType` `input_required` instead |
+| Tool names | 1 to 128 of the signs `A-Z a-z 0-9 _ - .` |
+| List of tools | It must not differ between connections. It can differ between logins |
 | Refusing a tool | A result with `isError` set to true reaches the model, so it can correct itself. A protocol error may not. The page gives no rule for policy refusals, so using `isError` is **our choice** |
 | Tool names | Unique only inside one server. A gateway should add a prefix |
 | Tool hints | Clients must treat a server's hints about a tool as untrusted unless the server is trusted |
@@ -399,16 +403,48 @@ OpenAI's own page says to treat hooks as a guardrail and not as a complete bound
 
 ### Pharos design
 
+**Sessions**
+
 - The agent starts `pharos-edge mcp` over stdio. **One gateway process is one session.** This solves the missing session ID. If an agent keeps one process for several conversations, labels last longer than needed, which is the safe direction.
+- Over HTTP, calls with the same agent token belong to one session until 30 minutes pass without a call. Each agent has its own connections to the servers.
 - The gateway asks the running edge for every verdict, through the local API. If the edge does not answer, it uses the same risk rule as the hook command.
-- Over HTTP, calls with the same agent token belong to one session until 30 minutes pass without a call.
-- Tools are shown as `<server>__<tool>`.
-- The name, description and input format of every tool are stored as a hash. If a server changes one, that tool stays hidden until an admin accepts the change.
-- A refused call returns `isError` with the `agent_note`.
+
+**Tools**
+
+- Tools are shown as `<server>__<tool>`. The gateway shows tools only. Prompts and resources of a server are not passed on.
+- The agent gets the name, title, description, both formats and the hints of a tool. A hash of all of these is stored when a server is used for the first time.
+- **A tool that a known server changes or adds is hidden** until the person accepts it with `pharos-edge mcp accept`. The command shows the new text first, and stores exactly what it showed.
+- A tool is also hidden when its name has signs that the MCP page does not list, when a server lists the name twice, when its description is larger than 64 KiB, or when the SDK refuses its format. A server can have at most 1,000 tools.
+- What a tool does comes from the settings ([contracts.md](contracts.md#12-policy-bundle)), never from the server's hints. A tool without settings is stopped, because nobody can be asked here.
+
+**Calls**
+
+- A refused call never reaches the server. The agent gets `isError` with the `agent_note` and the text for the person.
+- Only the name and the arguments go to the server. The agent's token, its `_meta` and its name stay here.
+- The answer of a server, also an error, is checked before the agent sees it. Secrets are replaced (policy `result.no_secrets`). An answer that cannot be checked, for example because it is larger than 1 MiB, is held back.
+- Pictures, sound and other binary data pass, but nobody looks into them.
+- When Pharos changed something, the answer has one more text that says so.
+- A server cannot ask the person or the model for something (elicitation, sampling and roots). The gateway does not offer that, so no server can use it to trick a person.
+
+**Servers**
+
+- A local server gets a short list of harmless environment variables, such as `PATH`, and what `gateway.json` names. It never gets the whole environment of the agent.
+- It starts in the person's home folder and not in the folder of the agent. Otherwise a downloaded project could bring its own copy of the server, for example in `node_modules`.
+- A web server needs `https`. Plain `http` works only for this machine. A redirect to another place is refused by the SDK, and the login is sent to the address in `gateway.json` only.
+- When a server stops, the next call starts it again. A call that was lost is not repeated, because it may have done its work.
+
+**Agents over HTTP**
+
+- `pharos-edge mcp --http` listens on `127.0.0.1` only. It accepts only tokens that `pharos-edge mcp token` made, and Pharos keeps only their hash.
+- Every request with an `Origin` header gets 403, because no web page has any business here. So does an unexpected `Host`.
 
 ### Go SDK
 
-Module `github.com/modelcontextprotocol/go-sdk`. It supports versions 2024-11-05 to 2026-07-28 and needs Go 1.26 or newer. New code is Apache-2.0 and older code is MIT.
+Module [`github.com/modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk), version 1.9.1 of 7 December 2026. It supports versions 2024-11-05 to 2026-07-28 and needs Go 1.25 or newer. New code is Apache-2.0 and older code is MIT. Read in its source on 24 December 2026:
+
+- A client first tries `server/discover` and then falls back to `initialize`. It waits as long as its caller does, so the gateway sets the time limit.
+- A server answers both styles in one process.
+- `AddTool` stops the whole program when a tool's format is wrong. So the gateway catches that and hides the tool.
 
 ---
 

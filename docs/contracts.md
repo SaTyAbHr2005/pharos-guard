@@ -320,6 +320,12 @@ The engine's answer to one action.
 
 After a tool ran, there is nothing left to stop. The answer to `post_tool_call` is then a plain `allow` with the reason `policy` and no policy IDs. It carries the findings in the result and all labels of the session.
 
+**The MCP gateway stands between the tool and the agent, so there a result can still be stopped.** The policies are asked about it with the action `receive_result`:
+
+- `transform` with the target `tool_result` holds the cleaned result. The agent never gets the secret, so the session does not get the label `secret` for it.
+- `deny` means that the agent gets no result. That also happens when the result cannot be checked or cleaned.
+- Hooks do not ask this question before M14. A coding agent that reads a file with `[SECRET]` in it could write that back and break the file.
+
 How several results combine is defined in [architecture.md](architecture.md) section 4.
 
 ## 8. Event
@@ -541,18 +547,19 @@ Policies are written in Cedar. **The files in `policies/` win, and this section 
 | In Cedar | Holds |
 |---|---|
 | `principal` | The person, `Pharos::User::"<user_id>"`. Ask about a group with `principal in Pharos::Group::"finance"` |
-| `action` | An effect type from section 4, or `submit_prompt` for a person's message. `action in Pharos::Action::"any_effect"` means every effect, but not a message |
-| `resource` | The target of the effect: `resource.kind`, `resource.value` and `resource.labels`. Its ID is the same as its value. A message has the kind `prompt` and an empty value, so its text never reaches a policy |
+| `action` | An effect type from section 4, `submit_prompt` for a person's message, or `receive_result` for the answer of a tool. `action in Pharos::Action::"any_effect"` means every effect, but not a message or an answer |
+| `resource` | The target of the effect: `resource.kind`, `resource.value` and `resource.labels`. Its ID is the same as its value. A message has the kind `prompt` and an empty value, so its text never reaches a policy. An answer has the kind `tool`, the name of the tool as `<server>/<tool>`, and the labels that were found in it |
 | `context.labels` | All labels that count for this decision (section 5) |
 | `context.finding_categories` | The categories of the findings about this action (section 6) |
 | `context.degraded` | True when a detector did not answer |
 | `context.connector`, `context.agent_product` | Where the action came from |
-| `context.certainty`, `context.tool_kind`, `context.tool_name` | Only for effects. A message has no tool |
-| `context.mcp_server` | Only for effects, and only when there is one. Ask `context has mcp_server` first |
+| `context.tool_kind`, `context.tool_name` | Only for effects and answers. A message has no tool |
+| `context.mcp_server` | The same, and only when there is one. Ask `context has mcp_server` first |
+| `context.certainty` | Only for effects |
 
 **Cedar compares text letter by letter.** For a policy, `C:/hr/pay.csv` and `c:/HR/pay.csv` are different. So every path and domain reaches the policies in one fixed spelling. Write policies in the same spelling.
 
-A policy that uses one of the last two rows must say which effects it is about, for example with `any_effect`. Otherwise it is refused.
+A policy that uses one of the last three rows must say which effects it is about, for example with `any_effect`. Otherwise it is refused.
 
 ### One spelling for paths and domains
 
@@ -658,6 +665,7 @@ With `approval_unavailable`, the person sees the message of the policy that stop
 | `flow.private_data_out_after_untrusted` | The same, when outside content was read as well | Block |
 | `flow.risky_after_untrusted` | `delete`, `change_permissions` and `install_package` after outside content was read | Approval by `self` |
 | `prompt.no_secrets` | A message that holds a password or key | Redact |
+| `result.no_secrets` | An answer of an MCP tool that holds a password or key, before the agent gets it | Redact |
 
 Private data means one of the labels `confidential`, `personal_data` or `secret`.
 
@@ -690,7 +698,7 @@ One file for each policy, named after it. It holds a list of tests.
 
 | Part | Rule |
 |---|---|
-| `given` | Either `effects`, or `"prompt": { "labels": [...] }` for a person's message. Optional: `labels`, `finding_categories`, `groups`, `degraded`, `connector`, `agent_product` and `tool` with `kind`, `name` and `mcp_server` |
+| `given` | One of `effects`, `"prompt": { "labels": [...] }` for a person's message, or `"result": { "labels": [...] }` for the answer of a tool. Optional: `labels`, `finding_categories`, `groups`, `degraded`, `connector`, `agent_product` and `tool` with `kind`, `name` and `mcp_server` |
 | `expect.decision` | `allow`, `transform` or `deny` |
 | `expect.approvers` | The exact list. Leave it out when no approval is possible |
 | `expect.policy_ids` | The exact list |
@@ -741,6 +749,10 @@ One file for each policy, named after it. It holds a list of tests.
 | `pharos-edge install <connector>` | Adds the hook to the agent's settings. `--scope user` is the default, `--scope managed` is for everybody on the machine and needs an administrator. Doing it again repairs hooks that somebody changed | M5 |
 | `pharos-edge uninstall <connector>` | Removes the hook. A file that nobody changed since then becomes exactly what it was. Otherwise only the hooks of Pharos disappear | M5 |
 | `pharos-edge mcp` | Runs the MCP gateway over stdio. With `--http` it listens on the local machine instead | M7 |
+| `pharos-edge mcp list` | Starts every server and shows its tools: which are shown, which are hidden and why, and which have no settings yet | M7 |
+| `pharos-edge mcp accept <server> [<tool>]` | Shows what a server changed or added, asks, and then accepts exactly that | M7 |
+| `pharos-edge mcp login <server> [<variable>]` | Reads a token from the keyboard, or opens the browser for a server with the login `browser`, and keeps it encrypted | M7 |
+| `pharos-edge mcp token <agent> [--remove]` | Makes a token for an agent that uses `--http`, and shows it once. An older one stops working | M7 |
 | `pharos-edge enroll` | Connects the device to a server | M9 |
 
 ### Local files
@@ -751,7 +763,11 @@ They live in `%USERPROFILE%\.pharos\` on Windows and `~/.pharos/` elsewhere. Pha
 |---|---|
 | `settings.json` | The `settings` object from section 12, and the port |
 | `policies/*.cedar` | Policies in standalone mode, one in each file, named after its ID. The first start copies the built-in ones here, so they can be read and changed |
-| `gateway.json` | The MCP servers behind the gateway. It names where a login comes from and never holds the login itself |
+| `gateway.json` | The MCP servers behind the gateway, see below. It names where a login comes from and never holds the login itself |
+| `mcp-tools-<server>.json` | The hash of every accepted tool of one server |
+| `mcp-hidden-<server>.json` | The names of the tools that are hidden now, for `pharos-edge status` |
+| `mcp-login-<server>.json` | Logins, protected like the keys (D-028) |
+| `mcp-agents.json` | The hash of the token of each agent that uses `--http` |
 | `token` | The token for the local API |
 | `device` | The ID of this device, made at the first start |
 | `keys` | The buffer key and the fingerprint key, protected as described in D-028 |
@@ -763,6 +779,36 @@ They live in `%USERPROFILE%\.pharos\` on Windows and `~/.pharos/` elsewhere. Pha
 Until version `1.0`, `edge.db` does not keep events over a change of `schema_version`: `pharos-edge events` then fails until the file is deleted. That also deletes the labels of open sessions.
 
 A file that is damaged stops the edge. Pharos never replaces it, because that could lose events or quietly change what is protected. On Linux and macOS, a file that other users can read stops it as well. After editing a policy or the settings there, `chmod 600` puts that right.
+
+### `gateway.json`
+
+```json
+{
+  "servers": {
+    "notes": {
+      "command": "npx",
+      "args": ["-y", "@example/notes-server"],
+      "env": { "NOTES_REGION": "eu" },
+      "logins": { "NOTES_TOKEN": "pharos" }
+    },
+    "crm": { "url": "https://crm.example.com/mcp", "login": "browser" }
+  },
+  "http_port": 47601
+}
+```
+
+| Field | Rule |
+|---|---|
+| The name of a server | 1 to 32 lower case letters and digits, with single `-` or `_` between them. The same name is used in `mcp_tools` of the settings |
+| `command`, `args` | A local server. A command without a path is searched in `PATH`, never in the current folder |
+| `env` | Plain values for a local server |
+| `logins` | For a local server: the variable that gets a login, and where the login comes from |
+| `cwd` | The folder it starts in. The home folder when left out |
+| `url` | A web server. Either `url` or `command`, never both |
+| `login` | For a web server: where its login comes from. Left out when it needs none |
+| `http_port` | The port for `--http`. 47601 when left out |
+
+A login comes from `pharos` (typed once with `pharos-edge mcp login`), from `env:<NAME>` (a variable of the gateway's own environment), or, only for a web server, from `browser` (the person signs in once with `pharos-edge mcp login`). When the file itself looks like it holds a password or key, the gateway refuses it and says so.
 
 ### What `pharos-edge hook` does when something fails
 

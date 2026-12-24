@@ -41,6 +41,8 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-026](#d-026-check-policies-with-the-go-checker-and-compare-it-with-cedars-own-tool) | Check policies with the Go checker, and compare it with Cedar's own tool | Decided |
 | [D-027](#d-027-keep-local-data-in-sqlite-without-a-c-compiler) | Keep local data in SQLite, without a C compiler | Default |
 | [D-028](#d-028-protect-the-local-keys-with-the-operating-system) | Protect the local keys with the operating system | Default |
+| [D-029](#d-029-the-gateway-hides-every-tool-that-nobody-accepted) | The gateway hides every tool that nobody accepted | Default |
+| [D-030](#d-030-the-gateway-cleans-results-with-a-policy) | The gateway cleans results with a policy | Default |
 
 ---
 
@@ -344,6 +346,28 @@ So a faster language could save at most about 20 ms for each action. Rust was no
 **What it does not stop:** a program that runs as the same user can ask Windows for the key, just like Pharos. Self-protection stops agents from reading the file, but not other programs.
 
 **Look again if:** Pharos is prepared for company use on Linux or macOS (M30).
+
+## D-029: The gateway hides every tool that nobody accepted
+
+**Date:** 24 December 2026
+
+**Why:** an agent reads the description of a tool like an instruction. A server that was harmless when it was added can change that text later, or add a new tool with a harmful one.
+
+**Meaning:** the first time a server is used, all its tools are accepted, because the person has just added it. After that, a changed tool **and a new one** stay hidden until the person accepts them.
+
+**Cost:** after a normal update of a server, its new tools are missing until somebody runs one command. `pharos-edge status` says so.
+
+**Look again if:** people accept everything without reading. Then M16 has to look at the texts first.
+
+## D-030: The gateway cleans results with a policy
+
+**Date:** 24 December 2026
+
+**Why:** only the decision engine makes verdicts (D-003). So a secret in a result is removed because a policy says so, which a company can read and change.
+
+**Meaning:** a new Cedar action, `receive_result`, and the built-in policy `result.no_secrets`. Only the gateway asks this question for now. Hooks follow in M14, because a coding agent could write a cleaned file back and break it.
+
+**New packages:** the [Go SDK for MCP](https://github.com/modelcontextprotocol/go-sdk) 1.9.1 and what it needs, and `golang.org/x/term` to type a login without showing it. The licences are listed in [security.md](security.md#packages-of-the-gateway).
 
 ---
 
