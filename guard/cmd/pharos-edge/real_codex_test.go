@@ -111,11 +111,12 @@ func (m machine) codex(t *testing.T, model *standIn, flags []string, outer, inne
 	if err != nil {
 		t.Fatal(err)
 	}
-	return m.codexWith(t, installed, model, flags, outer, inner)
+	return m.codexWith(t, installed, "", model, flags, outer, inner)
 }
 
-// codexWith runs one session with its own settings folder and these hooks.
-func (m machine) codexWith(t *testing.T, installed []byte, model *standIn, flags []string, outer, inner []toolCall) (folder string) {
+// codexWith runs one session with its own settings folder, these hooks and more
+// settings.
+func (m machine) codexWith(t *testing.T, installed []byte, more string, model *standIn, flags []string, outer, inner []toolCall) (folder string) {
 	t.Helper()
 	program, err := exec.LookPath("codex")
 	if err != nil {
@@ -140,7 +141,7 @@ enabled = false
 [features]
 plugins = false
 apps = false
-`, model.URL, session)
+`, model.URL, session) + more
 	for name, data := range map[string][]byte{"config.toml": []byte(config), "hooks.json": installed} {
 		if err := os.WriteFile(filepath.Join(home, name), data, 0o600); err != nil {
 			t.Fatal(err)
@@ -279,7 +280,7 @@ func TestRealCodexFailingHook(t *testing.T) {
 				}
 				file := arguments(t, map[string]any{"hooks": map[string]any{"PreToolUse": []hooks.Group{{Matcher: "*", Hooks: []hooks.Handler{hook}}}}})
 				marker := "marker-" + rand.Text() + ".txt"
-				folder := m.codexWith(t, []byte(file), model, []string{"--dangerously-bypass-approvals-and-sandbox"},
+				folder := m.codexWith(t, []byte(file), "", model, []string{"--dangerously-bypass-approvals-and-sandbox"},
 					[]toolCall{{"", "exec_command", arguments(t, map[string]string{"cmd": "echo x > " + marker})}}, nil)
 				if _, err := os.Stat(filepath.Join(folder, marker)); (err == nil) != runs {
 					t.Errorf("the command ran: %v, want %v", err == nil, runs)
