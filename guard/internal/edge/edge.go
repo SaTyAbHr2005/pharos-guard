@@ -201,7 +201,7 @@ func (e *Edge) Decide(ctx context.Context, action contracts.Action) (contracts.V
 	now := e.rules.Load()
 	e.adopt(ctx, &action)
 	verdict, err := e.decide(ctx, now, action)
-	verdict.BundleVersion = now.version
+	verdict.BundleVersion = max(verdict.BundleVersion, now.version) // new policies can come while the server is asked
 	verdict.Message = forPerson(e.files.Language, action, verdict)
 	return verdict, err
 }
@@ -242,7 +242,17 @@ func effectsOf(analyser *analyse.Analyser, agent string, tool contracts.Tool) []
 	return analyser.Effects(tool)
 }
 
-// before answers an action that has not run yet.
+// looked is what was found out about an action before the turn.
+type looked struct {
+	effects  []contracts.Effect
+	findings []contracts.Finding
+	seen     Seen
+	degraded bool
+	start    time.Time
+}
+
+// before answers an action that has not run yet. When somebody else has to
+// approve it, the server is asked, and then everything is decided again.
 func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) (contracts.Verdict, error) {
 	start := time.Now()
 	effects := effectsOf(now.analyser, action.Agent.Connector, *action.Tool)
@@ -258,6 +268,24 @@ func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) 
 	warnings := e.ordersBefore(ctx, now, action, slices.Concat(effects, seen.Effects))
 	seen.Findings = append(seen.Findings, warnings...)
 
+	one := looked{effects, findings, seen, degraded, start}
+	verdict, wanted, err := e.settle(ctx, now, action, one, nil)
+	if err != nil || wanted == nil {
+		return verdict, err
+	}
+	reply := e.seekApproval(ctx, now, action, *wanted) // nobody else waits for this
+	now = e.rules.Load()
+	one.effects = effectsOf(now.analyser, action.Agent.Connector, *action.Tool)
+	verdict, _, err = e.settle(ctx, now, action, one, &reply)
+	verdict.BundleVersion = now.version
+	return verdict, err
+}
+
+// settle decides about an action and records it. Without a reply, it stops when
+// the server has to be asked for an approval. Then it returns what is wanted, and
+// it has recorded nothing.
+func (e *Edge) settle(ctx context.Context, now *rules, action contracts.Action, one looked, reply *reply) (contracts.Verdict, *wantedApproval, error) {
+	effects, findings, seen, degraded, start := one.effects, one.findings, one.seen, one.degraded, one.start
 	e.turn.Lock()
 	defer e.turn.Unlock()
 	more := e.fromServer(now, *action.Tool, seen.Effects)
@@ -268,7 +296,7 @@ func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) 
 	known, sure, guessed, err := e.labels(ctx, action)
 	recent, recentErr := e.store.RecentEffects(ctx, action.Session.ID, e.clock())
 	degraded = degraded || err != nil || recentErr != nil
-	answer, transform := e.answer(now, action, effects, findings, situation{
+	answer, transform, mustClean := e.answer(now, action, effects, findings, situation{
 		union(known, guessed), recent, seen.Findings, more, degraded,
 		e.asked(now, action, effects), len(more) == 0 && e.toItsSubject(ctx, now, action, effects, union(union(known, guessed), labelsOf(slices.Concat(findings, seen.Findings)))),
 	})
@@ -282,11 +310,33 @@ func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) 
 	}
 	verdict, err := newVerdict(action, answer, effects, findings, transform, degraded, start)
 	if err != nil {
-		return contracts.Verdict{}, err
+		return contracts.Verdict{}, nil, err
+	}
+	// The risk rule cannot be approved away, and nobody approves a version of the
+	// action that still has to be cleaned.
+	possible := !degraded && !mustClean
+	var approvalID *string
+	if needsOthers(answer, verdict) && reply == nil && possible && e.files.Server != nil {
+		return verdict, &wantedApproval{verdict, answer.Approvers, effects}, nil
+	}
+	if reply != nil && reply.ApprovalID != "" && (reply.Status == "used" || needsOthers(answer, verdict)) {
+		approvalID = &reply.ApprovalID
+		if reply.Status == "used" && possible && reply.covers(answer, effects) {
+			answer, transform = approved(answer), nil
+		} else if reply.Status == "rejected" {
+			answer = decision.Rejected(answer)
+		}
+		if verdict, err = newVerdict(action, answer, effects, findings, transform, degraded, start); err != nil {
+			return contracts.Verdict{}, nil, err
+		}
+		if reply.Status == "pending" {
+			reply.wait(&verdict, answer)
+		}
 	}
 
 	labels := inInput // the agent has a secret that it writes itself, whatever the verdict is
-	mayRun := verdict.Decision != "deny" || verdict.Approval != nil
+	mayRun := verdict.Decision != "deny" || verdict.Approval != nil && verdict.Approval.ApprovalID == nil
+	var unread []string
 	if mayRun {
 		// Added before the tool runs. If the message that it ran is lost, the
 		// session still knows what the agent has read.
@@ -294,14 +344,18 @@ func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) 
 		if hasUnknownOrigin(action, effects) {
 			labels = union(labels, []string{"untrusted_content"})
 		}
+		if verdict.ReasonCode == "approved" && slices.ContainsFunc(effects, func(effect contracts.Effect) bool { return effect.Certainty == "unknown" }) {
+			unread = everything // it can have touched all of that, and nobody will know
+		}
 	}
 	event, err := e.event(action, "action_decided", action.Tool.Input)
 	if err != nil {
-		return contracts.Verdict{}, err
+		return contracts.Verdict{}, nil, err
 	}
 	event.Effects, event.Findings, event.Labels = verdict.Effects, findings, verdict.Labels
-	event.LabelsAdded = without(labels, known)
+	event.LabelsAdded = without(union(labels, unread), known)
 	event.Verdict, event.Enforcement = eventVerdict(verdict, now), &enforcement
+	event.Verdict.ApprovalID = approvalID
 	if !mayRun {
 		event.Outcome = &contracts.Outcome{Status: "not_run"}
 	}
@@ -316,14 +370,15 @@ func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) 
 			e.talk(action.Session.ID).wrote = true
 		}
 	}
-	kept.Unchecked = without(known, sure)
+	kept.Unchecked = without(union(known, unread), sure)
 	if err := e.record(ctx, event, union(sure, labels), kept); err != nil {
 		// An action without a record gets the stricter rule.
 		answer = decision.Stricter(answer, decision.RiskRule(effects, answer.Labels))
 		if answer.Decision != "transform" {
 			transform = nil
 		}
-		return newVerdict(action, answer, effects, findings, transform, true, start)
+		verdict, err = newVerdict(action, answer, effects, findings, transform, true, start)
+		return verdict, nil, err
 	}
 	if mayRun && action.Tool.Kind == "shell" {
 		if len(e.checked) >= maxChecked {
@@ -335,7 +390,7 @@ func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) 
 		}
 		e.checked[action.ActionID] = readable(input)
 	}
-	return verdict, nil
+	return verdict, nil, nil
 }
 
 func (e *Edge) reportPolicyError(action contracts.Action, answer decision.Answer) {
@@ -366,8 +421,9 @@ type situation struct {
 }
 
 // answer asks self-protection first, then the policies, and the risk rule when
-// something does not work.
-func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.Effect, findings []contracts.Finding, with situation) (decision.Answer, *contracts.Transform) {
+// something does not work. mustClean says that the answer is about a cleaned
+// version, and not about the action itself.
+func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.Effect, findings []contracts.Finding, with situation) (_ decision.Answer, _ *contracts.Transform, mustClean bool) {
 	degraded := with.degraded
 	ask := func(tool contracts.Tool, effects []contracts.Effect, findings []contracts.Finding) decision.Answer {
 		findings = slices.Concat(findings, with.findings)
@@ -392,7 +448,7 @@ func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.E
 	first := ask(*action.Tool, effects, findings)
 	with.asked, with.toItsSubject = nil, false // they are about the first version
 	if first.Decision != "transform" {
-		return first, e.offered(now, action, first, effects, findings, with, ask)
+		return first, e.offered(now, action, first, effects, findings, with, ask), false
 	}
 	// A policy asks for a cleaned version. Clean it and decide again.
 	refused := first
@@ -400,24 +456,24 @@ func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.E
 	tool := *action.Tool
 	cleaned, err := leaks.RedactJSON(tool.Input)
 	if err != nil || bytes.Equal(cleaned, tool.Input) {
-		return refused, nil // the private part is not in the input, so it cannot be cleaned
+		return refused, nil, false // the private part is not in the input, so it cannot be cleaned
 	}
 	tool.Input = cleaned
 	left, err := leaks.InJSON("/tool/input", cleaned)
 	if err != nil || len(left) > 0 {
-		return refused, nil
+		return refused, nil, false
 	}
 	again := append(effectsOf(now.analyser, action.Agent.Connector, tool), with.effects...)
 	second := ask(tool, e.withSources(now, action.Agent, tool, again), nil)
 	switch second.Decision {
 	case "deny":
-		return second, nil
+		return second, nil, true
 	case "transform":
-		return refused, nil
+		return refused, nil, false
 	}
 	return first, &contracts.Transform{
 		Target: "tool_input", Value: cleaned, Changes: []string{"Secrets were replaced with [SECRET]."},
-	}
+	}, false
 }
 
 // after records what a tool did, and adds labels for what the agent has now read.

@@ -14,11 +14,15 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/envelope"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
 )
 
@@ -28,6 +32,9 @@ const (
 	tokenTime = time.Minute
 	// Smaller differences are no reason to be refused.
 	clockError = 10 * time.Second
+
+	approvalTime = 2 * time.Second // the agent and the person wait for it
+	maxPage      = 500             // characters of the address of a request
 )
 
 var (
@@ -92,6 +99,78 @@ func (c *Client) Bundle(ctx context.Context) ([]byte, error) {
 		return nil, ErrNoBundle
 	}
 	return data, err
+}
+
+// ApprovalRequest is what POST /approvals takes.
+type ApprovalRequest struct {
+	Approval contracts.Approval `json:"approval"`
+	Context  ApprovalContext    `json:"context"`
+}
+
+// ApprovalContext helps a person to decide. It holds no input and no file.
+type ApprovalContext struct {
+	Agent   string               `json:"agent"`
+	Tool    *contracts.EventTool `json:"tool"`
+	Effects []contracts.Effect   `json:"effects"`
+	Labels  []string             `json:"labels"`
+	Message *contracts.Message   `json:"message"`
+}
+
+// ApprovalAnswer is what the server says about a request.
+type ApprovalAnswer struct {
+	ApprovalID string   `json:"approval_id"`
+	Status     string   `json:"status"` // pending, used or rejected
+	Approvers  []string `json:"approvers"`
+	URL        string   `json:"url"`
+	ExpiresAt  string   `json:"expires_at"`
+}
+
+// RequestApproval asks for the approval of one exact action. The answer "used"
+// means that somebody approved it, and that this call has used the approval up.
+// With an error, nobody may believe that the action is approved.
+func (c *Client) RequestApproval(ctx context.Context, request ApprovalRequest) (ApprovalAnswer, error) {
+	ctx, cancel := context.WithTimeout(ctx, approvalTime)
+	defer cancel()
+	if _, err := contracts.Encode(request.Approval); err != nil {
+		return ApprovalAnswer{}, err
+	}
+	body, err := json.Marshal(request)
+	if err != nil {
+		return ApprovalAnswer{}, errors.New("the request cannot be written as JSON")
+	}
+	data, err := c.call(ctx, http.MethodPost, "/api/v1/approvals", body)
+	if err != nil {
+		return ApprovalAnswer{}, err
+	}
+	var answer ApprovalAnswer
+	if err := json.Unmarshal(data, &answer); err != nil || !answer.valid() {
+		return ApprovalAnswer{}, errors.New("the answer of the server cannot be read")
+	}
+	return answer, nil
+}
+
+// valid is strict, because the agent and the person get to see the answer.
+func (a ApprovalAnswer) valid() bool {
+	at, err := time.Parse(timeFormat, a.ExpiresAt)
+	names := slices.Sorted(slices.Values(a.Approvers))
+	return strings.HasPrefix(a.ApprovalID, "apr_") && ids.Valid(a.ApprovalID) &&
+		slices.Contains([]string{"pending", "used", "rejected"}, a.Status) &&
+		err == nil && at.Format(timeFormat) == a.ExpiresAt && isPage(a.URL) &&
+		len(names) > 0 && len(names) <= 50 && len(slices.Compact(names)) == len(a.Approvers) &&
+		(len(a.Approvers) == 1 || !slices.Contains(a.Approvers, "self")) &&
+		!slices.ContainsFunc(a.Approvers, func(name string) bool {
+			return name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 256 ||
+				strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) })
+		})
+}
+
+// isPage says whether a person can be sent to this address.
+func isPage(text string) bool {
+	if len(text) > maxPage || strings.ContainsFunc(text, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return false // everything else has to be written as %..
+	}
+	address, err := url.Parse(text)
+	return err == nil && address.Host != "" && address.User == nil && isSafe(address)
 }
 
 func (c *Client) name() string { return c.server.TenantID + "/" + c.server.DeviceID }

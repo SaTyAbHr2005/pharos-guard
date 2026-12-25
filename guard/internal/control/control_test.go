@@ -104,6 +104,73 @@ func TestAnswers(t *testing.T) {
 	}
 }
 
+func TestAnswersToARequestForAnApproval(t *testing.T) {
+	const id = "apr_01MAH2YB6B9JZAATB9Z45T92ZG"
+	var body []byte
+	var wait time.Duration
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		select {
+		case <-time.After(wait):
+		case <-r.Context().Done():
+		}
+		_, _ = w.Write(body)
+	}))
+	defer server.Close()
+	c, _ := client(t, server.URL)
+	request := ApprovalRequest{Approval: contracts.Approval{
+		SchemaVersion: contracts.Version, ApprovalID: id, Status: "pending", TenantID: "ten_local", RequestedBy: "usr_local",
+		SessionID: "ses_01MAH2YB1Q5B81W74ME4CZFSH0", ActionID: "act_01MAH2YB2WMTB8V4HKF3WM3TB9", ActionHash: "sha256:" + strings.Repeat("0", 64),
+		Summary: "Read a.", PolicyIDs: []string{}, Approvers: []string{"security"}, Decisions: []contracts.ApprovalDecision{},
+		RequestedAt: "2026-12-23T09:15:30.300Z", ExpiresAt: "2026-12-24T09:15:30.300Z",
+	}}
+	for name, test := range map[string]struct {
+		field string
+		value any
+		want  bool
+	}{
+		"good":                   {"status", "pending", true},
+		"used":                   {"status", "used", true},
+		"rejected":               {"status", "rejected", true},
+		"two groups":             {"approvers", []string{"security", "legal"}, true},
+		"a page on this machine": {"url", "http://127.0.0.1:47618/approvals/" + id, true},
+		"approved":               {"status", "approved", false},
+		"no status":              {"status", nil, false},
+		"another ID":             {"approval_id", "act_01MAH2YB2WMTB8V4HKF3WM3TB9", false},
+		"no ID":                  {"approval_id", "", false},
+		"a local ID":             {"approval_id", "ten_local", false},
+		"no groups":              {"approvers", []string{}, false},
+		"twice the same group":   {"approvers", []string{"a", "a"}, false},
+		"self and a group":       {"approvers", []string{"self", "a"}, false},
+		"a hidden sign":          {"approvers", []string{"secu\u200brity"}, false},
+		"no page":                {"url", "", false},
+		"http":                   {"url", "http://pharos.example.com/a", false},
+		"another scheme":         {"url", "javascript:alert(1)", false},
+		"a login in the page":    {"url", "https://good.example.com@evil.example.net/a", false},
+		"a line break":           {"url", "https://pharos.example.com/a\nb", false},
+		"a turned text":          {"url", "https://pharos.example.com/\u202ea", false},
+		"a long page":            {"url", "https://pharos.example.com/" + strings.Repeat("a", 480), false},
+		"no time":                {"expires_at", "tomorrow", false},
+	} {
+		answer := map[string]any{"approval_id": id, "status": "pending", "approvers": []string{"security"}, "url": "https://pharos.example.com/approvals/" + id, "expires_at": "2026-12-24T09:15:30.300Z"}
+		answer[test.field] = test.value
+		body, _ = json.Marshal(answer)
+		got, err := c.RequestApproval(t.Context(), request)
+		if (err == nil) != test.want || err != nil && got.Status != "" {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+	}
+	wait = 30 * time.Second
+	began := time.Now()
+	if _, err := c.RequestApproval(t.Context(), request); err == nil || time.Since(began) > 10*time.Second {
+		t.Errorf("a slow server: %v after %v", err, time.Since(began))
+	}
+	request.Approval.Summary = ""
+	if _, err := c.RequestApproval(t.Context(), request); err == nil {
+		t.Error("a wrong request was sent")
+	}
+}
+
 // The clock of a laptop can be wrong by hours.
 func TestTokenFitsTheClockOfTheServer(t *testing.T) {
 	ahead, asked := 3*time.Hour, 0
