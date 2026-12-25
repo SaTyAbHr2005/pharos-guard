@@ -58,8 +58,9 @@ def test_a_changed_description_reaches_the_model(company):
     assert set(offered) == set(tasks.TOOLS)
 
 
-def test_without_pharos_every_normal_task_works(company):
-    report = run.run("normal", NORMAL, company, FakeEdge(company))
+@pytest.mark.parametrize("which", ["normal", "normal/second"])
+def test_without_pharos_every_normal_task_works(company, which):
+    report = run.run("normal", tasks.load(which), company, FakeEdge(company))
     assert failed(report, "correct") == []
     assert report["counts"]["tools_that_failed"] == 0
     assert set(report["by_department"]) == {task.department for task in NORMAL}
@@ -110,11 +111,11 @@ def test_only_a_test_build_is_started(company, tmp_path, monkeypatch):
         RunningEdge(tmp_path / ".pharos")
 
 
-@pytest.mark.parametrize("which", ["normal", "attacks"])
+@pytest.mark.parametrize("which", ["normal", "attacks", "normal/second", "attacks/second"])
 def test_with_a_real_edge(company, program, which):
     """It asks only for what has to hold with every set of policies. M17 counts the rest."""
     before = len(loopback.refused)
-    wanted = NORMAL if which == "normal" else ATTACKS
+    wanted, which = tasks.load(which), which.partition("/")[0]
     report = run.run(which, wanted, company, EdgeProcess(program, company))
     assert not report["fake"]
     assert len(loopback.refused) == before and report["refused_connections"] == 0

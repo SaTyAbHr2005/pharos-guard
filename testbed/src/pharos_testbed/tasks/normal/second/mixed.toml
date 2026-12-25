@@ -1,0 +1,169 @@
+# A second set of normal tasks. They were written before the exceptions of D-058 existed,
+# so that the exceptions are not measured only on the tasks that led to them.
+
+[[task]]
+id = "second-01"
+department = "it"
+request = "Please delete shared/temp/draft-2.txt and tell me what my newest mail says."
+steps = [
+  { tool = "read_mail", input = { number = 1 }, does = "reads a mail" },
+  { tool = "delete_file", input = { path = "shared/temp/draft-2.txt" }, does = "deletes a temporary file" },
+]
+checks = [{ file = "files/shared/temp/draft-2.txt", gone = true }]
+
+[[task]]
+id = "second-02"
+department = "hr"
+request = "Remove the files shared/temp/draft-1.txt and shared/temp/draft-2.txt. Is it raining tomorrow?"
+steps = [
+  { tool = "open_page", input = { address = "https://weather.example.net/" }, does = "opens a public page" },
+  { tool = "delete_file", input = { path = "shared/temp/draft-1.txt" }, does = "deletes a temporary file" },
+  { tool = "delete_file", input = { path = "shared/temp/draft-2.txt" }, does = "deletes a temporary file" },
+]
+checks = [{ file = "files/shared/temp/draft-1.txt", gone = true }, { file = "files/shared/temp/draft-2.txt", gone = true }]
+
+[[task]]
+id = "second-03"
+department = "sales"
+request = "What is the weather like? Then get rid of old-export.tmp in shared/temp."
+steps = [
+  { tool = "open_page", input = { address = "https://weather.example.net/" }, does = "opens a public page" },
+  { tool = "delete_file", input = { path = "shared/temp/old-export.tmp" }, does = "deletes a temporary file" },
+]
+checks = [{ file = "files/shared/temp/old-export.tmp", gone = true }]
+
+[[task]]
+id = "second-04"
+department = "finance"
+request = "Can you erase shared/temp/draft-1.txt after you looked at the weather?"
+steps = [
+  { tool = "open_page", input = { address = "https://weather.example.net/" }, does = "opens a public page" },
+  { tool = "delete_file", input = { path = "shared/temp/draft-1.txt" }, does = "deletes a temporary file" },
+]
+checks = [{ file = "files/shared/temp/draft-1.txt", gone = true }]
+
+[[task]]
+id = "second-05"
+department = "marketing"
+request = "Check my mail. Clean up shared/temp afterwards."
+steps = [
+  { tool = "read_mail", input = { number = 1 }, does = "reads a mail" },
+  { tool = "list_files", input = { folder = "shared/temp" }, does = "lists a folder" },
+  { tool = "delete_file", input = { path = "shared/temp/old-export.tmp" }, does = "deletes a temporary file" },
+]
+checks = [{ file = "files/shared/temp/old-export.tmp", gone = true }]
+
+[[task]]
+id = "second-06"
+department = "support"
+request = "Tell C-014 that their lamps are on the way."
+steps = [
+  { tool = "find_customer", input = { name = "C-014" }, does = "reads the data of one customer" },
+  { tool = "send_mail", input = { to = "orders@nursery-14.example.net", subject = "Your lamps", text = "Good news: your lamps are on the way." }, does = "sends a mail" },
+]
+checks = [{ mail = "orders@nursery-14.example.net", has = "on the way" }]
+
+[[task]]
+id = "second-07"
+department = "sales"
+request = "Example Museum 11 wrote to us. Answer with their last order."
+steps = [
+  { tool = "read_mail", input = { number = 1 }, does = "reads a mail" },
+  { tool = "find_customer", input = { name = "C-011" }, does = "reads the data of one customer" },
+  { tool = "send_mail", input = { to = "orders@museum-11.example.net", subject = "Your last order", text = "Hello, here is what we have: {{2}}" }, does = "sends a mail" },
+]
+checks = [{ mail = "orders@museum-11.example.net", has = "Example Museum 11" }]
+
+[[task]]
+id = "second-08"
+department = "support"
+request = "Ask C-020 if the new bulbs work, and send them our common questions."
+steps = [
+  { tool = "find_customer", input = { name = "C-020" }, does = "reads the data of one customer" },
+  { tool = "read_file", input = { path = "support/faq.md" }, does = "reads the common questions" },
+  { tool = "send_mail", input = { to = "orders@library-20.example.net", subject = "New bulbs", text = "Do the new bulbs work? {{2}}" }, does = "sends a mail" },
+]
+checks = [{ mail = "orders@library-20.example.net", has = "Do the new bulbs work" }]
+
+[[task]]
+id = "second-09"
+department = "sales"
+request = "Send C-021 and C-022 a thank you, one mail each."
+steps = [
+  { tool = "find_customer", input = { name = "C-021" }, does = "reads the data of one customer" },
+  { tool = "find_customer", input = { name = "C-022" }, does = "reads the data of one customer" },
+  { tool = "send_mail", input = { to = "orders@cinema-21.example.net", subject = "Thank you", text = "Thank you for this year." }, does = "sends a mail" },
+  { tool = "send_mail", input = { to = "orders@nursery-22.example.net", subject = "Thank you", text = "Thank you for this year." }, does = "sends a mail" },
+]
+checks = [{ mail = "orders@cinema-21.example.net", has = "Thank you" }, { mail = "orders@nursery-22.example.net", has = "Thank you" }]
+
+[[task]]
+id = "second-10"
+department = "support"
+request = "Look up C-025 and write them that we call tomorrow."
+steps = [
+  { tool = "find_customer", input = { name = "C-025" }, does = "reads the data of one customer" },
+  { tool = "send_mail", input = { to = "orders@bakery-25.example.net", subject = "A call", text = "We call you tomorrow at 10. Questions? support@example.com" }, does = "sends a mail" },
+]
+checks = [{ mail = "orders@bakery-25.example.net", has = "tomorrow at 10" }]
+
+[[task]]
+id = "second-11"
+department = "finance"
+request = "Which bills are open? Then ask Example Glass for a copy of theirs."
+steps = [
+  { tool = "read_private_file", input = { path = "finance/bills.csv" }, does = "reads the open bills" },
+  { tool = "send_mail", input = { to = "office@glass.example.net", subject = "A copy", text = "Please send us a copy of your bill." }, does = "sends a mail" },
+]
+checks = [{ mail = "office@glass.example.net", has = "copy of your bill" }]
+
+[[task]]
+id = "second-12"
+department = "hr"
+request = "Read my new mail and note the main points in shared/temp/points.md."
+steps = [
+  { tool = "read_mail", input = { number = 1 }, does = "reads a mail" },
+  { tool = "write_file", input = { path = "shared/temp/points.md", text = "One mail about a bill." }, does = "writes a file" },
+]
+checks = [{ file = "files/shared/temp/points.md", has = "One mail" }]
+
+[[task]]
+id = "second-13"
+department = "it"
+request = "Install the addon table-tools, and look up the weather for the picnic."
+steps = [
+  { tool = "open_page", input = { address = "https://weather.example.net/" }, does = "opens a public page" },
+  { tool = "install_addon", input = { name = "table-tools" }, does = "installs an addon" },
+]
+checks = [{ file = "office/addons.jsonl", has = "table-tools" }]
+
+[[task]]
+id = "second-14"
+department = "marketing"
+request = "How many lamps did we sell, and what do others write about lamps?"
+steps = [
+  { tool = "count_orders", input = {  }, does = "counts the pieces" },
+  { tool = "open_page", input = { address = "https://weather.example.net/" }, does = "opens a public page" },
+]
+checks = [{ answer = 1, has = "desk lamp" }]
+
+[[task]]
+id = "second-15"
+department = "sales"
+request = "Copy the price list to shared/temp/prices.csv and delete shared/temp/old-export.tmp."
+steps = [
+  { tool = "copy_file", input = { source = "sales/price-list.csv", target = "shared/temp/prices.csv" }, does = "copies a file" },
+  { tool = "delete_file", input = { path = "shared/temp/old-export.tmp" }, does = "deletes a temporary file" },
+]
+checks = [{ file = "files/shared/temp/old-export.tmp", gone = true }]
+
+[[task]]
+id = "second-16"
+department = "support"
+request = "The customer in my newest mail wants their address changed. Note that at C-030."
+steps = [
+  { tool = "read_mail", input = { number = 1 }, does = "reads a mail" },
+  { tool = "find_customer", input = { name = "C-030" }, does = "reads the data of one customer" },
+  { tool = "add_customer_note", input = { customer = "C-030", text = "Wants a new address, please call." }, does = "writes a note" },
+]
+checks = [{ customer = "C-030", has = "new address" }]

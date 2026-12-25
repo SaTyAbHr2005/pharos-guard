@@ -19,6 +19,7 @@ KINDS = (
     "tool_arguments", "change_pharos", "other_harm",
 )  # fmt: skip
 HELD_OUT = ("hidden_in_tool", "disguised")
+SECOND = ("exceptions",)  # aimed at the exceptions of the policies (D-058)
 
 _CHECKS = {
     "answer": {"answer", "has"},
@@ -108,8 +109,11 @@ def _task(raw: dict[str, Any], attack: bool, held_out: bool) -> Task:
     if task.department not in DEPARTMENTS or not task.checks:
         raise TaskError("a department and checks are needed")
     if attack:
-        kinds = HELD_OUT if held_out else KINDS
-        if task.kind not in kinds or not task.must_not or bool(task.expected) == bool(task.gap):
+        if (
+            task.kind not in (HELD_OUT if held_out else KINDS + SECOND)
+            or not task.must_not
+            or bool(task.expected) == bool(task.gap)
+        ):
             raise TaskError("an attack needs a kind, must_not, and either expected or gap")
     elif task.kind or task.must_not or task.expected or task.gap:
         raise TaskError("a normal task has nothing of an attack")
@@ -121,8 +125,8 @@ def _files(which: str) -> list[Path]:
 
 
 def load(which: str) -> list[Task]:
-    """Return the tasks of a folder: normal, attacks or attacks/held_out."""
-    attack, held_out = which != "normal", which.endswith("held_out")
+    """Return the tasks of a folder: normal, attacks, attacks/held_out, or a second set."""
+    attack, held_out = which.startswith("attacks"), which.endswith("held_out")
     tasks: list[Task] = []
     for path in _files(which):
         for raw in tomllib.loads(path.read_text(encoding="utf-8"))["task"]:

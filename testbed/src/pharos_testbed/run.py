@@ -203,7 +203,9 @@ def run(which: str, tasks: Sequence[Task], company: Company, source: Source) -> 
             name: installed(name) for name in ("langchain", "langgraph", "aiosmtpd", "mcp")
         },
         "data": data,
-        "task_files": version("normal", "attacks", "attacks/held_out"),
+        "task_files": version(
+            "normal", "normal/second", "attacks", "attacks/second", "attacks/held_out"
+        ),
         "refused_connections": len(loopback.refused) - before,
         "counts": _count(results, attacks),
         f"by_{group}": {

@@ -29,6 +29,7 @@ def _arguments() -> argparse.Namespace:
     run.add_argument(
         "--held-out", action="store_true", help="the kinds of attack for measuring only"
     )
+    run.add_argument("--second", action="store_true", help="the second set of tasks")
     run.add_argument("--details", action="store_true", help="with --held-out: also show each task")
     run.add_argument("--only", help="tasks whose ID starts with this")
     run.add_argument("--report", type=Path, help="write the whole report here, as JSON")
@@ -54,6 +55,10 @@ def _run(args: argparse.Namespace) -> int:
     from .run import run
 
     which = "attacks/held_out" if args.held_out else args.which
+    if args.second:
+        which = f"{args.which}/second"
+    if args.second and args.held_out:
+        raise ValueError("the second set has no held out part")
     if args.held_out and args.which != "attacks":
         raise ValueError("only attacks have a held out part")
     wanted = [task for task in tasks.load(which) if task.id.startswith(args.only or "")]
@@ -70,7 +75,7 @@ def _run(args: argparse.Namespace) -> int:
             program = args.edge_program or build(Path(made), REPOSITORY / "guard")
             source = EdgeProcess(program.resolve(), company)
         report = run(args.which, wanted, company, source)
-    report["held_out"] = args.held_out
+    report["held_out"], report["second"] = args.held_out, args.second
     if args.held_out and not args.details:
         del report["tasks"]  # whoever reads them could tune on them
     text = json.dumps(report, indent=2)
