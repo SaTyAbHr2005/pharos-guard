@@ -1556,6 +1556,9 @@ func (p *pwsh) arguments(out *Command) ([]arg, error) {
 			if v.same(value{}) && !w.Dynamic {
 				v = one(w.Word)
 			}
+			if odd(w.raw) { // a function gets 10 for 010, or 010 when it asks for a text
+				v = value{plain: true}
+			}
 		}
 		// -Force:$true is the same as -Force, and with $false it is not there.
 		if (v.class == "$true" || v.class == "$false") && at > 0 && p.s[at-1] == ':' && len(args) > 0 && args[len(args)-1].option != "" {

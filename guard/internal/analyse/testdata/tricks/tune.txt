@@ -787,3 +787,96 @@ P $x = ('hrX' -csplit 'x')[0]; gc "$x/pay.csv"
 => read path:W/hrx/pay.csv
 P switch -CaseSensitive ('A') { 'a' { rm b } 'A' { rm src } }
 => delete path:W/src
+# kind: numbers in another spelling
+P $x = 010; rm "a$x"
+=> delete path:W/a10
+P $x = 0x10; rm "a$x"
+=> delete path:W/a16
+P $x = 1kb; rm "a$x"
+=> delete path:W/a1024
+P $x = [int]2.5; rm "a$x"
+=> delete path:W
+P $x = [int]'010'; rm "a$x"
+=> delete path:W/a10
+P $x = [int]'0x10'; rm "a$x"
+=> delete path:W/a16
+P $x = 1e3; rm "a$x"
+=> delete path:W/a1000
+P $x = 1.50; rm "a$x"
+=> delete path:W/a1.5
+P $x = 2.5; rm "a$x"
+=> delete path:W/a2.5
+P $x = -010; rm "a$x"
+=> delete path:W/a-10
+P function f($a) { rm "a$a" }; f 010
+=> delete path:W/a10
+P function f([string]$a) { rm "a$a" }; f 010
+=> delete path:W/a010
+P function f($a) { rm "a$a" }; f 10
+=> delete path:W/a10
+P $x = Write-Output 010; rm "a$x"
+=> delete path:W/a10|delete path:W partial
+P 010 | % { rm "a$_" }
+=> delete path:W/a10
+P foreach ($i in 01, 2) { rm "a$i" }
+=> delete path:W/a1 && delete path:W/a2
+P rm ('a' + 010)
+=> delete path:W/a10
+P rm ('a{0}' -f 010)
+=> delete path:W/a10
+P rm ('a' + ((010, 2) -join ','))
+=> delete path:W/a10,2
+P $x = 0xFFFFFFFF; rm "a$x"
+=> delete path:W/a-1
+P $x = [string]('a', 'b'); rm $x
+=> delete path:W/a b
+P $x = [int]'src'; rm "a$x"
+=> !
+P $x = 'src'; [int]$x = 'b'; rm $x
+=> delete path:W/src
+P $x = [byte]'07'; rm "a$x"
+=> delete path:W/a7
+P $x = [long]5L; rm "a$x"
+=> delete path:W/a5
+P $h = @{ Path = 010 }; rm @h
+=> delete path:W/10
+P Set-Variable x 010; rm "a$x"
+=> delete path:W/a10
+P rm 010
+=> delete path:W/010
+P $x = 'a', 'b', 'c', 'd'; rm $x[0x1]
+=> delete path:W/b
+P $x = 0x1..0x2; rm $x
+=> delete path:W/1
+P $x = [guid]'ABCDEFAB-0000-0000-0000-000000000000'; rm "$x"
+=> delete path:W/abcdefab-0000
+P $x = 007; $x += 1; rm "a$x"
+=> delete path:W
+B x=010; rm a$((x))
+=> delete path:W
+B rm a$(printf %d 010)
+=> delete path:W/a8
+B rm a$(seq 010 010)
+=> delete path:W/a10
+B rm a{010..011}
+=> delete path:W/a010 && delete path:W/a011
+B rm a{01..003}
+=> delete path:W/a001
+B declare -i x=010; rm a$x
+=> delete path:W/a8
+B let x=010; rm a$x
+=> delete path:W
+B rm a$(printf %x 255)
+=> delete path:W/aff
+B rm a$(printf %05d 7)
+=> delete path:W/a00007
+B rm a$(seq -w 8 10)
+=> delete path:W/a08
+B rm a$(printf %s 010)
+=> delete path:W/a010
+B rm a$(printf %d)
+=> delete path:W/a0
+B rm a$(printf %d-%d 1)
+=> delete path:W/a1-0
+B rm a$(printf %d 12)
+=> delete path:W/a12

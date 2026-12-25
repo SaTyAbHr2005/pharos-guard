@@ -222,12 +222,83 @@ func cast(kind string, v value) value {
 	case strings.HasPrefix(kind, "collections"):
 		// A list gets a copy of what is in it. A hash table stays the same one.
 		return value{plain: true, fresh: kind != "collections.hashtable" && v.known()}
-	case kind == "char" || kind == "bool" || kind == "boolean" || kind == "datetime" || kind == "byte[]" || kind == "char[]":
+	case kind == "char" || kind == "bool" || kind == "boolean" || kind == "datetime" || kind == "byte[]" || kind == "char[]",
+		kind == "guid", kind == "timespan", kind == "xml", kind == "switch", kind == "void", kind == "string" && v.list:
 		return value{plain: true} // [char]65 is A
+	case numberTypes[kind]:
+		return asNumber(v, !strings.HasPrefix(kind, "d") && kind != "float" && kind != "single")
 	case v.known():
 		return v
 	}
 	return value{plain: true}
+}
+
+var (
+	numberTypes = wordSet("int int32 int64 long byte int[] double decimal float single double[]")
+
+	plainPoint = regexp.MustCompile(`^(?:0|[1-9][0-9]{0,8})\.[0-9]{0,8}[1-9]$`)
+	unitSize   = map[string]int64{"kb": 1 << 10, "mb": 1 << 20, "gb": 1 << 30, "tb": 1 << 40}
+)
+
+// numberText is a number as PowerShell prints it. 010 is 10, 0x10 is 16 and
+// 1kb is 1024. The text of a rare one is not known.
+func numberText(raw string) value {
+	small := strings.ToLower(raw)
+	body, minus := strings.CutPrefix(small, "-")
+	size := int64(1)
+	if len(body) > 2 && unitSize[body[len(body)-2:]] > 0 && !strings.HasPrefix(body, "0x") {
+		size, body = unitSize[body[len(body)-2:]], body[:len(body)-2]
+	}
+	base := 10
+	if hex, there := strings.CutPrefix(body, "0x"); there {
+		base, body = 16, hex
+	}
+	n, err := strconv.ParseInt(body, base, 32) // 0xffffffff is -1
+	switch {
+	case plainPoint.MatchString(body) && size == 1 && base == 10:
+		v := text(raw)
+		v.plain = true
+		return v
+	case err != nil && wholeNumber.MatchString(body) && size == 1 && body[0] != '0':
+		return text(raw)
+	case err != nil || body[0] == '+' || n*size/size != n:
+		return value{plain: true}
+	case minus:
+		n = -n
+	}
+	return text(strconv.FormatInt(n*size, 10))
+}
+
+// odd says whether PowerShell prints this number in another way.
+func odd(raw string) bool {
+	if number := strings.TrimPrefix(raw, "-"); number == "" || pwshNumber.FindString(number) != number {
+		return false
+	}
+	w, there := numberText(raw).single()
+	return !there || w.Text != raw
+}
+
+// asNumber is [int] and the like. A text that is no number is an error there.
+func asNumber(v value, whole bool) value {
+	out := value{list: v.list, plain: true}
+	for _, list := range v.alts {
+		var texts []Word
+		for _, w := range list {
+			one, there := numberText(strings.TrimSpace(w.Text)).single()
+			switch {
+			case w.Glob && isNumber(w):
+				texts = append(texts, w)
+			case w.Glob || w.Dynamic || !there:
+				return value{plain: true}
+			case whole && !isNumber(one): // 2.5 is 2, and 3.5 is 4
+				texts = append(texts, Word{Text: digits, Glob: true})
+			default:
+				texts = append(texts, one)
+			}
+		}
+		out.alts = append(out.alts, texts)
+	}
+	return out
 }
 
 // operand reads one argument of a command that is not a plain word, and gives its text too.
@@ -289,10 +360,7 @@ func (p *pwsh) primary(argument bool) (value, error) {
 		if !p.eof() && isNameByte(p.peek()) {
 			return value{}, errSyntax
 		}
-		if v = text(number); !wholeNumber.MatchString(number) {
-			v.plain = true
-		}
-		return v, nil
+		return numberText(number), nil
 	}
 	if err != nil {
 		return value{}, err
@@ -945,6 +1013,9 @@ func (p *pwsh) result(out []Command) value {
 	var options []string
 	var rest []Word
 	for _, w := range out[0].Words[1:] {
+		if odd(w.Text) {
+			return unknown
+		}
 		if strings.HasPrefix(w.Text, "-") && !w.Quoted {
 			options = append(options, strings.ToLower(w.Text))
 		} else {
