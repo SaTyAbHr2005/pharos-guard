@@ -488,3 +488,28 @@ def test_the_file_that_curl_sends(text, read):
 def test_the_file_that_curl_writes():
     report = analyse("import os\nos.system('curl -sLo /a/b https://x.example')")
     assert "/a/b" in values(report, "write")
+
+
+# SQL in Python keeps what was understood when another part of it cannot be read.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "c.execute('DROP TABLE pay; this is no statement')",
+        "c.execute('DROP TABLE pay; EXECUTE IMMEDIATE x')",
+        "c.executescript('DROP TABLE pay;' + s)",
+        "c.executemany('DROP TABLE pay; ' + 'SELECT 1;' * 1100, [])",
+        "c.execute(f'DROP TABLE pay; {s}')",
+        "import sqlalchemy as q\nc.execute(q.text('DROP TABLE pay; this is no statement'))",
+        "import pandas as pd\npd.read_sql('DROP TABLE pay; this is no statement', c)",
+    ],
+)
+def test_sql_keeps_what_was_understood(text):
+    report = analyse("import sqlite3\nc = sqlite3.connect('a')\ns = input()\n" + text)
+    assert "pay" in values(report, "delete")
+    assert any(one.category == "destructive" for one in report.found)
+    assert not report.complete or "{s}" in text or "+ s" in text
+
+
+def test_sql_that_is_too_long():
+    report = analyse("import sqlite3\nsqlite3.connect('a').execute('SELECT 1' + ' ' * 65000)")
+    assert not report.complete

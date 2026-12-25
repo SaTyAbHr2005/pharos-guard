@@ -1742,9 +1742,10 @@ class _Reader:
                 continue
             text = one if isinstance(one, str) else HOLE
             report = sql.analyse(text.replace(HOLE, "x")) if text != HOLE else None
-            if report is None or not report.complete:
+            if report is None:
                 self.add("write", "record", "", "partial")
                 continue
+            self.complete = self.complete and report.complete
             for effect in report.effects:
                 certainty = "partial" if HOLE in text else effect["certainty"]
                 target = effect["target"]
@@ -2213,6 +2214,10 @@ class _Reader:
         self.chosen_late(node)
         return (UNKNOWN,)
 
+    def do_database(self, name: str, args: Args, node: Any) -> Values:
+        self.database(args, node)
+        return (Ref(name + "()", args),)
+
     def do_same(self, name: str, args: Args, node: Any) -> Values:
         return args.get(0) or (UNKNOWN,)
 
@@ -2333,6 +2338,13 @@ _SPECIAL = {
     "yaml.unsafe_load": "loads",
     "yaml.full_load": "yaml",
     "type": "type",
+    **{
+        one: "database"
+        for one in (
+            "pandas.read_sql", "pandas.read_sql_query", "polars.read_database", "duckdb.sql",
+            "polars.read_database_uri", "duckdb.execute", "duckdb.query",
+        )
+    },
     "pydoc.locate": "resolve",
     "pkgutil.resolve_name": "resolve",
     "unittest.mock._importer": "resolve",
