@@ -11,7 +11,7 @@ from typing import Any
 from . import code, constants
 from .base import Found, Part, Report, Severity
 from .constants import HOLE, TooMuch
-from .packages import Word, commands
+from .packages import Word, commands, unwrap
 
 _MAX_TEXT = 200_000  # code points
 _MAX_INSIDE = 4  # hidden text in hidden text
@@ -25,7 +25,8 @@ _PIECES = "Writes the name of a command in pieces, so that it is hard to read"
 _SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "busybox"}
 _LANGUAGES = {"python", "python2", "python3", "perl", "ruby", "node", "php", "lua", "pwsh"}
 _GETS = {"curl", "wget", "fetch", "aria2c", "http"}
-_BEFORE = {"sudo", "doas", "env", "nohup", "command", "exec", "time", "builtin", "then", "do", "!"}
+# Programs that run the text they get, besides the shells
+_RUN_TEXT = {"at", "batch", "crontab", "parallel"}
 
 
 class _Shell:
@@ -38,6 +39,9 @@ class _Shell:
         self.complete = True
         self.pieces = 0
         self.at: tuple[int, int] | None = None
+        # Files with decoded or downloaded text: name, text, decoded, downloaded
+        self.files: dict[str, tuple[Any, bool, bool]] = {}
+        self.bodies: dict[int, str] = {}  # the texts behind <<E, and where the << stands
 
     def note(self, severity: Severity, sure: float, note: str, start: int, end: int) -> None:
         start, length = self.at or (start, end - start)
@@ -46,6 +50,7 @@ class _Shell:
             self.found.append(found)
 
     def text(self, text: str) -> None:
+        text, self.bodies = _here_texts(text)
         for start, piece in _cut(text, ";&\n"):
             self.pieces += 1
             if self.pieces > _MAX_PIECES:
@@ -55,16 +60,18 @@ class _Shell:
 
     def line(self, piece: str, start: int) -> None:
         """Read one line of commands with pipes between them."""
-        stages = [one for _, one in _cut(piece, "|")]
+        stages = list(_cut(piece, "|"))
+        bodies = self.bodies
         end = start + len(piece)
         value, hidden, web = None, False, False
-        for number, stage in enumerate(stages):
-            words = next(commands(_open(stage)), [])
-            while words and (words[0].text in _BEFORE or re.match(r"\w+=", words[0].text)):
-                words = words[1:]
+        for number, (offset, stage) in enumerate(stages):
+            written = next(commands(_open(stage)), [])
+            words = unwrap(written)
             if not words:
                 continue
-            raw = stage.lstrip("({ \t")
+            raw = _open(stage)
+            if self.texts_inside(written, words, start, end):
+                continue
             name = re.split(r"[/\\]", words[0].text)[-1].lower()
             arguments = [one.text for one in words[1:]]
             self.name_in_pieces(raw, words[0], stage, start, end)
@@ -72,9 +79,21 @@ class _Shell:
             here = re.search(r"<<<\s*(.+)", stage, re.S)
             if here and given is None and not given_hidden:
                 given = next(iter(_words(here[1])), None)
+            body = _HERE.search(stage)
+            if body is not None:
+                given = bodies.get(start + offset + body.start(), "")
+                here = body
+                if name in _SHELLS:  # bash <<E is an ordinary way to write commands
+                    self.nested(given, start, end)
+                    continue
             runs = self.runs(name, arguments, stage, number > 0 or here is not None)
             if words[0].text.startswith(("$(", "`")) or raw.startswith(("$(", "`", '"$(')):
                 runs = runs or "shell"  # the name of the command comes out of another one
+            if number > 0 and (hidden or web) and not runs:
+                variable = re.match(r"\"?\$\{?\w+\}?\"?(\s|$)", raw[words[0].start :]) is not None
+                if variable or name in _RUN_TEXT or "system(" in stage:
+                    runs = "shell"
+            self.run_file(name, words, start, end)
             if runs:
                 uses_inner = given is not None or given_hidden or given_web
                 if uses_inner:
@@ -88,6 +107,60 @@ class _Shell:
             if number == 0 or here is not None or name in ("echo", "printf"):
                 value, hidden, web = given, given_hidden, given_web
             value, hidden, web = self.stage(name, arguments, value, hidden, web, stage)
+            self.keep_file(name, arguments, stage, (value, hidden, web))
+
+    def texts_inside(self, written: list[Word], words: list[Word], start: int, end: int) -> bool:
+        """Read the text of: bash -c '...', ssh a '...' and eval '...'"""
+        name = re.split(r"[/\\]", words[0].text)[-1].lower()
+        text = ""
+        if name in _SHELLS:
+            for number, word in enumerate(words[1:-1], 1):
+                if re.fullmatch(r"-\w*c", word.text) and words[number + 1].fixed:
+                    text = words[number + 1].text
+        elif name == "eval" and len(words) > 1 and all(one.fixed for one in words):
+            text = " ".join(one.text for one in words[1:])
+        elif written[0] is not words[0] and words[0].fixed and re.search(r"[ |;]", words[0].text):
+            text = words[0].text
+        if text:
+            self.nested(text, start, end)
+        return bool(text)
+
+    def nested(self, text: str, start: int, end: int) -> None:
+        if self.inside >= _MAX_INSIDE:
+            self.complete = False
+            return
+        before, self.at = self.at, self.at or (start, max(end - start, 1))
+        bodies = self.bodies
+        self.inside += 1
+        self.text(text)
+        self.inside -= 1
+        self.at, self.bodies = before, bodies
+
+    def keep_file(self, name: str, arguments: list[str], stage: str, holds: Any) -> None:
+        """Remember a file that holds something decoded or downloaded."""
+        if not (holds[1] or holds[2]) or len(self.files) > 1000:
+            return
+        names = re.findall(r"(?<![<>&\d])\d?>>?\s*([^\s;|&<>]+)", stage)
+        if name == "tee":
+            names += [one for one in arguments if not one.startswith("-")]
+        if name in _GETS:
+            names += re.findall(
+                r"\s-\w*[oO]\s*([^\s-][^\s;|&]*)|--output(?:-document)?[= ](\S+)", stage
+            )
+            names += [re.split(r"[/?#]", one)[-1] for one in arguments if "://" in one]
+        for one in names:
+            file = one if isinstance(one, str) else "".join(one)
+            self.files[_file(file)] = holds
+
+    def run_file(self, name: str, words: list[Word], start: int, end: int) -> None:
+        """sh a, . a and ./a, when a holds something decoded or downloaded"""
+        plain = re.sub(r"[0-9.]+$", "", name)
+        runs = name in _SHELLS or plain in _SHELLS | _LANGUAGES or name in ("source", ".")
+        given = [one.text for one in words[1:] if not one.text.startswith("-")][:1]
+        for one in given if runs else [words[0].text]:
+            if (holds := self.files.get(_file(one))) is not None:
+                language = "python" if plain == "python" else "other" if plain in _LANGUAGES else ""
+                self.run(language or "shell", *holds, start, end)
 
     def runs(self, name: str, arguments: list[str], stage: str, fed: bool) -> str:
         """Say which language this command would run what it gets in, or nothing."""
@@ -102,7 +175,7 @@ class _Shell:
             code_there = re.search(r"\s-[a-zA-Z]*[cer]\b", stage) is not None
             language = "python" if plain == "python" else "other"
             return language if (fed and not takes and not code_there) or "<(" in stage else ""
-        return "shell" if name == "xargs" and fed and takes[:1] and takes[0] in _SHELLS else ""
+        return ""
 
     def run(self, runs: str, value: Any, hidden: bool, web: bool, start: int, end: int) -> None:
         if web:
@@ -263,8 +336,35 @@ def _words(text: str) -> list[str]:
 
 
 def _open(stage: str) -> str:
-    """Leave out the brackets around a group of commands."""
-    return stage.lstrip("({ \t")
+    """Leave out the brackets around a group of commands, and the & of |&"""
+    return re.sub(r"\A(?:&(?!>)|[({\s]|#[^\n]*\n)+", "", stage)
+
+
+_HERE = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"\\]?)([\w.]+)['\"]?")
+
+
+def _here_texts(text: str) -> tuple[str, dict[int, str]]:
+    """Take out the texts behind <<E. The places in the rest stay the same."""
+    found: dict[int, str] = {}
+    place = 0
+    for number, line in enumerate(re.finditer(r"[^\n]*\n?", text)):
+        if number > _MAX_PIECES or len(found) > 200:
+            break
+        if line.start() < place:
+            continue
+        place = line.end()
+        for mark in _HERE.finditer(line[0]):
+            last = re.compile(rf"^[ \t]*{re.escape(mark[2])}[ \t]*$", re.M).search(text, place)
+            end = last.start() if last else len(text)
+            found[line.start() + mark.start()] = text[place:end]
+            size = (last.end() if last else len(text)) - place
+            text = text[:place] + " " * size + text[place + size :]
+            place += size
+    return text, found
+
+
+def _file(name: str) -> str:
+    return re.sub(r"\A(\./)+", "", name.strip("'\""))
 
 
 def _text(value: Any) -> str:
@@ -288,17 +388,19 @@ def _unescape(text: str) -> str:
     return re.sub(r"\\(?:x([0-9a-fA-F]{1,2})|0?([0-7]{2,3})|([nt]))", sign, text)
 
 
-def _cut(text: str, signs: str) -> Iterator[tuple[int, str]]:
-    """Cut a text at these signs, but not inside of quotes and brackets."""
+def _cut(text: str, signs: str, escape: str = "\\") -> Iterator[tuple[int, str]]:
+    """Cut a text at these signs, but not inside of quotes and brackets, and not at the end
+    of a line that ends with a pipe."""
     stack: list[str] = []
     begin = place = 0
+    before = ""  # the last sign that is no space and no comment
     while place < len(text):
         sign = text[place]
         last = stack[-1] if stack else ""
         if last == "'":
             if sign == "'":
                 stack.pop()
-        elif sign == "\\":
+        elif sign == escape:
             place += 1
         elif sign == "#" and not stack and text[max(place - 1, 0)] in "# \t\n;":
             end = text.find("\n", place)  # a comment
@@ -315,9 +417,19 @@ def _cut(text: str, signs: str) -> Iterator[tuple[int, str]]:
         elif sign == "'":
             stack.append("'")
         elif sign in signs and not stack:
+            joins = sign == "&" and (
+                before in ("|", ">", "<") or text[place + 1 : place + 2] == ">"
+            )
+            if not joins and not (sign == "\n" and before == "|"):
+                if text[begin:place].strip():
+                    yield begin, text[begin:place]
+                begin = place + 1
+        elif sign == "|" and text[place + 1 : place + 2] == "|" and "\n" in signs and not stack:
             if text[begin:place].strip():
                 yield begin, text[begin:place]
-            begin = place + 1
+            place += 1
+            begin, sign = place + 1, ""
+        before = sign if sign.strip() or not sign else before
         place += 1
     if text[begin:].strip():
         yield begin, text[begin:]
@@ -325,14 +437,33 @@ def _cut(text: str, signs: str) -> Iterator[tuple[int, str]]:
 
 # PowerShell
 
-_ENCODED = re.compile(r"(?<!\w)[-/]e(?:c|n[a-z]*)?\s+['\"]?([A-Za-z0-9+/=]{8,})", re.I)
+_ENCODED = re.compile(
+    r"(?<!\w)[-/\u2013\u2014]e(?:c|n[a-z]*)?(?:\s*:\s*|\s+)['\"]?([A-Za-z0-9+/=]{8,})", re.I
+)
 _RUNS = re.compile(
     r"\b(iex|invoke-expression)\b|\[scriptblock\]::create|\.invokescript\(|\.invoke\(|"
-    r"[&.]\s*\(",
+    r"assembly\]::load\w*\(|\badd-type\b",
+    re.I,
+)
+_DIRECT = re.compile(r"(?<![\w)\]'\"])[&.]\s*\(")  # & (...) runs what the brackets give
+# A pipe into something that runs what it gets
+_INTO_RUN = re.compile(
+    r"\|\s*(?:[&.]\s*[$('\"]|(?:powershell|pwsh|cmd|bash|sh|wsl|python\w*|node)(?:\.exe)?\b)", re.I
+)
+_FINDS_COMMAND = re.compile(
+    r"[&.]\s*\(\s*(?:gcm|get-command|gal|get-alias)\b|[&.]\s*\([^)]*\$\w+(?::\w+)?\[\d+\]|"
+    r"\b(?:sal|nal|set-alias|new-alias)\b.*\b(?:iex|invoke-expression)\b",
+    re.I,
+)
+_VARIABLE = re.compile(r"^\s*\$(\w+)\s*=(?!=)")
+_SAVED = re.compile(
+    r"-(?:outfile|o|destination)\s+['\"]?([^\s'\";]+)|downloadfile\([^,]*,\s*['\"]([^'\"]+)|"
+    r"start-bitstransfer\s+\S+\s+['\"]?([^\s'\"-][^\s'\"]*)",
     re.I,
 )
 _FROM_WEB = re.compile(
-    r"downloadstring|downloaddata|\b(iwr|irm|curl|wget|invoke-webrequest|invoke-restmethod)\b", re.I
+    r"downloadstring|downloaddata|downloadfile|start-bitstransfer|\b(iwr|irm|curl|wget|invoke-webrequest|invoke-restmethod)\b",
+    re.I,
 )
 _DECODES = re.compile(
     r"frombase64string|-bxor|::reverse\(|io\.compression|\[convert\]::toint", re.I
@@ -370,13 +501,31 @@ def _powershell(text: str, inside: int) -> Report:
             complete = deeper(constants.b64(one[1]), "utf-16-le", *one.span()) and complete
         except (TooMuch, ValueError):
             complete = False
-    for start, piece in _cut(text, ";\n"):
+    web: set[str] = set()  # variables with downloaded text
+    files: set[str] = set()  # downloaded files
+    for start, piece in _cut(text, ";\n", "`"):
         end = start + len(piece)
-        run = _RUNS.search(piece)
+        run = _RUNS.search(piece) or _INTO_RUN.search(piece)
+        direct = run is None
+        run = run or _DIRECT.search(piece)
+        used = {one.lower() for one in re.findall(r"\$(\w+)", piece)}
+        from_web = _FROM_WEB.search(piece) is not None
+        if found_name := _VARIABLE.match(piece):
+            if (from_web or used & web) and run is None:
+                web.add(found_name[1].lower())
+        for saved in _SAVED.finditer(piece) if from_web else ():
+            files.add(_file(next(filter(None, saved.groups()))).replace("\\", "/").lower())
+        starts = re.match(
+            r"\s*(?:&\s*|\.\s+|start(?:-process)?\s+|\S*(?:powershell|pwsh)\S*\s+(?:-\w+\s+)*)?['\"]?([^\s'\"]+)",
+            piece,
+            re.I,
+        )
+        if starts and _file(starts[1].replace("\\", "/")).lower() in files and not from_web:
+            note("high", 0.9, _WEB, start, end)
+        if _FINDS_COMMAND.search(piece):
+            note("medium", 0.8, _PIECES, start, end)
         if run is not None:
-            name = run[0].lower()
-            direct = name.startswith(("&", "."))
-            if _FROM_WEB.search(piece) and not direct:
+            if (from_web and not direct) or used & web:
                 note("high", 0.9, _WEB, start, end)
             if _DECODES.search(piece):
                 note("high", 0.95, _DECODED, start, end)
