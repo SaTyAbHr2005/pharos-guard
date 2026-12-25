@@ -62,6 +62,9 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-047](#d-047-detectors-run-in-processes-that-can-be-ended) | Detectors run in processes that can be ended | Default |
 | [D-048](#d-048-python-is-read-by-following-its-values-and-every-branch-counts) | Python is read by following its values, and every branch counts | Default |
 | [D-049](#d-049-package-names-are-compared-with-a-list-that-we-ship) | Package names are compared with a list that we ship | Default |
+| [D-050](#d-050-secrets-are-found-on-the-edge-everything-else-about-private-data-on-the-server) | Secrets are found on the edge, everything else about private data on the server | Default |
+| [D-051](#d-051-a-name-alone-is-not-personal-data) | A name alone is not personal data | Default |
+| [D-052](#d-052-registered-files-are-kept-as-keyed-fingerprints) | Registered files are kept as keyed fingerprints | Default |
 
 ---
 
@@ -608,6 +611,45 @@ Versions and licences were looked up in the npm registry on 24 December 2026. On
 **Meaning:** about 1,000 names of PyPI (from https://hugovk.dev/top-pypi-packages/, data of 1 December 2026, CC BY 4.0) and about 750 of npm (from npm-high-impact 1.14.0, MIT). A name that is almost one of them is a `high` or `medium` finding. An unknown name and a missing version are `low`. For cargo, gem and go only the version is checked.
 
 **Cost:** the list gets old, and it does not know the packages of a company. A harmful package with a name of its own is only "unknown". The licence of the PyPI list is stated on its copies at Zenodo (https://zenodo.org/records/21096183), not on the page itself.
+
+## D-050: Secrets are found on the edge, everything else about private data on the server
+
+**Date:** 25 December 2026
+
+**Why:** the check for secrets takes 5 ms for 100 KB in Go (95th percentile). It must also work without a server. Names need a language model of 13 MB in Python, and 1 KB with many details takes 45 ms.
+
+**Meaning**
+
+- The edge always looks for secrets by itself. The server has the same check in Python, for content that does not come through an edge. Both read the same test cases, and `server/evals/edge.py` compares them.
+- Personal data and markings are found by `POST /detect`. Without a server nobody finds them. That includes standalone mode.
+- The one exception is the preview in an event. The edge hides the personal data there that a fixed form shows: email addresses, cards, IBAN, Aadhaar, PAN, GSTIN and phone numbers with a country code. It does not hide names, and it makes no finding.
+
+**Cost:** two versions of one check. A change goes into the Go code first, then into Python, and the tests fail until both agree.
+
+## D-051: A name alone is not personal data
+
+**Date:** 25 December 2026
+
+**Why:** authors, streets, products and companies have names. If every name added the label `personal_data`, nearly every session would have it, and the next send to the outside would need approval.
+
+**Meaning:** a name counts when a label or a column says that it is one, when a word such as "patient" or "salary" is near, or when another personal detail is near. Account numbers, IFSC, voter IDs and plain rows of digits also need such a word. Addresses of an office, such as `support@`, do not count.
+
+**Cost:** a name without such a hint is missed. That is on purpose, but a list of names alone can be private too.
+
+## D-052: Registered files are kept as keyed fingerprints
+
+**Date:** 25 December 2026
+
+**Why:** Pharos should recognise a confidential file without keeping a copy of it (D-010).
+
+**Meaning**
+
+- A text becomes hashes (BLAKE2b with a key, 63 bits) of every eight words in a row. Of each four in a row only the smallest is kept. This method is called winnowing.
+- The key is made for each company from its secret key. Without the key, nobody can test if a guessed text is registered.
+- Three shared fingerprints are a match. Any copy of 19 words in a row has at least three.
+- A changed format gets a new number, and the files must be registered again.
+
+**Cost:** a rewritten or translated text is not recognised. A usual paragraph in a registered file makes other files match.
 
 ---
 

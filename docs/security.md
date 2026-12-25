@@ -98,6 +98,9 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-67 | Content that is analysed gets run, or an attacker takes over a parser | The tree is only read, never compiled. The process has no passwords, no network, no files to write and starts no programs. The API reads only JSON from it and checks every value | M13 |
 | T-68 | Code hides what it does behind encoded text, names in pieces or tricks of the language | Constants are worked out and decoded texts are read again. What stays hidden is reported as unknown and never left out. A trick that we do not know can still get through, see the measurement | M13 |
 | T-69 | A package with almost the name of a well-known one, or from another registry | Names are compared with a list, other registries and addresses are reported. Only about one in three real cases was noticed | M13 |
+| T-70 | A private value stays in a cleaned text in another spelling: upper case, Base64, for a web address, or in parts | A value that was found is replaced everywhere, in these spellings too, until the detectors find nothing more. A value that no detector finds stays | M14 |
+| T-71 | Somebody who reads the database learns what is in the registered files, or tests guesses against them | Only keyed fingerprints are kept, with another key for each company | M14 |
+| T-72 | A detector downloads something, or a library writes private values into its log | The model must be installed, the list of domains is the built-in copy, and a test runs without a network. The log of Presidio is switched off, because it writes values that it cannot read | M14 |
 
 When a module adds a new way in, add a row here.
 
@@ -200,6 +203,10 @@ Checked on 24 December 2026. All versions are pinned in `server/requirements.txt
 | `nats-py` | 2.17.0 | Apache-2.0 | The queue |
 | `httpx`, `anyio` | 0.28.1, 4.16.0 | BSD, MIT | ClickHouse, login services, `pharos-decision` |
 | `PyJWT`, `cryptography` | 2.15.1, 51.0.1 | MIT, Apache-2.0 or BSD | Tokens and signatures |
+| `sqlglot` | 30.41.0 | MIT | Reads SQL |
+| `presidio-analyzer`, `phonenumbers` | 2.2.366, 9.0.46 | MIT, Apache-2.0 | Personal data with a fixed form |
+| `spacy`, `en_core_web_sm` | 3.8.21, 3.8.0 | MIT, MIT | Names in English |
+| `tldextract` | 5.4.0 | BSD-3-Clause | Domains that exist |
 | `tzdata` | 2025.3 | Apache-2.0 | Names of time zones, also the old ones that browsers use |
 
 ### Packages of the pretend company

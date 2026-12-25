@@ -62,6 +62,8 @@ The last column says which module adds each command. A command exists only when 
 | The Go client against the real detectors | `go test -tags=real -run=RealDetectors ./internal/detect` in `guard/`. It needs no account and no Docker | M13 |
 | How well Pharos reads commands | `go test -count=1 -v -run "TestEveryday\|TestTrickFiles" ./internal/analyse` in `guard/`. The [results](benchmarks/commands.md) | M13 |
 | The PowerShell reader against PowerShell's own parser | `go test -v -run TestPowerShellParser ./internal/shell` in `guard/`. It needs PowerShell 7 and only parses | M13 |
+| How good the detectors for private data are | `py -3.11 server/evals/run.py`. About 2 minutes. The [results](benchmarks/private-data.md) | M14 |
+| The same check for secrets in Go and in Python | `py -3.11 server/evals/edge.py`. It needs Go | M14 |
 | Dashboard, its words and its sign-in | `npm test` in `dashboard/` | M10 |
 | Dashboard in a real browser, wide and 360 px, light and dark, with axe | While `dev.py serve` runs: `npm run build`, then `npm run browser` in `dashboard/`. It takes about 40 seconds. On Windows it uses the installed Edge | M10 |
 | Benchmarks | Written in M17 | M17 |
