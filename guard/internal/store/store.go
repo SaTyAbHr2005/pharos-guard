@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	schemaVersion    = 4
+	schemaVersion    = 5
 	sealVersion      = 1 // of the encrypted events. It stays, so that old ones can be read
 	keySize          = 32
 	defaultMaxEvents = 100_000
@@ -99,6 +99,31 @@ const fourth = `
 ALTER TABLE sessions ADD COLUMN orders INTEGER NOT NULL DEFAULT 0 CHECK (orders IN (0, 1));
 PRAGMA user_version = 4;`
 
+// fifth came with version 5: evidence for incidents, when the newest orders of the
+// server were made, and the parents that a session had before it named another one.
+const fifth = `
+ALTER TABLE state ADD COLUMN user_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE state ADD COLUMN orders_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE state ADD COLUMN evidence_bytes INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE evidence (
+	number    INTEGER NOT NULL PRIMARY KEY,
+	tenant_id TEXT    NOT NULL REFERENCES state (tenant_id),
+	event_id  TEXT    NOT NULL,
+	made      INTEGER NOT NULL,
+	until     INTEGER NOT NULL,
+	size      INTEGER NOT NULL,
+	content   BLOB    NOT NULL,
+	UNIQUE (tenant_id, event_id)
+) STRICT;
+CREATE INDEX evidence_by_time ON evidence (tenant_id, until, made, size);
+CREATE TABLE former_parents (
+	tenant_id         TEXT NOT NULL REFERENCES state (tenant_id),
+	session_id        TEXT NOT NULL,
+	parent_session_id TEXT NOT NULL,
+	PRIMARY KEY (tenant_id, session_id, parent_session_id)
+) STRICT, WITHOUT ROWID;
+PRAGMA user_version = 5;`
+
 var (
 	errNew         = errors.New("store: the database holds nothing for this company yet. Start Pharos again first")
 	errOtherDevice = errors.New("store: the database belongs to another device. If it was enrolled just now, start Pharos again first")
@@ -132,8 +157,11 @@ type Store struct {
 	actor     contracts.Actor
 	maxEvents int64
 	maxBytes  int64
-	markKey   []byte
-	marks     marks
+	// Shorter in tests.
+	maxEvidence int64
+
+	markKey []byte
+	marks   marks
 }
 
 // Health is what the status command shows.
@@ -176,7 +204,7 @@ func Open(ctx context.Context, options Options) (*Store, error) {
 	s := &Store{
 		markKey: markKey.Sum(nil),
 		sealer:  sealer, tenant: options.TenantID, device: options.DeviceID,
-		maxEvents: int64(options.MaxEvents), maxBytes: defaultMaxBytes, from: options.From,
+		maxEvents: int64(options.MaxEvents), maxBytes: defaultMaxBytes, maxEvidence: maxEvidenceTotal, from: options.From,
 		actor: contracts.Actor{UserID: ids.LocalUser, DeviceID: options.DeviceID, Groups: []string{}, IdentitySource: "os_user"},
 	}
 	if options.UserID != "" {
@@ -319,6 +347,11 @@ func (s *Store) prepare(ctx context.Context) error {
 			return fmt.Errorf("store: the tables cannot be brought up to date: %w", err)
 		}
 	}
+	if version < 5 {
+		if _, err := tx.ExecContext(ctx, fifth); err != nil {
+			return fmt.Errorf("store: the tables cannot be brought up to date: %w", err)
+		}
+	}
 	added, err := tx.ExecContext(ctx,
 		"INSERT INTO state (tenant_id, device_id, key_check) VALUES (?, ?, ?) ON CONFLICT (tenant_id) DO NOTHING",
 		s.tenant, s.device, s.seal([]byte(keyCheck), 0, "key_check"))
@@ -331,12 +364,17 @@ func (s *Store) prepare(ctx context.Context) error {
 SELECT ?, session_id, parent_session_id, labels, unchecked, orders FROM sessions WHERE tenant_id = ?`, s.tenant, s.from)
 		_, marksErr := tx.ExecContext(ctx, `INSERT INTO marks (tenant_id, name, path, labels, until)
 SELECT ?, name, path, labels, until FROM marks WHERE tenant_id = ?`, s.tenant, s.from)
-		if err = errors.Join(err, copyErr, marksErr); err != nil {
+		_, parentsErr := tx.ExecContext(ctx, `INSERT INTO former_parents (tenant_id, session_id, parent_session_id)
+SELECT ?, session_id, parent_session_id FROM former_parents WHERE tenant_id = ?`, s.tenant, s.from)
+		if err = errors.Join(err, copyErr, marksErr, parentsErr); err != nil {
 			return fmt.Errorf("store: the sessions cannot be taken over: %w", err)
 		}
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM marks WHERE tenant_id = ? AND until <= ?", s.tenant, time.Now().Unix()); err != nil {
 		return fmt.Errorf("store: old marks cannot be deleted: %w", err)
+	}
+	if err := s.changePerson(ctx, tx); err != nil {
+		return err
 	}
 	if s.from != "" {
 		if err := s.changeDevice(ctx, tx); err != nil {

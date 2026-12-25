@@ -39,6 +39,8 @@ type Kept struct {
 	Effects map[string]int64 // how many of each type the action has
 	// Unchecked are labels that the session gets only because something was not checked.
 	Unchecked []string
+	// Evidence is the full content, when the company switched that on. Usually nil.
+	Evidence *Evidence
 }
 
 type mark struct{ labels, until int64 }

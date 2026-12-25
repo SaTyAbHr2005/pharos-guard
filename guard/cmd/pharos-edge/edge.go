@@ -104,6 +104,7 @@ func showStatus(ctx context.Context, out io.Writer) error {
 	if status.Server != nil {
 		showServer(status, table)
 	}
+	showStops(status, table)
 	name := "Policies"
 	for _, id := range status.PolicyIDs {
 		fmt.Fprintf(table, "%s\t%s\n", name, oneLine(id))
@@ -152,6 +153,25 @@ func showServer(status edge.Status, out io.Writer) {
 		return
 	}
 	fmt.Fprintf(out, "\t  policies number %d\n", status.BundleVersion)
+}
+
+// showStops says what the security team has stopped, and what is wrong with its orders.
+func showStops(status edge.Status, out io.Writer) {
+	name := "Stopped"
+	for _, stop := range status.Stops {
+		what := "one task, " + stop.SessionID
+		if stop.Agent != "" {
+			what = "the agent " + stop.Agent
+		}
+		fmt.Fprintf(out, "%s\t%s\n", name, oneLine(what))
+		name = ""
+	}
+	if len(status.Stops) > 0 {
+		fmt.Fprintf(out, "\t  the security team stopped this. Only they can let it go on\n")
+	}
+	if status.OrdersProblem != nil {
+		fmt.Fprintf(out, "Orders\t%s\n", printable(*status.OrdersProblem))
+	}
 }
 
 // showHidden says which servers have tools that somebody has to look at.

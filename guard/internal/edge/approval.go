@@ -104,7 +104,11 @@ func (e *Edge) seekApproval(ctx context.Context, now *rules, action contracts.Ac
 	}
 	defer cancel()
 	// A client belongs to one goroutine.
-	found.ApprovalAnswer, err = control.New(*e.files.Server).RequestApproval(limited, request)
+	server := *e.files.Server
+	if newer := e.trusted.Load(); newer != nil {
+		server = *newer
+	}
+	found.ApprovalAnswer, err = control.New(server).RequestApproval(limited, request)
 	if err != nil {
 		e.log.Warn("the server did not answer a request for an approval", "action_id", action.ActionID, "error", err)
 		return reply{}

@@ -24,7 +24,7 @@ func (e *Edge) session(ctx context.Context, action contracts.Action, kind string
 	defer e.turn.Unlock()
 	known, sure, guessed, err := e.labels(ctx, action)
 	degraded := err != nil
-	event, err := e.event(action, kind, nil)
+	event, _, err := e.event(action, kind, nil)
 	if err != nil {
 		return contracts.Verdict{}, err
 	}
@@ -62,12 +62,15 @@ func (e *Edge) prompt(ctx context.Context, now *rules, action contracts.Action) 
 	effects = e.withMarks(now, "", contracts.Tool{Kind: "file_read"}, effects)
 	named = union(named, readLabels(effects))
 	known, sure, guessed, err := e.labels(ctx, action)
-	degraded := err != nil || !checked || !seen.Complete
+	degraded, stopped := err != nil || !checked || !seen.Complete || e.standing.Load().lost, e.isStopped(ctx, action)
 	ask := func(findings []contracts.Finding) decision.Answer {
 		findings = slices.Concat(findings, seen.Findings)
 		all := union(union(known, guessed), named)
 		if own {
 			return decision.SelfProtection(union(all, labelsOf(findings)))
+		}
+		if stopped {
+			return decision.Stopped(union(all, labelsOf(findings)))
 		}
 		answer := now.engine.Decide(decision.Question{
 			UserID: e.who.Load().UserID, Groups: e.who.Load().Groups, Connector: action.Agent.Connector, AgentProduct: action.Agent.Product, Labels: all,
@@ -97,7 +100,7 @@ func (e *Edge) prompt(ctx context.Context, now *rules, action contracts.Action) 
 	if err != nil {
 		return contracts.Verdict{}, err
 	}
-	event, err := e.event(action, "prompt_submitted", text)
+	event, cleaned, err := e.event(action, "prompt_submitted", text)
 	if err != nil {
 		return contracts.Verdict{}, err
 	}
@@ -112,7 +115,7 @@ func (e *Edge) prompt(ctx context.Context, now *rules, action contracts.Action) 
 		e.reads(now, action, nil, labels, false)
 	}
 	event.Verdict, event.Enforcement = eventVerdict(verdict, now), &enforcement
-	if err := e.record(ctx, event, union(sure, labels), store.Kept{Unchecked: without(known, sure)}); err != nil {
+	if err := e.record(ctx, event, union(sure, labels), store.Kept{Unchecked: without(known, sure), Evidence: e.evidence("message", cleaned)}); err != nil {
 		answer = decision.Stricter(answer, decision.PromptRiskRule(checked, answer.Labels))
 		return newVerdict(action, answer, effects, findings, transform, true, start)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"io"
 	"net/http"
@@ -35,6 +36,10 @@ type company struct {
 	bundle  []byte
 	version int64
 	groups  []string
+	orders  []byte            // the envelope, or nil like an older server
+	held    map[string]string // the evidence that came, by ID
+	asked   []string          // the same IDs in order
+	refused int               // the status of evidence, 0 means normal
 }
 
 func (c *company) set(change func()) {
@@ -66,6 +71,15 @@ func (c *company) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body, _ := io.ReadAll(r.Body)
+	if id, found := strings.CutPrefix(r.URL.Path, "/api/v1/evidence/"); found {
+		c.asked = append(c.asked, id)
+		if c.refused != 0 {
+			w.WriteHeader(c.refused)
+			return
+		}
+		c.held[id] = string(body)
+		return
+	}
 	payload, err := envelope.Open(envelope.EventBatch, body, []ed25519.PublicKey{c.device})
 	var batch struct{ Events []contracts.Event }
 	if err != nil || json.Unmarshal(payload, &batch, json.MatchCaseInsensitiveNames(true)) != nil {
@@ -78,7 +92,11 @@ func (c *company) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.events = append(c.events, batch.Events...)
-	_ = json.MarshalWrite(w, map[string]any{"accepted": len(batch.Events), "bundle_version": c.version, "groups": c.groups})
+	answer := map[string]any{"accepted": len(batch.Events), "bundle_version": c.version, "groups": c.groups}
+	if c.orders != nil {
+		answer["orders"] = jsontext.Value(c.orders)
+	}
+	_ = json.MarshalWrite(w, answer)
 }
 
 type enrolled struct {
@@ -100,7 +118,7 @@ func enroll(t *testing.T) enrolled {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &company{device: device, groups: []string{"finance"}}
+	c := &company{device: device, groups: []string{"finance"}, held: map[string]string{}}
 	c.Server = httptest.NewServer(c)
 	t.Cleanup(c.Close)
 	names := []string{base64.StdEncoding.EncodeToString(signs)}

@@ -256,6 +256,11 @@ func (s *Store) addLabels(ctx context.Context, tx *sql.Tx, session contracts.Ses
 			bits&sureBits, bits>>uncheckedShift, s.tenant, old); err != nil {
 			return 0, fmt.Errorf("store: the parent session cannot be stored: %w", err)
 		}
+		// When the old parent is stopped, this session still belongs to it.
+		if _, err := tx.ExecContext(ctx, "INSERT INTO former_parents (tenant_id, session_id, parent_session_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+			s.tenant, session.ID, old); err != nil {
+			return 0, fmt.Errorf("store: the old parent session cannot be stored: %w", err)
+		}
 	}
 	if !complete && parent != "" {
 		inherited, _, _, err := s.lookUp(ctx, tx, parent, "")

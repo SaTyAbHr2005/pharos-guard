@@ -904,6 +904,7 @@ They live in `%USERPROFILE%\.pharos\` on Windows and `~/.pharos/` elsewhere. Pha
 | `server.json` | Only on an enrolled device: the address of the server, the IDs of the company, person and device, the person's groups and the public keys for bundles |
 | `server-keys.json` | The device key and the fingerprint key of the company, protected like the other keys (D-028) |
 | `bundle.json` | The last bundle that was accepted, in its signed envelope |
+| `orders.json` | The last orders of the server, in their signed envelope (section 14) |
 | `policies-known.json` | The built-in policies that this folder has already got. A newer version of Pharos adds its new ones once, and a policy that the person deleted does not come back |
 | `levels.json` | The protection levels that were recorded last |
 | `missed/` | One empty file for each session that read something while the edge did not answer |
@@ -965,7 +966,7 @@ A login comes from `pharos` (typed once with `pharos-edge mcp login`), from `env
 - An error is a problem document (RFC 9457) with `title` and `status`. It never repeats the input.
 - A caller that gets anything other than status 200 applies the risk rule.
 - In standalone mode the edge does not believe what the caller says about the person, the groups and the device. It uses its own.
-- `GET /v1/status` answers `{ "status", "mode", "started_at", "bundle_version", "policy_ids", "connectors", "keys_protected", "events", "server" }`. `status` is `ok` or `degraded`, `mode` is `standalone` or `enrolled`, `keys_protected` is `dpapi` or `file`, and `events` holds `waiting`, `dropped` and `last_sequence`. Each entry of `connectors` is `{ "connector", "scope", "protection_level", "oldest_version", "last_seen" }`. On an enrolled device there is also `server` with `{ "address", "last_contact", "problem" }`. `last_seen` is null when no message has come since the edge started. Then the hooks may be installed but not run.
+- `GET /v1/status` answers `{ "status", "mode", "started_at", "bundle_version", "policy_ids", "connectors", "keys_protected", "events", "server", "stops", "orders_problem" }`. `status` is `ok` or `degraded`, `mode` is `standalone` or `enrolled`, `keys_protected` is `dpapi` or `file`, and `events` holds `waiting`, `dropped` and `last_sequence`. Each entry of `connectors` is `{ "connector", "scope", "protection_level", "oldest_version", "last_seen" }`. On an enrolled device there is also `server` with `{ "address", "last_contact", "problem" }`. `last_seen` is null when no message has come since the edge started. Then the hooks may be installed but not run.
 
 An agent runs as the same user, so it could read the token. That is why this API can only ask for verdicts and add events. It cannot approve, change policy or remove a label.
 
@@ -1125,6 +1126,8 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
 - The list `stops` is complete each time: what is not in it is not stopped. It holds only stops for the person of this device, at most 1,000. `evidence_wanted` has at most 50 at a time.
 - The device refuses orders for another device, with a wrong signature, or with an `issued_at` that is not newer than the last one that it has. So an old answer cannot take a stop away. Without good orders, the last ones stay.
 - The device keeps the newest orders as they came, with their signature, in `orders.json` in the folder of Pharos. The hook command reads them as well, when the edge does not run.
+- The time of the newest orders is also in `edge.db`. When `orders.json` is gone, damaged or older than that, a stop could be missing. Then the edge uses the risk rule until the server answers, so an agent can only read. `pharos-edge status` says so.
+- The stops stay when the same person enrols again. They are removed for another person or company.
 
 ### Stops
 
@@ -1142,7 +1145,8 @@ A stop is `{ "stop_id", "kind", "session_id", "user": { "id", "name" } or null, 
 - **Nobody lifts a stop that is about themself.** The answer is 403. The same holds for changing an incident about oneself. A stop for the whole company is about everybody, so each member of the security team may lift it. Otherwise nobody could.
 - `GET /stops` has the filters `status` (`open`, which is the default, `lifted` or `all`), `limit` (1 to 200) and `cursor`. It answers `{ "stops", "next_cursor" }`, newest first.
 - The same stop again answers 200 with the one that is there, and a new one answers 201. A company has at most 1,000 open stops. An agent that nobody has seen and Pharos does not know is refused with 422.
-- A stop needs up to 15 seconds to arrive while an agent works. It arrives after the next contact when the computer is offline.
+- A stop needs up to 15 seconds to arrive while an agent works. It arrives after the next contact when the computer is offline. While the server does not answer, an active device tries again at least every 30 seconds.
+- A stop for an agent fits the product or the connector, whatever the case and the signs. **A client of the gateway chooses its own name**, so only a stop for `mcp_gateway` surely holds for it.
 - Making and lifting a stop is written to `access_log`.
 
 ### Incidents

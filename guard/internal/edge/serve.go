@@ -60,6 +60,15 @@ type Status struct {
 	KeysProtected string            `json:"keys_protected"`
 	Events        EventsStatus      `json:"events"`
 	Server        *ServerStatus     `json:"server"` // nil in standalone mode
+	Stops         []StopStatus      `json:"stops"`
+	OrdersProblem *string           `json:"orders_problem"` // why the last orders of the server do not count
+}
+
+// StopStatus is one session or one agent that the security team stopped.
+type StopStatus struct {
+	StopID    string `json:"stop_id"`
+	SessionID string `json:"session_id,omitzero"`
+	Agent     string `json:"agent,omitzero"`
 }
 
 // ServerStatus says how the device and its server get along.
@@ -107,6 +116,7 @@ func (e *Edge) Serve(ctx context.Context, listener net.Listener) error {
 		var both sync.WaitGroup
 		both.Go(func() { e.watchConnectors(watch) })
 		both.Go(func() { e.syncWithServer(watch) })
+		both.Go(func() { e.watchEvidence(watch) })
 		both.Wait()
 	}()
 	defer func() { stop(); <-watched }() // the database closes after this
@@ -214,6 +224,19 @@ func (e *Edge) serveStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	if status.Server != nil {
 		status.Mode = "enrolled"
+	}
+	status.Stops = []StopStatus{}
+	standing := e.standing.Load()
+	if standing.orders != nil {
+		for _, stop := range standing.orders.Stops {
+			status.Stops = append(status.Stops, StopStatus(stop))
+		}
+	}
+	if standing.problem != "" {
+		status.OrdersProblem = &standing.problem
+	}
+	if standing.lost {
+		status.Status = "degraded"
 	}
 	health, err := e.store.Health(ctx)
 	if err != nil {

@@ -11,12 +11,16 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/control"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/store"
 )
 
 const (
 	maxBatch     = 500
 	maxBatchSize = 1 << 20
 	longestPause = 5 * time.Minute
+	// While an agent works, a stop must not wait that long after the server came back.
+	activePause = 30 * time.Second
+	maxAnswered = 1000
 )
 
 // These are shorter in tests.
@@ -24,6 +28,11 @@ var (
 	syncTime      = 5 * time.Second // between two looks for new events
 	heartbeatTime = 5 * time.Minute
 	askTime       = time.Minute // a quiet device asks for new policies this often
+	// After an agent did something, a stop has to arrive within 15 seconds. The edge
+	// looks every syncTime, so this is a little less.
+	activeAskTime = 12 * time.Second
+	activeTime    = 30 * time.Minute
+	evidenceTime  = 5 * time.Second // for one round. Events and stops wait for it
 )
 
 // health is the content of an edge_health event.
@@ -70,9 +79,19 @@ func (e *Edge) syncWithServer(ctx context.Context) {
 		e.contact.Store(&contact{before.last, err.Error()})
 		// Not all devices at the same moment, when the server comes back.
 		wait = pause/2 + rand.N(pause/2+1)
-		pause = min(2*pause, longestPause)
+		pause = min(2*pause, e.mostPause())
 	}
 }
+
+func (e *Edge) mostPause() time.Duration {
+	if e.isActive() {
+		return activePause
+	}
+	return longestPause
+}
+
+// isActive says whether an agent did something not long ago.
+func (e *Edge) isActive() bool { return time.Since(time.Unix(e.worked.Load(), 0)) < activeTime }
 
 // link is only used by one goroutine.
 type link struct {
@@ -83,10 +102,12 @@ type link struct {
 	asked     time.Time // the last answer of the server
 	refused   time.Time // when a bundle was refused last
 	reported  string    // why, so that it is recorded once
+	answered  []string  // the last requests for evidence that need no answer any more
 }
 
 // once sends everything that waits.
 func (l *link) once(ctx context.Context) error {
+	var wanted []local.WantedEvidence
 	for {
 		if time.Since(l.heartbeat) >= heartbeatTime {
 			if _, err := l.note(ctx, "edge_health", health{Kind: "heartbeat"}); err != nil {
@@ -98,7 +119,12 @@ func (l *link) once(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if len(events) == 0 && time.Since(l.asked) < askTime {
+		pause := askTime
+		if l.isActive() {
+			pause = activeAskTime
+		}
+		if len(events) == 0 && time.Since(l.asked) < pause {
+			l.sendEvidence(ctx, wanted)
 			return nil
 		}
 		var answer control.Answer
@@ -112,9 +138,47 @@ func (l *link) once(ctx context.Context) error {
 		}
 		l.asked = time.Now()
 		l.contact.Store(&contact{last: l.asked})
+		l.useOrders(ctx, answer.Orders, answer.OrdersProblem)
+		if answer.Orders != nil && l.standing.Load().orders == answer.Orders {
+			wanted = answer.Orders.EvidenceWanted
+		}
 		if err := l.follow(ctx, answer); err != nil {
 			return err
 		}
+	}
+}
+
+// sendEvidence answers what the last orders asked for. What does not get through
+// waits for the next orders, which ask again.
+func (l *link) sendEvidence(ctx context.Context, wanted []local.WantedEvidence) {
+	start := time.Now()
+	for _, one := range wanted {
+		if slices.Contains(l.answered, one.EvidenceID) {
+			continue
+		}
+		if time.Since(start) > evidenceTime {
+			return
+		}
+		// The store holds only events of this device.
+		kept, err := l.store.Evidence(ctx, one.EventID, l.clock())
+		if err != nil {
+			l.log.Error("evidence cannot be read", "evidence_id", one.EvidenceID, "error", err)
+			if !errors.Is(err, store.ErrDamaged) {
+				return
+			}
+		}
+		var held *control.Evidence
+		if kept != nil {
+			held = &control.Evidence{Kind: kept.Kind, Text: kept.Text, Cut: kept.Cut}
+		}
+		if err := l.client.SendEvidence(ctx, one.EvidenceID, held); err != nil {
+			l.log.Warn("evidence was not sent", "evidence_id", one.EvidenceID, "error", err)
+			if !errors.Is(err, control.ErrRefused) {
+				return
+			}
+		}
+		l.answered = append(l.answered, one.EvidenceID)
+		l.answered = l.answered[max(0, len(l.answered)-maxAnswered):]
 	}
 }
 
@@ -211,6 +275,9 @@ func (l *link) useBundle(data []byte) error {
 		return err
 	}
 	l.rules.Store(ready)
+	l.client.Trust(l.server.SigningKeys)
+	trusted := l.server
+	l.trusted.Store(&trusted)
 	return nil
 }
 

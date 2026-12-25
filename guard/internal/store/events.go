@@ -28,7 +28,7 @@ func (s *Store) Record(ctx context.Context, event contracts.Event, labels []stri
 	return stored, err
 }
 
-// RecordWith also stores marks and counts effects, together with the event. It
+// RecordWith also stores marks and evidence and counts effects, together with the event. It
 // returns how many older marks had to go before their time.
 func (s *Store) RecordWith(ctx context.Context, event contracts.Event, labels []string, kept Kept) (contracts.Event, int, error) {
 	now := timeOf(event)
@@ -38,6 +38,9 @@ func (s *Store) RecordWith(ctx context.Context, event contracts.Event, labels []
 			if err := s.addEffects(ctx, tx, event.Session.ID, kept.Effects, now); err != nil {
 				return err
 			}
+		}
+		if err := s.keepEvidence(ctx, tx, event.EventID, kept.Evidence, now); err != nil {
+			return err
 		}
 		changed, err = s.addMarks(ctx, tx, kept.Marks, now)
 		return err

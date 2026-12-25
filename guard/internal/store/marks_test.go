@@ -135,6 +135,10 @@ func TestRecentEffects(t *testing.T) {
 	}
 }
 
+// withoutFifth takes back what version 5 added.
+const withoutFifth = ` DROP TABLE evidence; DROP TABLE former_parents; ALTER TABLE state DROP COLUMN user_id;
+	ALTER TABLE state DROP COLUMN orders_at; ALTER TABLE state DROP COLUMN evidence_bytes; `
+
 // A database from before the marks keeps its events and labels.
 func TestOlderDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "edge.db")
@@ -143,7 +147,7 @@ func TestOlderDatabase(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	change(t, path, "DROP TABLE marks; DROP TABLE effects; ALTER TABLE sessions DROP COLUMN unchecked; ALTER TABLE sessions DROP COLUMN orders; PRAGMA user_version = 1")
+	change(t, path, "DROP TABLE marks; DROP TABLE effects; ALTER TABLE sessions DROP COLUMN unchecked; ALTER TABLE sessions DROP COLUMN orders;"+withoutFifth+"PRAGMA user_version = 1")
 	reading := options(path)
 	reading.ReadOnly = true
 	_, err := Open(t.Context(), reading)
@@ -160,7 +164,7 @@ func TestOlderDatabase(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	change(t, path, "ALTER TABLE sessions DROP COLUMN unchecked; ALTER TABLE sessions DROP COLUMN orders; PRAGMA user_version = 2")
+	change(t, path, "ALTER TABLE sessions DROP COLUMN unchecked; ALTER TABLE sessions DROP COLUMN orders;"+withoutFifth+"PRAGMA user_version = 2")
 	s = open(t, options(path))
 	wantLabels(t, s, in, "secret")
 	if got := s.LabelsAt("C:/a", time.Now()); !slices.Equal(got, []string{"secret"}) {

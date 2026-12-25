@@ -1,5 +1,5 @@
-// Package control speaks to the server of the company: enrolment, event batches
-// and policy bundles (docs/contracts.md, section 14).
+// Package control speaks to the server of the company: enrolment, event batches,
+// orders, evidence and policy bundles (docs/contracts.md, section 14).
 package control
 
 import (
@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -34,7 +35,8 @@ const (
 	clockError = 10 * time.Second
 
 	approvalTime = 2 * time.Second // the agent and the person wait for it
-	maxPage      = 500             // characters of the address of a request
+	evidenceTime = 10 * time.Second
+	maxPage      = 500 // characters of the address of a request
 )
 
 var (
@@ -57,11 +59,20 @@ type Client struct {
 // New returns a client.
 func New(server local.Server) *Client { return &Client{server: server, web: plainClient()} }
 
+// Trust replaces the signing keys, after a new bundle has named others.
+func (c *Client) Trust(keys []string) { c.server.SigningKeys = keys }
+
 // Answer is what the server says about a batch.
 type Answer struct {
 	Accepted      int      `json:"accepted"`
 	BundleVersion int64    `json:"bundle_version"`
 	Groups        []string `json:"groups"`
+
+	// Orders are the checked ones, or nil. The caller has to look whether they are
+	// newer than the last ones. OrdersProblem says why some were refused. The server
+	// has the events all the same.
+	Orders        *local.Orders `json:"-"`
+	OrdersProblem error         `json:"-"`
 }
 
 // Send gives events to the server. Without an error, it has all of them.
@@ -85,11 +96,53 @@ func (c *Client) Send(ctx context.Context, events []contracts.Event) (Answer, er
 	if err != nil {
 		return Answer{}, err
 	}
-	var answer Answer
-	if err := json.Unmarshal(data, &answer); err != nil || answer.Accepted != len(events) || answer.BundleVersion < 0 || answer.Groups == nil {
+	var found struct {
+		Answer
+		Signed jsontext.Value `json:"orders"`
+	}
+	if err := json.Unmarshal(data, &found); err != nil || found.Accepted != len(events) || found.BundleVersion < 0 || found.Groups == nil {
 		return Answer{}, errors.New("the answer of the server cannot be read")
 	}
-	return answer, nil
+	if found.Signed != nil && found.Signed.Kind() != 'n' { // an older server sends none
+		found.Orders, found.OrdersProblem = c.server.CheckOrders(found.Signed)
+	}
+	return found.Answer, nil
+}
+
+// Evidence is the full content behind one event, without passwords and keys.
+type Evidence struct {
+	Kind string `json:"kind"` // input, answer or message
+	Text string `json:"text"`
+	Cut  bool   `json:"cut"`
+}
+
+// SendEvidence answers one request for evidence. Nil means that this device has
+// nothing. ErrRefused means that the server will never take it.
+func (c *Client) SendEvidence(ctx context.Context, evidenceID string, held *Evidence) error {
+	if !strings.HasPrefix(evidenceID, "evd_") || !ids.Valid(evidenceID) {
+		return errors.New("this is not the ID of evidence")
+	}
+	body, err := []byte(`{"held":false}`), error(nil)
+	if held != nil {
+		if body, err = json.Marshal(struct {
+			Held bool `json:"held"`
+			Evidence
+		}{true, *held}); err != nil {
+			return errors.New("the evidence cannot be written as JSON")
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, evidenceTime)
+	defer cancel()
+	_, err = c.call(ctx, http.MethodPost, "/api/v1/evidence/"+evidenceID, body)
+	if status := (*statusError)(nil); errors.As(err, &status) {
+		switch status.code {
+		case http.StatusCreated, http.StatusAccepted, http.StatusNoContent:
+			return nil
+		case http.StatusNotFound, http.StatusConflict, http.StatusGone:
+			return fmt.Errorf("%w: %w", ErrRefused, err)
+		}
+	}
+	return err
 }
 
 // Bundle downloads the newest bundle. Nothing in it is checked here.

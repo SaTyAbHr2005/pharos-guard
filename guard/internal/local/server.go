@@ -95,6 +95,14 @@ func Enroll(folder string, server Server, fingerprintKey []byte) error {
 			}
 		}
 	}
+	// Stops of another person are not about this one. For the same person they stay
+	// until the server sends new ones, so that nobody gets rid of a stop this way.
+	if before, _, err := ReadServer(folder, false); err == nil && before != nil &&
+		(before.TenantID != server.TenantID || before.UserID != server.UserID) {
+		if err := RemoveNote(folder, ordersNote); err != nil {
+			return err
+		}
+	}
 	return SaveServer(folder, server)
 }
 

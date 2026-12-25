@@ -14,7 +14,7 @@ import (
 )
 
 // Offline answers for the hook command when the edge does not. It uses the risk
-// rule. No event is recorded, but the session is marked when the agent may have
+// rule, after the stops that the server ordered last. No event is recorded, but the session is marked when the agent may have
 // read something. files may hold only the folder.
 func Offline(files local.Files, program string, action contracts.Action) (contracts.Verdict, error) {
 	start := time.Now()
@@ -72,6 +72,11 @@ func Offline(files local.Files, program string, action contracts.Action) (contra
 		})
 	case "agent_startup":
 		answer = decision.NotRunning(silent, false)
+	}
+	canStop := action.Checkpoint == "pre_tool_call" || action.Checkpoint == "input" ||
+		action.Checkpoint == "post_tool_call" && connectors[action.Agent.Connector].holdsResults
+	if canStop && answer.ReasonCode != "self_protection" && stoppedOffline(files, action) {
+		answer, transform = decision.Stopped(nil), nil
 	}
 	reads := action.Checkpoint == "post_tool_call" || action.Checkpoint == "input" && (len(action.Content.Mentions) > 0 || len(findings) > 0) ||
 		slices.ContainsFunc(effects, func(effect contracts.Effect) bool { return effect.Target.Kind != "tool" })

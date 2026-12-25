@@ -18,3 +18,5 @@ b33c1c618027a580a71c63112fe3de6d0dd4ce64:server/tests/test_detect_code.py:curl-a
 # A made-up password in early versions of two tests. The tests now build it from pieces.
 c36423288e8e415da058e6dd8554d85039c0c546:server/tests/live/test_reports.py:generic-api-key:234
 c36423288e8e415da058e6dd8554d85039c0c546:server/tests/test_stop_reports.py:generic-api-key:92
+# The example key pair in the public documentation of Amazon S3, for the test of the signature.
+815ab74dab8dfaf1efa2a9e8b5a195d4344bf013:server/tests/test_objects.py:generic-api-key:16

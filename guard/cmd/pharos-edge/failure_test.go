@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/ed25519"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"io"
@@ -35,6 +36,7 @@ type office struct {
 	events  []contracts.Event
 	bundle  []byte
 	version int64
+	orders  []byte
 	detect  http.HandlerFunc
 	asked   int
 }
@@ -67,7 +69,11 @@ func (o *office) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	o.events = append(o.events, batch.Events...)
-	json.MarshalWrite(w, map[string]any{"accepted": len(batch.Events), "bundle_version": o.version, "groups": []string{}})
+	answer := map[string]any{"accepted": len(batch.Events), "bundle_version": o.version, "groups": []string{}}
+	if o.orders != nil {
+		answer["orders"] = jsontext.Value(o.orders)
+	}
+	json.MarshalWrite(w, answer)
 }
 
 func (o *office) open(t *testing.T) {

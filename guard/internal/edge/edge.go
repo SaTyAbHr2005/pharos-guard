@@ -56,6 +56,11 @@ type Edge struct {
 
 	// The last contact with the server, on an enrolled device.
 	contact atomic.Pointer[contact]
+	// The last orders of the server. It changes only with the turn, except for the problem.
+	standing atomic.Pointer[standing]
+	worked   atomic.Int64 // when an agent did something last, in Unix seconds
+	// The server with the signing keys of the newest bundle. Nil before the first new one.
+	trusted atomic.Pointer[local.Server]
 	// The detectors of the server. Nil without them.
 	detectors detectors
 	clock     func() time.Time
@@ -192,6 +197,9 @@ func New(files *local.Files, events *store.Store, program string, log *slog.Logg
 		return nil, err
 	}
 	e.rules.Store(first)
+	if err := e.readStanding(context.Background()); err != nil {
+		return nil, err
+	}
 	return e, nil
 }
 
@@ -199,6 +207,7 @@ func New(files *local.Files, events *store.Store, program string, log *slog.Logg
 // verdict, and the caller applies the risk rule.
 func (e *Edge) Decide(ctx context.Context, action contracts.Action) (contracts.Verdict, error) {
 	now := e.rules.Load()
+	e.worked.Store(time.Now().Unix())
 	e.adopt(ctx, &action)
 	verdict, err := e.decide(ctx, now, action)
 	verdict.BundleVersion = max(verdict.BundleVersion, now.version) // new policies can come while the server is asked
@@ -298,10 +307,11 @@ func (e *Edge) settle(ctx context.Context, now *rules, action contracts.Action, 
 	effects = e.withSources(now, action.Agent, *action.Tool, append(effects, more...))
 	known, sure, guessed, err := e.labels(ctx, action)
 	recent, recentErr := e.store.RecentEffects(ctx, action.Session.ID, e.clock())
-	degraded = degraded || err != nil || recentErr != nil
+	degraded = degraded || err != nil || recentErr != nil || e.standing.Load().lost
 	answer, transform, mustClean := e.answer(now, action, effects, findings, situation{
 		union(known, guessed), recent, seen.Findings, more, degraded,
 		e.asked(now, action, effects), len(more) == 0 && e.toItsSubject(ctx, now, action, effects, union(union(known, guessed), labelsOf(slices.Concat(findings, seen.Findings)))),
+		e.isStopped(ctx, action),
 	})
 	findings = append(findings, seen.Findings...)
 	inInput := labelsOf(findings)
@@ -351,7 +361,7 @@ func (e *Edge) settle(ctx context.Context, now *rules, action contracts.Action, 
 			unread = everything // it can have touched all of that, and nobody will know
 		}
 	}
-	event, err := e.event(action, "action_decided", action.Tool.Input)
+	event, cleaned, err := e.event(action, "action_decided", action.Tool.Input)
 	if err != nil {
 		return contracts.Verdict{}, nil, err
 	}
@@ -374,6 +384,7 @@ func (e *Edge) settle(ctx context.Context, now *rules, action contracts.Action, 
 		}
 	}
 	kept.Unchecked = without(union(known, unread), sure)
+	kept.Evidence = e.evidence("input", cleaned)
 	if err := e.record(ctx, event, union(sure, labels), kept); err != nil {
 		// An action without a record gets the stricter rule.
 		answer = decision.Stricter(answer, decision.RiskRule(effects, answer.Labels))
@@ -421,9 +432,10 @@ type situation struct {
 	// The exceptions, see exceptions.go.
 	asked        []bool
 	toItsSubject bool
+	stopped      bool // by the security team
 }
 
-// answer asks self-protection first, then the policies, and the risk rule when
+// answer asks self-protection first, then the stops, then the policies, and the risk rule when
 // something does not work. mustClean says that the answer is about a cleaned
 // version, and not about the action itself.
 func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.Effect, findings []contracts.Finding, with situation) (_ decision.Answer, _ *contracts.Transform, mustClean bool) {
@@ -433,6 +445,9 @@ func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.E
 		labels := union(with.known, labelsOf(findings))
 		if e.own.touched(tool, effects) {
 			return decision.SelfProtection(labels)
+		}
+		if with.stopped {
+			return decision.Stopped(labels)
 		}
 		effects = slices.Clone(effects)
 		for i := range effects {
@@ -543,14 +558,16 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 		labels = union(labels, e.marksIn(now, shown.String(), folderOf(*action.Tool)))
 	}
 	known, sure, guessed, err := e.labels(ctx, action)
-	degraded := err != nil || !seen.Complete
-	event, err := e.event(action, "action_finished", content)
+	degraded := err != nil || !seen.Complete || e.standing.Load().lost
+	event, cleaned, err := e.event(action, "action_finished", content)
 	if err != nil {
 		return contracts.Verdict{}, err
 	}
 	// The tool has already run. Only a gateway still has something to stop.
 	answer, transform := decision.Answer{Decision: "allow", ReasonCode: "policy"}, (*contracts.Transform)(nil)
-	if holds {
+	if holds && e.isStopped(ctx, action) {
+		answer = decision.Stopped(nil)
+	} else if holds {
 		answer, transform = resultFor(content, checked, findings, func(found []contracts.Finding) decision.Answer {
 			found = slices.Concat(found, seen.Findings) // cleaning removes only secrets
 			return now.engine.Decide(decision.Question{
@@ -590,7 +607,7 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 	e.ends(action)
 	e.reads(now, action, union(known, guessed), union(all, guessed), true)
 	sure = union(sure, labels)
-	kept := store.Kept{Marks: e.marksFor(now, action.Agent, *action.Tool, effects, sure, true), Unchecked: without(union(known, unchecked), sure)}
+	kept := store.Kept{Marks: e.marksFor(now, action.Agent, *action.Tool, effects, sure, true), Unchecked: without(union(known, unchecked), sure), Evidence: e.evidence("answer", cleaned)}
 	if err := e.record(ctx, event, sure, kept); err != nil {
 		verdict.Degraded = true
 	}
@@ -734,11 +751,12 @@ func newVerdict(action contracts.Action, answer decision.Answer, effects []contr
 }
 
 // event fills what every event about an action has in common. The person and
-// the device come from this machine, never from the caller.
-func (e *Edge) event(action contracts.Action, kind string, content jsontext.Value) (contracts.Event, error) {
+// the device come from this machine, never from the caller. It also returns the
+// whole content without passwords and keys, or nil when they cannot be replaced.
+func (e *Edge) event(action contracts.Action, kind string, content jsontext.Value) (_ contracts.Event, cleaned jsontext.Value, _ error) {
 	id, err := ids.New("evt")
 	if err != nil {
-		return contracts.Event{}, err
+		return contracts.Event{}, nil, err
 	}
 	e.seen[action.Agent.Connector] = time.Now()
 	var described *contracts.EventContent
@@ -751,7 +769,7 @@ func (e *Edge) event(action contracts.Action, kind string, content jsontext.Valu
 			Length:      int64(utf8.RuneCountInString(text)),
 		}
 		// Without redaction there is no preview.
-		if cleaned, err := leaks.RedactJSON(content); err == nil {
+		if cleaned, err = leaks.RedactJSON(content); err == nil {
 			preview := leaks.Preview(readable(cleaned))
 			described.Preview = &preview
 		}
@@ -770,7 +788,7 @@ func (e *Edge) event(action contracts.Action, kind string, content jsontext.Valu
 		Agent: &action.Agent, Checkpoint: &action.Checkpoint, ActionID: &action.ActionID,
 		Tool: tool, Content: described,
 		Details: jsontext.Value("null"),
-	}, nil
+	}, cleaned, nil
 }
 
 // readable returns the part of a tool's input or result that a person would
@@ -787,6 +805,22 @@ func readable(value jsontext.Value) string {
 		return *shell.Command
 	}
 	return string(value)
+}
+
+// plainText returns a JSON string as text, and everything else as compact JSON. It
+// finds nothing in null.
+func plainText(value jsontext.Value) (string, bool) {
+	switch value.Kind() {
+	case 'n':
+		return "", false
+	case '"':
+		var text string
+		err := json.Unmarshal(value, &text)
+		return text, err == nil
+	}
+	value = value.Clone()
+	err := value.Compact()
+	return string(value), err == nil
 }
 
 // eachString calls visit for every string and name in a JSON value.

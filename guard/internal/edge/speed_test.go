@@ -13,10 +13,11 @@ import (
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
 )
 
 // BenchmarkDecide measures what a caller waits for: the request, the whole
-// decision and storing the event on the disk.
+// decision and storing the event on the disk. The second part keeps evidence too.
 func BenchmarkDecide(b *testing.B) {
 	for name, command := range map[string]string{
 		"short":   "cat notes.txt",
@@ -24,8 +25,9 @@ func BenchmarkDecide(b *testing.B) {
 		"long":    strings.Repeat("cp src/a.txt out/b.txt && grep -rn word src | head -5 && ", 20) + "git status",
 		"10KB":    "echo '" + strings.Repeat("some ordinary words, ", 500) + "' > notes.txt",
 	} {
-		b.Run(name, func(b *testing.B) {
+		decide := func(b *testing.B, hours int) {
 			s := start(b, nil)
+			s.standing.Store(&standing{orders: &local.Orders{EvidenceHours: hours}})
 			listener, err := net.Listen("tcp4", "127.0.0.1:0")
 			if err != nil {
 				b.Fatal(err)
@@ -74,6 +76,8 @@ func BenchmarkDecide(b *testing.B) {
 			for _, percent := range []int{50, 95, 99} {
 				b.ReportMetric(times[(len(times)-1)*percent/100].Seconds()*1000, fmt.Sprintf("p%d-ms", percent))
 			}
-		})
+		}
+		b.Run(name, func(b *testing.B) { decide(b, 0) })
+		b.Run(name+"-evidence", func(b *testing.B) { decide(b, 24) })
 	}
 }
