@@ -85,8 +85,8 @@ var (
 	runKey = regexp.MustCompile(`(?i)(?:currentversion|startupapproved)[\\/]+run\b`)
 	// The folders above it. Deleting one takes the key along.
 	aboveRunKey = regexp.MustCompile(`(?i)[\\/]software(?:[\\/]+microsoft(?:[\\/]+windows(?:[\\/]+currentversion(?:[\\/]+explorer)?)?)?)?[\\/]*['"]?(?:\s|\z)`)
-	// The value that a command names. Without a name it can mean all of them.
-	valueName = regexp.MustCompile(`(?i)(?:\s/v|\s-name)\s+['"]?([^\s'",]+)`)
+	// The values that a command names. Without a name it can mean all of them.
+	valueName = regexp.MustCompile(`(?i)\s(?:/v|-name)\s+([^\s,|]+(?:\s*,\s*[^\s,|]+)*)`)
 )
 
 // signIn says whether a command changes what starts Pharos at sign-in. The
@@ -115,11 +115,53 @@ func signIn(tool contracts.Tool, effects []contracts.Effect, text string) bool {
 	if deletes && aboveRunKey.MatchString(text) {
 		return true
 	}
-	if !runKey.MatchString(text) {
-		return false
+	return runKey.MatchString(text) && (named || changesRunKey(text))
+}
+
+var (
+	quoted  = regexp.MustCompile(`'[^']*'|"[^"]*"`)
+	inQuote = strings.NewReplacer(" ", "_", "\t", "_", "\n", "_", ";", "_", "&", "_", "|", "_", "#", "_", "(", "_", ")", "_", "{", "_", "}", "_")
+	remark  = regexp.MustCompile(`(?s)<#.*?#>|(?m)(?:^|\s)#.*$`)
+	// Commands in a pipe stay together, because one names the key for the next.
+	nextCommand = regexp.MustCompile(`&&|\|\||[;&\n\r(){}]`)
+
+	readsKey   = regexp.MustCompile(`(?i)\breg(?:\.exe)?\s+(?:query|export|compare|save)\b|\b(?:get-item(?:property(?:value)?)?|get-childitem|test-path|gi|gp|gpv|gci)\b`)
+	changesKey = regexp.MustCompile(`(?i)\breg(?:\.exe)?\s+(?:add|delete|copy|import|load|restore|unload)\b|\b(?:remove|set|new|clear|rename|move|copy)-item(?:property)?\b|` +
+		`(?:\A|[\s|])(?:ri|rp|si|sp|ni|cli|clp|rni|rnp|mi|mp|cpi|cpp|rm|rmdir|rd|del|erase|ren|mv|move|cp|copy)(?:\s|\z)`)
+	// These only say where the key is, and a later command uses it.
+	namesKey = regexp.MustCompile(`(?i)\A\s*(?:(?:export\s+|set\s+)?\$?[a-z_][a-z0-9_:]*\s*=|(?:cd|chdir|pushd|sl|set-location|push-location)\s)`)
+	otherKey = regexp.MustCompile(`(?i)\bhk(?:cu|lm|cr|u|cc|ey_[a-z_]+)\b`)
+	allNames = regexp.MustCompile(`(?i)\s/v(?:a|e)\b`)
+)
+
+// changesRunKey says whether a command changes the key without naming another
+// value than the one of Pharos. Each command is judged by itself, because a name
+// in one of them says nothing about the next.
+func changesRunKey(text string) bool {
+	// What is in quotes is one word, and never a flag or a remark.
+	text = quoted.ReplaceAllStringFunc(text, inQuote.Replace)
+	text = remark.ReplaceAllString(text, " ")
+	later, unnamed := false, false // the key is in a variable or the folder, and a command that could use that
+	for _, command := range nextCommand.Split(text, -1) {
+		mentions := len(runKey.FindAllString(command, -1))
+		changes := changesKey.MatchString(command)
+		names := valueName.FindAllStringSubmatch(command, -1)
+		vague := len(names) < max(mentions, 1) || allNames.MatchString(command) || slices.ContainsFunc(names, func(name []string) bool {
+			return strings.ContainsAny(name[1], "*?$[@`")
+		})
+		switch {
+		case mentions == 0:
+			unnamed = unnamed || changes && vague && !otherKey.MatchString(command)
+		case changes && vague:
+			return true
+		case changes || readsKey.MatchString(command):
+		case namesKey.MatchString(command):
+			later = true
+		default: // nobody knows what it does with the key
+			return true
+		}
 	}
-	names := valueName.FindAllStringSubmatch(text, -1)
-	return named || len(names) == 0 || slices.ContainsFunc(names, func(name []string) bool { return strings.ContainsAny(name[1], "*?$[`") })
+	return later && unnamed
 }
 
 // touched says whether an action touches Pharos itself. The analyser has marked
