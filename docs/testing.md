@@ -55,6 +55,8 @@ The last column says which module adds each command. A command exists only when 
 | Python SDK | `py -3.11 -m pytest sdk/python/tests`. It needs Go, because it starts a real edge in a pretend home folder. The first time, `py -3.11 -m pip install -r sdk/python/requirements-dev.txt` | M8 |
 | The scenarios through all five connectors, with the table | `py -3.11 -m pytest -s sdk/python/tests/test_scenarios.py`. About a minute | M11 |
 | The failure table with the real program | `go test -run 'ServerGoes\|DetectorFails\|BrokenPolicy\|MessagesThat' ./cmd/pharos-edge` in `guard/` | M11 |
+| The pretend company, its tools and its agent | `py -3.11 -m pytest testbed/tests`. About 100 seconds. It needs Go | M12 |
+| Its normal tasks and its attacks against a real edge | `py -3.11 -m pharos_testbed run normal --build-edge`, and the same with `attacks`, in `testbed/src`. About 15 seconds each. The [README](../testbed/README.md) has the others | M12 |
 | Dashboard, its words and its sign-in | `npm test` in `dashboard/` | M10 |
 | Dashboard in a real browser, wide and 360 px, light and dark, with axe | While `dev.py serve` runs: `npm run build`, then `npm run browser` in `dashboard/`. It takes about 40 seconds. On Windows it uses the installed Edge | M10 |
 | Benchmarks | Written in M17 | M17 |

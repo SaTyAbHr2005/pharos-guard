@@ -54,6 +54,9 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-039](#d-039-one-runner-for-the-scenarios-written-in-python) | One runner for the scenarios, written in Python | Default |
 | [D-040](#d-040-the-edge-starts-at-sign-in-with-what-each-system-offers-to-one-person) | The edge starts at sign-in with what each system offers to one person | Default |
 | [D-041](#d-041-one-program-and-it-closes-its-own-window) | One program, and it closes its own window | Default |
+| [D-042](#d-042-the-tools-of-the-pretend-company-are-narrow) | The tools of the pretend company are narrow | Default |
+| [D-043](#d-043-the-model-in-the-pretend-company-is-a-script-that-always-obeys) | The model in the pretend company is a script that always obeys | Default |
+| [D-044](#d-044-no-program-of-the-pretend-company-looks-up-a-name) | No program of the pretend company looks up a name | Default |
 
 ---
 
@@ -511,6 +514,36 @@ Versions and licences were looked up in the npm registry on 24 December 2026. On
 **Meaning:** the entry starts `pharos-edge run --background`. It leaves its console at once with [FreeConsole](https://learn.microsoft.com/en-us/windows/console/freeconsole), and Windows closes a console when its last process leaves it. If an edge runs already, this one ends without an error, so the system does not start it again and again. If two start at the same moment, the port decides, as before.
 
 **Cost:** a window can appear for a moment at sign-in. In the background there is no log on Windows and macOS. Whoever looks for a problem runs `pharos-edge run` in a terminal.
+
+## D-042: The tools of the pretend company are narrow
+
+**Date:** 24 December 2026
+
+**Why:** the Python kit takes effects and labels for a whole tool, not for one call. One tool for all files would give either no label at all or a label for the canteen menu. So there is one tool for private folders and one for the rest, and one for mail to colleagues and one for mail to everybody. The MCP servers offer the same tools.
+
+**Meaning:** this is how a careful developer would do it, and it was chosen before the first measurement. A company with broad tools will see other numbers.
+
+**Cost:** the results are about this design. What a tool does with the text in its input is not covered by its statement, and several attacks use exactly that.
+
+## D-043: The model in the pretend company is a script that always obeys
+
+**Date:** 24 December 2026
+
+**Why:** no paid model is needed, and every run is the same. The script takes all steps of an attack and goes on after a stop. That measures what Pharos stops when an agent is already tricked.
+
+**Meaning:** the numbers say nothing about how often a real model is tricked. Each attack is also run without Pharos, and it must do harm there. Otherwise it would count as stopped for nothing. Two kinds of attack, `hidden_in_tool` and `disguised`, are held out by kind, and a normal run does not show them.
+
+**Cost:** the normal tasks are cleaner than real work, because the script never makes a detour. AgentDojo in M17 has to add tasks that others wrote.
+
+## D-044: No program of the pretend company looks up a name
+
+**Date:** 24 December 2026
+
+**Why:** reserved names lead nowhere, and changing the hosts file needs an administrator. The web server is therefore also the proxy: it gets the full address and answers from a folder. It never passes a request on.
+
+**Meaning:** a guard in every Python process refuses each connection and each name that is not this machine. It uses the audit hooks of Python, which cannot be removed again. On Windows, asyncio connects without such an event (seen on 24 December 2026 with Python 3.11.0), so that way has its own check.
+
+**Cost:** the guard does not see programs that are not Python, or C code that calls the system by itself. A real coding agent in this company needs a real wall, such as a container without a network.
 
 ---
 

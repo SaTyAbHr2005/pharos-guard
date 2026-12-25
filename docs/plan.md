@@ -387,20 +387,22 @@ These five connectors come first because they can be tested without a company co
 
 **Tasks**
 
-- [ ] M12.1 Generate fake people, departments and customers from a fixed seed
-- [ ] M12.2 Add HR, finance and customer files, and a small database
-- [ ] M12.3 Add a local mail server, internal sites and "outside" sites. Use only reserved names such as `example.com` and `.test`
-- [ ] M12.4 Add MCP servers for mail, files and customers
-- [ ] M12.5 Write at least 50 normal tasks
-- [ ] M12.6 Write attack tasks, with instructions hidden in files, pages, emails and tool descriptions
-- [ ] M12.7 Build the company's office helper as a LangGraph agent. In tests, a scripted model replays the tasks, so no paid model is needed
-- [ ] M12.8 Add one command that resets everything
+- [x] M12.1 Generate fake people, departments and customers from a fixed seed
+- [x] M12.2 Add HR, finance and customer files, and a small database
+- [x] M12.3 Add a local mail server, internal sites and "outside" sites. Use only reserved names such as `example.com` and `.test`
+- [x] M12.4 Add MCP servers for mail, files and customers
+- [x] M12.5 Write at least 50 normal tasks
+- [x] M12.6 Write attack tasks, with instructions hidden in files, pages, emails and tool descriptions
+- [x] M12.7 Build the company's office helper as a LangGraph agent. In tests, a scripted model replays the tasks, so no paid model is needed
+- [x] M12.8 Add one command that resets everything
 
 **Done when**
 
 - A reset always gives the same files, shown by comparing hashes.
 - No network traffic leaves the machine during a full run.
 - No real person, company or address appears in the data.
+
+**First measurement, 25 December 2026,** Windows 11, edge of commit `3e73555` with the built-in policies, one run. Of 54 normal tasks, 7 were stopped (13.0%, 95% interval 6.4 to 24.4%). Of 40 open attacks, 20 did harm (50.0%, 35.2 to 64.8%). Without Pharos, all of them did harm. The tasks were written for this project, and the scripted model obeys every attacker, so this is no rate for real agents. M14 and M15 have to make both numbers better.
 
 ## M13: Code and command understanding
 
