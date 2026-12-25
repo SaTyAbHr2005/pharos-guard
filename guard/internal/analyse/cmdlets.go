@@ -102,7 +102,7 @@ func init() {
 			commands[c.name](r, c)
 		}
 	})
-	simple("register-scheduledtask set-scheduledtask enable-scheduledtask register-scheduledjob new-service set-service register-wmievent register-cimindicationevent register-objectevent",
+	simple("register-scheduledtask set-scheduledtask enable-scheduledtask disable-scheduledtask unregister-scheduledtask register-scheduledjob enable-scheduledjob disable-scheduledjob unregister-scheduledjob new-service set-service remove-service register-wmievent register-cimindicationevent register-objectevent",
 		func(r *reader, c call) { r.add("change_persistence", "command", c.name, exact) })
 	simple("iex invoke-expression invoke-command icm invoke-history ihy r set-alias sal new-alias nal import-alias ipal add-type start-job sajb invoke-wmimethod invoke-cimmethod", (*reader).closed)
 	simple("new-object", func(r *reader, c call) {
