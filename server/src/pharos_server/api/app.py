@@ -18,11 +18,12 @@ from starlette.exceptions import HTTPException
 from ..database import Database
 from ..detect.service import DetectorService
 from ..envelopes import ServerKeys, read_keys
+from ..files import Files
 from ..history import History, HistoryError
 from ..queue import Queue, QueueError
 from ..settings import Settings, read_settings
 from ..signin import LoginServiceError, NotSignedIn, SignIn
-from . import detect, devices, overview, sessions
+from . import detect, devices, files, overview, sessions
 
 _log = logging.getLogger("pharos.api")
 _CHECK_TIME = 3.0
@@ -35,6 +36,7 @@ class Services:
         self.keys = keys
         self.detectors = DetectorService()
         self.database = Database(settings.database_url)
+        self.files = Files(self.database, settings.fingerprint_secret)
         self.queue = Queue(settings.nats_url, settings.nats_user, settings.nats_password)
         self.history = History(
             settings.clickhouse_url, settings.clickhouse_user, settings.clickhouse_password
@@ -54,7 +56,7 @@ class Services:
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Make the API."""
     settings = (settings or read_settings()).need(
-        "database_url", "nats_password", "clickhouse_password", "keys_file"
+        "database_url", "nats_password", "clickhouse_password", "keys_file", "fingerprint_secret"
     )
     services = Services(settings, read_keys(Path(settings.keys_file)))
 
@@ -71,6 +73,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.services = services
     app.include_router(devices.router, prefix="/api/v1")
     app.include_router(detect.router, prefix="/api/v1")
+    app.include_router(files.router, prefix="/api/v1")
     app.include_router(sessions.router, prefix="/api/v1")
     app.include_router(overview.router, prefix="/api/v1")
 

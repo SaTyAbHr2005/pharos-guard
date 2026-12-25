@@ -659,7 +659,7 @@ With `approval_unavailable`, the person sees the message of the policy that stop
 
 ### What `redact` does
 
-1. Replace every finding that adds a label with a placeholder, such as `[SECRET]` or `[PERSONAL_DATA]`.
+1. Replace every finding that adds a label with a placeholder. The edge writes `[SECRET]`, and `[PERSONAL_DATA]` in a preview. The server has a function that numbers them, so that the same value has the same name within one text: `[SECRET 1]`, `[PERSON 1]`, `[EMAIL 1]`, `[PHONE 1]`, `[CARD 1]`, `[IBAN 1]`, `[BANK_ACCOUNT 1]`, `[IFSC 1]`, `[AADHAAR 1]`, `[PAN 1]`, `[GSTIN 1]`, `[VOTER_ID 1]`, `[DRIVING_LICENCE 1]` and `[UPI_ID 1]`. No endpoint uses that function yet. A text that cannot be cleaned becomes `[REMOVED]`.
 2. Decide again on the cleaned version. If it is allowed, the verdict is `transform`.
 3. If it cannot be cleaned, for example because the private part is inside a file and not in the input, deny with approval possible.
 4. If the connector cannot rewrite, deny and put the cleaned version in `transform`. The connector shows it below the message. The 500 character limit is for the message only.
@@ -872,6 +872,7 @@ All paths start with `/api/v1`. Errors use `application/problem+json` (RFC 9457)
 | `GET /overview` | Counts sessions of the last days | A signed-in person | M10 |
 | `GET /agents` | Lists the connectors and their protection levels | A signed-in person | M10 |
 | `POST /detect` | Returns findings for a piece of content | Edge | M13 |
+| `GET /files`, `PUT /files/{file_id}`, `DELETE /files/{file_id}` | Lists, registers and removes confidential files, by their fingerprints | `pharos-security` | M14 |
 | `POST /approvals` | Creates a request | Edge | M19 |
 | `POST /approvals/{id}/decision` | Approves or rejects | A signed-in person | M19 |
 | `POST /approvals/{id}/use` | Marks an approval as used, once | Edge | M19 |
@@ -908,7 +909,7 @@ A person sends `Authorization: Bearer <access token>` from the company's own log
 | Role | May |
 |---|---|
 | Everybody | See their own sessions, enrol their own device |
-| `pharos-security` | Also list all sessions of the company, and open one with a reason |
+| `pharos-security` | Also list all sessions of the company, and open one with a reason. Register confidential files |
 | `pharos-admin` | See the protection levels of all devices. Manage policies and devices, from M22. **Not** see the sessions of others |
 
 To open a session of somebody else, the request needs the header `Pharos-Reason` with 10 to 300 characters, written as percent-encoded UTF-8, because a header cannot hold every language. It is written to `access_log`, with whose session it is, before anything is returned. Without the role, the answer is the same 404 as for a session that does not exist.
@@ -1043,6 +1044,28 @@ The content is not stored and not logged. Nothing in it is ever run.
 - The server answers after at most 200 ms with what it has found until then. A detector that needs longer makes `complete` false. There are at most 1,000 findings and 1,000 effects. When there are more, `complete` is false.
 - `complete` is also false while the detectors are still starting, or when others keep them all busy.
 - A device that asks too much at the same time gets the status 429. The device treats every status except 200 like an answer in which `complete` is false.
+- Every part is also compared with the [registered files](#registered-files) of the device's company. A copy of 19 words in a row is always found, and a shorter one sometimes. It is a finding of the detector `registered_files` with the category `confidential_data` about the whole part, and it does not name the file. When the database is slow or away, or a text is too long to compare in time, `complete` is false.
+
+### Registered files
+
+A company can register its confidential files, so that Pharos recognises their text. **The text is never stored and never logged.** Pharos makes keyed fingerprints of overlapping pieces of eight words and keeps only those. The key is made for each company from a secret of the server, `PHAROS_FINGERPRINT_SECRET`, with at least 32 bytes. No device gets this key.
+
+`PUT /files/{file_id}` takes the text as the body of the request, in UTF-8 and at most 2 MiB. It is the text and not the file, so a PDF or a Word file has to be turned into text first. A file with the same `file_id` is replaced. The answer is `{ "file_id", "size", "added_at", "outdated" }`. `size` is the number of fingerprints.
+
+**`file_id` is a name that the company chooses, and it must not be private.** Do not use the name of the file, a person or a project. A number from the company's own list is right, such as `doc-0147`. Everybody in the security group sees it, and it is in the access log. It has 1 to 64 signs: lower-case letters, digits, `.`, `_` and `-`, and it starts with a letter or a digit.
+
+`GET /files` answers `{ "files" }`, newest first. Each one is like above, with `added_by` as `{ "id", "name" }`. **A file with `outdated` true is not compared any more**, because the secret or the way of making fingerprints has changed. It has to be registered again.
+
+`DELETE /files/{file_id}` answers 204, and 404 when there is no such file.
+
+| Status | Meaning |
+|---|---|
+| 403 | The person is not in the group `pharos-security` |
+| 409 | The company has 1,000 files or would pass 5,000,000 fingerprints. That is about 75 MB of text |
+| 413 | The text is larger than 2 MiB |
+| 422 | The text is not UTF-8 or has too few words, or `file_id` does not have the right form |
+
+Every one of these requests that succeeds is written to `access_log`. A device can find out if a text belongs to a registered file by asking about it, but only for its own company, and only when it already has the text.
 
 ## 15. Python SDK
 
@@ -1118,6 +1141,7 @@ The full tables are in `server/src/pharos_server/migrations`.
 | Store | Names | From |
 |---|---|---|
 | PostgreSQL | `tenants`, `users`, `devices`, `sessions`, `bundles`, `access_log` | M9 |
+| PostgreSQL | `registered_files`, `file_fingerprints` | M14 |
 | PostgreSQL | `approvals`, `incidents`, `evidence`, `policies`, `policy_versions` | M19 to M22 |
 | ClickHouse | `events` | M9 |
 | NATS subjects | `pharos.events.<tenant_id>` in the stream `PHAROS_EVENTS`. One message holds one accepted batch | M9 |

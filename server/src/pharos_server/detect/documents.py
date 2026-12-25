@@ -11,7 +11,9 @@ and that is a finding. Changed spaces, signs and upper case do not matter. Other
 """
 
 import hmac
+import math
 import re
+import time
 import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Mapping
@@ -200,14 +202,19 @@ def key_for(company_key: bytes, tenant_id: str) -> bytes:
     return hmac.digest(company_key, f"pharos fingerprints {FORMAT} {tenant_id}".encode(), "sha256")
 
 
-def fingerprints(text: str, key: bytes) -> frozenset[int]:
-    """Return the keyed fingerprints of a text. A text of fewer than eight words has none."""
+def fingerprints(text: str, key: bytes, until: float = math.inf) -> frozenset[int]:
+    """Return the keyed fingerprints of a text. A text of fewer than eight words has none.
+
+    until is a time of the monotonic clock. After it, the rest of the text is left out.
+    """
     if len(key) != KEY_SIZE:
         raise ValueError(f"the key must have {KEY_SIZE} bytes")
     words = [w.encode() for w in _WORD.findall(unicodedata.normalize("NFKC", text).casefold())]
     start = blake2b(key=key, digest_size=8)
     hashes = []
     for i in range(len(words) - WORDS + 1):
+        if i % 1000 == 0 and time.monotonic() >= until:
+            break
         one = start.copy()
         one.update(b" ".join(words[i : i + WORDS]))
         # 63 bits, so that it fits into a bigint of PostgreSQL.
@@ -233,9 +240,19 @@ def compare(text: str, key: bytes, store: Store) -> tuple[Report, list[Same]]:
     The finding is about the whole text. The list is for the record: it names the files.
     """
     own = fingerprints(text, key)
+    shared = [(name, count, store.size(name)) for name, count in store.files_with(own).items()]
+    return judge(len(own), shared)
+
+
+def judge(own: int, files: Iterable[tuple[str, int, int]]) -> tuple[Report, list[Same]]:
+    """Say what shared fingerprints mean.
+
+    own is the number of fingerprints of the text. A file is its ID, the number of shared
+    fingerprints and the number of all of its own.
+    """
     same = [
-        Same(name, shared, shared / len(own), shared / max(1, store.size(name)))
-        for name, shared in store.files_with(own).items()
+        Same(name, shared, shared / own, shared / max(1, size))
+        for name, shared, size in files
         if shared >= LEAST
     ]
     same.sort(key=lambda one: (-one.shared, one.file_id))

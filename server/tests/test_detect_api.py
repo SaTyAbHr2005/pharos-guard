@@ -47,10 +47,17 @@ class Detectors:
         return DetectAnswer(findings=[], effects=[], complete=False)
 
 
+class Files:
+    async def compare(self, tenant_id, parts):
+        return [], True
+
+
 @pytest.fixture
 def api():
     app = FastAPI()
-    app.state.services = SimpleNamespace(sign_in=SignIn(Database(), None), detectors=Detectors())
+    app.state.services = SimpleNamespace(
+        sign_in=SignIn(Database(), None), detectors=Detectors(), files=Files()
+    )
     app.include_router(detect.router, prefix="/api/v1")
     _add_errors(app)
     with TestClient(app, raise_server_exceptions=False) as client:
