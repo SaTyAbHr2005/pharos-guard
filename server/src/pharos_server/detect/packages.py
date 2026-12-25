@@ -294,9 +294,9 @@ _SAME = str.maketrans({
     "0": "o", "1": "l", "I": "l", "|": "l", "5": "s", "а": "a", "е": "e", "о": "o", "р": "p",  # noqa: RUF001
     "с": "c", "х": "x", "у": "y", "і": "i", "ѕ": "s",  # noqa: RUF001
 })  # fmt: skip
-_AROUND = re.compile(
-    r"^(python3?-|py-|py(?=[a-z]{4})|node-?|js-|lib)|"
-    r"(-?python3?|-py|[.-]js|js|-node|-?lib|-official|-dev|-api|-pkg|-package|[0-9])$"
+_BEFORE = re.compile(r"^(python3?-|py-|py(?=[a-z]{4})|node-?|js-|lib)")
+_AFTER = re.compile(
+    r"(-?python3?|-py|[.-]js|js|-node|-?lib|-?cli|-official|-dev|-api|-pkg|-package|[0-9])$"
 )
 
 
@@ -347,9 +347,10 @@ def imitates(registry: str, name: str) -> tuple[str, Severity, float] | None:
                     return other, "high", 0.7
     if other := known.parts.get(_parts(plain)):
         return other, "medium", 0.6
-    shorter = _AROUND.sub("", plain, count=1)
-    if shorter != plain and len(shorter) >= 4 and shorter in known.names:
-        return shorter, "medium", 0.5
+    for shorter in (_BEFORE.sub("", plain), _AFTER.sub("", plain)):
+        long = len(shorter) >= 4 or plain.endswith(("-js", ".js"))
+        if shorter != plain and long and shorter in known.names:
+            return shorter, "medium", 0.5
     return None
 
 

@@ -1,5 +1,6 @@
 import time
 
+import detect_sets as sets
 import pytest
 
 from pharos_server.detect.base import Part
@@ -229,3 +230,24 @@ def test_huge_and_deep_texts_end(text):
 def test_the_detector():
     (one,) = DETECTORS
     assert one.look(Part("/x", "sql", "SELECT 1")).complete
+
+
+def test_the_parser_logs_no_content(caplog):
+    analyse("ALTER USER sam WITH PASSWORD 'x'")
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("example", sets.SQL_HELD_OUT, ids=lambda one: one[0])
+def test_examples_that_were_held_out(example):
+    _, text, wanted = example
+    report = analyse(text)
+    assert report.complete
+    if wanted is None:
+        assert all(one["type"] in ("read", "fetch_external") for one in report.effects)
+        assert not report.found
+    else:
+        assert {one for one in wanted if one != "!"} <= {
+            one.removesuffix(" partial") for one in effects(report)
+        }
+        if "!" in wanted:
+            assert any(one.category == "destructive" for one in report.found)

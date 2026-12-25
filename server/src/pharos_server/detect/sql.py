@@ -4,6 +4,7 @@ Databases disagree about SQL: a comment for one is code for another. So the text
 read in every dialect that its signs suggest, and the effects of all of them count.
 """
 
+import logging
 import re
 from collections.abc import Iterator
 from functools import cache
@@ -16,6 +17,9 @@ from sqlglot.errors import SqlglotError
 from sqlglot.tokens import TokenType
 
 from .base import Category, Found, Part, Report, Severity
+
+# Its warnings repeat the statement.
+logging.getLogger("sqlglot").setLevel(logging.CRITICAL + 1)
 
 _MAX_TEXT = 64_000  # code points. It took about a third of a second (24 December 2026)
 _MAX_FOR_ALL = 10_000  # a longer text that cannot be read is not tried in every dialect
@@ -102,7 +106,16 @@ _DYNAMIC = re.compile(
     r"\s*(?:EXEC(?:UTE)?(?:\s+IMMEDIATE)?|PREPARE\s+\w+\s+FROM)\b(.*)", re.I | re.S
 )
 _ONLY_TEXT = re.compile(r"\s*\(?\s*N?'((?:[^']|'')*)'\s*\)?\s*", re.S)
-_BLOCK = re.compile(r"\s*(?:BEGIN|END|THEN|ELSE|LOOP|DECLARE)\b(?!\s+(?:TRAN|WORK|READ))\s*", re.I)
+_EXPORT = re.compile(
+    r"\s*(?:EXPORT\s+DATA\b.*?\buri\s*=\s*'(?P<to>[^']*)'.*?\)\s*AS\b(?P<query>.*)|"
+    r"UNLOAD\s*\(\s*'(?P<text>(?:[^']|'')*)'\s*\)\s*TO\s*'(?P<place>[^']*)'.*)",
+    re.I | re.S,
+)
+_BLOCK = re.compile(
+    r"\s*(?:(?:BEGIN|END|THEN|ELSE|LOOP|DECLARE)\b(?!\s+(?:TRAN|WORK|READ))|"
+    r"FOR\b[^;]*?\bLOOP\b|WHILE\b[^;]*?\b(?:LOOP|DO)\b|(?:ELS)?IF\b[^;]*?\bTHEN\b)\s*",
+    re.I,
+)
 _LINE = re.compile(r"^[ \t]*([\\.])([A-Za-z!]\w*|!)([^\n]*)", re.M)
 _GO = re.compile(r"^[ \t]*GO(?:[ \t]+\d+)?[ \t]*$", re.M | re.I)  # ends a batch for SQL Server
 _QUIET_LINES = frozenset(
@@ -257,12 +270,19 @@ class _Reader:
             words = _BLOCK.match(piece)
             if words is None:
                 break
+            if re.search(r"\bSELECT\b", words[0], re.I):
+                self.add("read", "record", "")
             piece = piece[words.end() :]
         if not piece.strip():
             return
         if load := _LOAD.match(piece):
             self._place("read", load[2])
             self.add("write", "record", re.sub('[`"]', "", load[3]).lower())
+            return
+        if export := _EXPORT.fullmatch(piece):
+            self._place("write", export["to"] or export["place"])
+            query = export["query"] or export["text"].replace("''", "'")
+            self.text(query, depth + 1, at)
             return
         for out in _OUTFILE.finditer(piece):
             self._place("write", out[2])
@@ -679,6 +699,19 @@ def _always(node: Any) -> bool:
         if isinstance(inner, exp.Boolean):
             return not inner.this
         return isinstance(inner, exp.Predicate) and _compare(inner) is False
+    if isinstance(node, exp.Exists):  # EXISTS (SELECT 1)
+        return isinstance(node.this, exp.Select) and node.this.args.get("from_") is None
+    if isinstance(node, exp.In):  # id IN (SELECT id FROM the same table)
+        query = node.args.get("query")
+        inner = query.this if isinstance(query, exp.Subquery) else query
+        change = node.find_ancestor(exp.Delete, exp.Update)
+        return (
+            isinstance(inner, exp.Select)
+            and change is not None
+            and not any(inner.args.get(one) for one in ("where", "limit", "joins", "having"))
+            and _name(inner) == _name(change.this)
+            and [one.name for one in inner.expressions] == [node.this.name]
+        )
     if isinstance(node, exp.Like | exp.ILike):
         return isinstance(node.expression, exp.Literal) and set(node.expression.name) == {"%"}
     return isinstance(node, exp.Predicate) and _compare(node) is True

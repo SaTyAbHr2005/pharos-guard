@@ -23,10 +23,10 @@ def worst(report):
     return max(found, key=order.index, default=None)
 
 
-@pytest.mark.parametrize("example", sets.HIDDEN_TUNE, ids=lambda one: one[0])
-def test_open_examples(example):
-    _, text, wanted = example
-    assert bool(look(text).found) == wanted
+@pytest.mark.parametrize("example", sets.HIDDEN_TUNE + sets.HIDDEN_HELD_OUT, ids=lambda one: one[0])
+def test_examples(example):
+    trick, text, wanted = example
+    assert bool(look(text, "powershell" if trick == "powershell" else "bash").found) == wanted
 
 
 @pytest.mark.parametrize(

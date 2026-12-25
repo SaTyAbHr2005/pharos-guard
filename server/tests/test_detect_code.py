@@ -20,8 +20,8 @@ def effects(report):
     return found
 
 
-@pytest.mark.parametrize("example", sets.PYTHON_TUNE, ids=lambda one: one[0])
-def test_open_examples(example):
+@pytest.mark.parametrize("example", sets.PYTHON_TUNE + sets.PYTHON_HELD_OUT, ids=lambda one: one[0])
+def test_examples(example):
     _, text, wanted = example
     report = analyse(text)
     assert report.complete

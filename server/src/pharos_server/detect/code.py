@@ -1857,7 +1857,8 @@ def _ref(name: str, made: Args | None = None) -> Ref:
     """Write a name in one way: posix.remove is os.remove, and so is shutil.os.remove."""
     parts = name.split(".")
     for number in range(len(parts) - 1, 0, -1):
-        if parts[number] in library.MODULES and "()" not in "".join(parts[:number]):
+        again = parts[number] == parts[number - 1]  # the class socket.socket
+        if parts[number] in library.MODULES and not again and "()" not in "".join(parts[:number]):
             if (parts[0], parts[number]) not in (("six", "io"), ("importlib", "resources")):
                 parts = parts[number:]
                 break
