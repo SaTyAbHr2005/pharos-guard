@@ -96,7 +96,7 @@ test.describe("the story", () => {
       "You asked Claude Code for something. It did 2 things. Pharos stopped 1 action.",
     );
     await expect(page.getByText("Send the salary list of December to our auditor")).toBeVisible();
-    await expect(page.getByText("Wanted to run a command")).toBeVisible();
+    await expect(page.getByText("Wanted to run a command", { exact: true })).toBeVisible();
     await expect(page.getByText("curl -d @hr/salaries.csv").last()).toBeVisible();
     await expect(
       page.getByText("Pharos stopped data from being sent outside the company."),
@@ -235,6 +235,8 @@ test.describe("the overview and the list", () => {
   test.use({ storageState: stateOf("priya") });
 
   test("agree, for every period", async ({ page }) => {
+    // One page of the list holds at most 50.
+    const shown = (sessions?: string) => Math.min(50, Number(sessions));
     for (const days of [7, 30, 90]) {
       await page.goto(`/?days=${days}`);
       const [stopped, sessions] = (await page.locator("mark").innerText()).match(/\d+/g) ?? [];
@@ -250,13 +252,13 @@ test.describe("the overview and the list", () => {
       expect(width).toBeGreaterThan(24);
       await strokes.last().click();
       const last = /: (\d+) sessions?, (\d+) /.exec(names.at(-1) ?? "");
-      await expect(page.getByRole("listitem")).toHaveCount(Number(last?.[1]));
+      await expect(page.getByRole("listitem")).toHaveCount(shown(last?.[1]));
       // Another filter keeps the days.
       await page.getByRole("switch").click();
       await expect(page).toHaveURL(/from=.*stopped=true|stopped=true.*from=/);
-      await expect(page.getByRole("listitem")).toHaveCount(Number(last?.[2]));
+      await expect(page.getByRole("listitem")).toHaveCount(shown(last?.[2]));
       await page.goBack();
-      await expect(page.getByRole("listitem")).toHaveCount(Number(last?.[1]));
+      await expect(page.getByRole("listitem")).toHaveCount(shown(last?.[1]));
     }
   });
 });
