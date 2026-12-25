@@ -169,8 +169,16 @@ func (a autostart) add(ctx context.Context) (changed bool, err error) {
 	if a.system == "linux" {
 		// Also when the file was there: somebody could have disabled it.
 		if err := a.login.command(ctx, "systemctl", "--user", "enable", unitName); err != nil {
-			return false, errors.Join(errors.New("systemd did not take Pharos. Without systemd, start \"pharos-edge run --background\" with your own desktop"),
-				os.Remove(a.file()))
+			// Only what this call did is undone. An entry from before can still work.
+			var undo error
+			switch found {
+			case wanted:
+			case "":
+				undo = os.Remove(a.file())
+			default:
+				undo = replace(a.file(), found)
+			}
+			return false, errors.Join(errors.New("systemd did not take Pharos. Without systemd, start \"pharos-edge run --background\" with your own desktop"), undo)
 		}
 	}
 	return found != wanted, nil

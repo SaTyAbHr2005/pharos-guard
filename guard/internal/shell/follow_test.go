@@ -108,7 +108,7 @@ func TestLimitsOfLoops(t *testing.T) {
 		_, err := c.read(c.text)
 		took := time.Since(began)
 		t.Logf("%s: %v (error: %v)", c.name, took, err)
-		if took > 3*time.Second {
+		if took > slower*3*time.Second {
 			t.Errorf("%s took %v", c.name, took)
 		}
 	}

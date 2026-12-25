@@ -545,7 +545,7 @@ func TestTextsInTools(t *testing.T) {
 	if got := line(analyser.Effects(tool)); !strings.Contains(got, "[confidential]") && got != unreadable {
 		t.Errorf("many files: %.200s", got)
 	}
-	if took := time.Since(start); took > 2*time.Second {
+	if took := time.Since(start); took > slower*2*time.Second {
 		t.Errorf("many files: %v", took)
 	}
 }

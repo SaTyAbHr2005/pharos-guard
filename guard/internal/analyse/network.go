@@ -19,7 +19,7 @@ import (
 const (
 	curlValues = "A b c C d D e E F H K m o P Q r t T u U w x X y Y z output-dir data data-ascii data-binary data-raw data-urlencode json form form-string upload-file request cookie cookie-jar " +
 		"header proxy-header user proxy-user user-agent referer oauth2-bearer aws-sigv4 config output dump-header trace trace-ascii stderr libcurl etag-save etag-compare hsts alt-svc write-out " +
-		"proxy preproxy socks4 socks4a socks5 socks5-hostname proxy1.0 noproxy url url-query connect-to resolve doh-url unix-socket abstract-unix-socket variable max-time connect-timeout retry retry-delay retry-max-time " +
+		"proxy preproxy socks4 socks4a socks5 socks5-hostname proxy1.0 noproxy url url-query connect-to resolve doh-url mail-from mail-rcpt mail-auth login-options sasl-authzid unix-socket abstract-unix-socket variable max-time connect-timeout retry retry-delay retry-max-time " +
 		"limit-rate max-redirs range cert key cacert capath cert-type key-type pass ciphers tls-max interface dns-servers local-port quote speed-limit speed-time netrc-file engine continue-at time-cond max-filesize " +
 		"proto proto-default proto-redir keepalive-time expect100-timeout parallel-max pinnedpubkey crlfile"
 	curlSimple = "0 1 2 3 4 6 a B f g G i I j J k l L M n N O p q R s S v V Z h # : fail fail-with-body silent show-error location location-trusted insecure compressed include head get verbose globoff http1.0 http1.1 http2 http3 " +
@@ -33,7 +33,7 @@ const (
 )
 
 func curl(r *reader, c call) {
-	flags, rest, odd := r.flags(c.args, curlValues, curlSimple)
+	flags, rest, odd := r.flags(c.args, curlValues, curlSimple+" mail-rcpt-allowfails")
 	if has(flags, curlClosed) || slices.ContainsFunc(flags, func(f flag) bool {
 		return strings.HasPrefix(f.name, "expand-") || (f.name == "w" || f.name == "write-out") && strings.Contains(f.value.Text, "%output{")
 	}) {
@@ -52,6 +52,9 @@ func curl(r *reader, c call) {
 			places = append(places, f.value)
 		case "X", "request":
 			sends = sends || r.changesThings(f.value)
+		case "mail-rcpt":
+			sends = true
+			r.recipients(f.value)
 		case "output-dir":
 			folder = f.value.Text
 			if f.value.Dynamic {
@@ -92,6 +95,13 @@ func curl(r *reader, c call) {
 	places = append(places, rest...)
 	r.proxies(flags, "x proxy preproxy socks4 socks4a socks5 socks5-hostname proxy1.0 doh-url", sends)
 	for _, place := range places {
+		if mailPlace.MatchString(place.Text) {
+			r.host(place, sure(odd))
+			if !has(flags, "mail-rcpt mail-rcpt-allowfails") {
+				r.add("send_external", "unknown", "", partial)
+			}
+			continue
+		}
 		r.webPlace(place, sends, sure(odd))
 	}
 	if len(places) == 0 && !has(flags, "V version h help") {
@@ -113,6 +123,8 @@ func curl(r *reader, c call) {
 		}
 	}
 }
+
+var mailPlace = regexp.MustCompile(`(?i)^smtps?://`)
 
 // maybeFile refuses a value that starts with a variable, because it can hold @ and a file name.
 func (r *reader) maybeFile(value shell.Word) {
@@ -270,6 +282,9 @@ func netcat(r *reader, c call) {
 		return
 	}
 	r.host(rest[0], sure(odd))
+	for _, port := range rest[1:] {
+		r.relays(port.Text)
+	}
 }
 
 // host sends to a machine that is named on its own, such as user@example.net.
@@ -283,7 +298,10 @@ func (r *reader) host(w shell.Word, certainty string) {
 		text := w.Text
 		if _, rest, found := strings.Cut(text, "://"); found {
 			text, _, _ = strings.Cut(rest, "/")
-			text, _, _ = strings.Cut(text, ":")
+			text = text[strings.LastIndexByte(text, '@')+1:]
+			if !strings.HasPrefix(text, "[") {
+				text, _, _ = strings.Cut(text, ":")
+			}
 		}
 		r.send(text[strings.LastIndexByte(text, '@')+1:], certainty)
 	}

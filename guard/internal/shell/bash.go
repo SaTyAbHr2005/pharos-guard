@@ -34,10 +34,21 @@ type bash struct {
 	docs   []document // here-documents whose text starts after the next newline
 	piped  bool       // the command being read gets its input from a pipe
 	braces int
-	stdin  *Source  // what the pipe around this command brings
-	taken  bool     // read used it
-	sums   bool     // inside $(( )), where every value must be a number
-	locals []string // variables of the function that is being read
+	stdin  *Source // what the pipe around this command brings
+	taken  bool    // read used it
+	sums   bool    // inside $(( )), where every value must be a number
+	// The variables that the functions being read made local, the innermost last,
+	// with the values that they had before.
+	locals []local
+	lent   map[string]bool // x=1 f gives x to a function, and a local x starts with it
+}
+
+type local struct {
+	name string
+	old  value
+	// The name of the same note in the variables. There, after a choice, it is
+	// only left when the variable is local on both ways.
+	note string
 }
 
 type document struct {
@@ -638,17 +649,23 @@ func (s *source) each(name string, rounds []value, body func() ([]Command, error
 		top, mark := s.env, len(s.events)
 		for _, v := range rounds {
 			// Each round starts with what is true for every round.
-			s.i, s.env = at, top.after(s.events[mark:])
+			top, mark = top.after(s.events[mark:]), len(s.events)
+			s.i, s.env = at, top
 			s.assign(name, v)
 			part, err := body()
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, part...)
+			if out = append(out, part...); len(out) > maxCommands {
+				return nil, errLimit // finish would refuse it anyway
+			}
 		}
 		return out, nil
 	})
 	if err == nil {
+		if s.fixed[name] {
+			last = value{}
+		}
 		s.env = s.env.set(name, last)
 	}
 	return out, err
@@ -851,8 +868,8 @@ func (b *bash) call(f *function, args value) ([]Command, error) {
 	if err := b.enter(); err != nil {
 		return nil, err
 	}
-	calls, locals, docs, before, mark := b.calls, b.locals, b.docs, b.env, len(b.events)
-	b.calls, b.locals, b.docs = append(slices.Clip(calls), f), nil, nil
+	calls, locals, docs, before, mark := b.calls, len(b.locals), b.docs, b.env, len(b.events)
+	b.calls, b.docs = append(slices.Clip(calls), f), nil
 	b.watched++
 	f.called = true
 	inside := *b.env
@@ -867,15 +884,29 @@ func (b *bash) call(f *function, args value) ([]Command, error) {
 	if returns.MatchString(f.body) {
 		b.env = b.env.after(b.events[mark:])
 	}
-	for _, name := range b.locals {
-		b.env = b.env.set(name, before.vars[name])
+	// What was there before comes back. When the line with local can be one that
+	// did not run, the value now counts too.
+	mine, last := slices.Clone(b.locals[locals:]), b.env
+	b.locals = b.locals[:locals]
+	for _, one := range mine {
+		old, sure := last.vars[one.note]
+		if !sure || returns.MatchString(f.body) {
+			if old = one.old; inFolder(old) { // there can be a cd in between
+				old = value{}
+			}
+			old = join(old, b.env.vars[one.name])
+		}
+		b.assign(one.name, old)
+	}
+	for _, one := range mine {
+		b.env = b.env.unset(one.note)
 	}
 	outside := *b.env
 	outside.args = before.args
 	b.env = &outside
 	b.leave()
 	b.watched--
-	b.calls, b.locals, b.docs = calls, locals, docs
+	b.calls, b.docs = calls, docs
 	return out, err
 }
 
@@ -1101,6 +1132,12 @@ func (b *bash) builtins(out Command, before, own *env, set []string) ([]Command,
 		if perhaps {
 			all, ends = []Command{out}, without
 		}
+		for _, one := range set {
+			if b.lent == nil {
+				b.lent = map[string]bool{}
+			}
+			b.lent[one] = true
+		}
 		for _, call := range calls {
 			b.env = own
 			found, err := call()
@@ -1119,13 +1156,27 @@ func (b *bash) builtins(out Command, before, own *env, set []string) ([]Command,
 		b.assigned = true
 		return all, nil
 	}
-	for len(words) > 1 && (words[0].Text == "command" || words[0].Text == "builtin") && !strings.HasPrefix(words[1].Text, "-") {
-		words = words[1:]
+	for len(words) > 1 && (words[0].Text == "command" || words[0].Text == "builtin") {
+		rest := words[1:]
+		for len(rest) > 1 && len(rest[0].Text) > 1 && strings.Trim(rest[0].Text[1:], "p") == "" && rest[0].Text[0] == '-' {
+			rest = rest[1:]
+		}
+		if len(rest) > 1 && rest[0].Text == "--" {
+			rest = rest[1:]
+		}
+		if rest[0].Dynamic {
+			b.forget()
+		}
+		if words = rest; strings.HasPrefix(words[0].Text, "-") {
+			break // command -v only looks for a program
+		}
 	}
 	args := words[1:]
 	switch words[0].Text {
 	case "export", "declare", "typeset", "readonly", "local":
-		b.declare(words[0].Text, args)
+		if err := b.declare(words[0].Text, args); err != nil {
+			return nil, err
+		}
 	case "read":
 		b.read(out, args)
 	case "printf":
@@ -1149,6 +1200,13 @@ func (b *bash) builtins(out Command, before, own *env, set []string) ([]Command,
 		for _, w := range args {
 			if bodies := b.env.funcs[w.Text]; len(bodies) > 0 || w.Dynamic {
 				b.forget()
+			}
+			// In a function that another one called, this can uncover the variable behind it.
+			for i := range b.locals {
+				if b.locals[i].name == w.Text || w.Dynamic {
+					b.locals[i].old = value{}
+					b.assign(b.locals[i].note, value{})
+				}
 			}
 		}
 		b.lose(args)
@@ -1203,6 +1261,12 @@ func (b *bash) lose(args []Word) {
 	for _, w := range args {
 		if w.Dynamic {
 			b.forget()
+		} else if strings.HasPrefix(w.Text, "-") { // read -ax sets x
+			for i := 2; i < len(w.Text); i++ {
+				if _, there := b.env.vars[w.Text[i:]]; there {
+					b.assign(w.Text[i:], value{})
+				}
+			}
 		} else if name, _, _ := strings.Cut(w.Text, "["); varName.MatchString(name) {
 			b.assign(name, value{})
 		}
@@ -1230,11 +1294,24 @@ func (b *bash) eval(words []Word) ([]Command, error) {
 	return out, err
 }
 
-func (b *bash) declare(command string, args []Word) {
-	odd := false // the value is changed on its way, or the name leads to another variable
+// declare follows declare, local, export and the like.
+func (b *bash) declare(command string, args []Word) error {
+	inside := len(b.calls) > 0
+	odd := command == "local" && !inside // the value is changed on its way, or the command fails
+	own := inside && command != "export" && command != "readonly"
+	global, stays := false, command == "readonly"
 	for _, w := range args {
 		if strings.HasPrefix(w.Text, "-") || strings.HasPrefix(w.Text, "+") {
 			odd = odd || strings.ContainsAny(w.Text, "niulaAc") || w.Dynamic
+			global = global || strings.Contains(w.Text, "g") || w.Dynamic
+			// Later values are changed or refused too.
+			stays = stays || strings.ContainsAny(w.Text, "riulc") || w.Dynamic
+			if strings.Contains(w.Text, "n") && command != "export" {
+				return errVariable // another name for a variable
+			}
+			if strings.Contains(w.Text, "p") {
+				return nil // it only prints
+			}
 			if strings.Contains(w.Text, "f") {
 				for _, f := range b.defined {
 					f.shared = true
@@ -1251,20 +1328,43 @@ func (b *bash) declare(command string, args []Word) {
 		if plain {
 			name = []string{"", w.Text, ""}
 		}
-		if command == "local" && !slices.Contains(b.locals, name[1]) || command != "export" && command != "readonly" && len(b.calls) > 0 {
-			b.locals = append(b.locals, name[1])
+		hidden := false // a local variable has this name, and the global one changes
+		if global {
+			for i := range b.locals {
+				if b.locals[i].name == name[1] {
+					b.locals[i].old, hidden = value{}, true
+					b.assign(b.locals[i].note, value{})
+				}
+			}
+		} else if own {
+			note := strconv.Itoa(len(b.calls)) + " " + name[1]
+			if _, there := b.env.vars[note]; !there {
+				old := b.env.vars[name[1]]
+				b.locals = append(b.locals, local{name[1], old, note})
+				b.assign(note, old)
+			}
 		}
 		switch {
 		case ChangesRun(name[1]): // the caller refuses it
-		case plain && command == "local":
-			b.assign(name[1], text(""))
+		case hidden:
+			b.assign(name[1], value{})
+		case plain && own && !global:
+			if b.lent[name[1]] {
+				b.assign(name[1], value{})
+			} else {
+				b.assign(name[1], text(""))
+			}
 		case plain:
 		case odd:
 			b.assign(name[1], value{})
 		default:
 			b.assign(name[1], b.assignedTo(name, w, w.Text))
 		}
+		if stays {
+			b.fix(name[1])
+		}
 	}
+	return nil
 }
 
 // read follows the command read. With one name it takes a whole line.
@@ -1279,6 +1379,7 @@ func (b *bash) read(out Command, args []Word) {
 			simple = simple && args[i].Text == ""
 		case strings.HasPrefix(w.Text, "-"):
 			simple = false
+			b.lose([]Word{w})
 		default:
 			names = append(names, w)
 		}

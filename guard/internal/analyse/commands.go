@@ -2,6 +2,7 @@ package analyse
 
 import (
 	"maps"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -143,8 +144,11 @@ func init() {
 		commands[name] = (*reader).closed
 	}
 	// These talk to services outside, and what they send is not in the text.
-	for name := range strings.FieldsSeq("gh glab aws az gcloud gsutil s3cmd rclone heroku vercel netlify wrangler firebase flyctl http https xh httpie aria2c lynx w3m mail mailx sendmail mutt dig nslookup host whois ping") {
+	for name := range strings.FieldsSeq("gh glab aws az gcloud gsutil s3cmd rclone heroku vercel netlify wrangler firebase flyctl http https xh httpie aria2c lynx w3m dig nslookup host whois ping") {
 		commands[name] = outside
+	}
+	for name := range strings.FieldsSeq("mail mailx nail s-nail bsd-mailx heirloom-mailx mutt neomutt sendmail ssmtp esmtp msmtp msmtpq exim exim4 swaks sendemail mpack blat") {
+		commands[name] = sendsMail
 	}
 	for _, name := range []string{"docker", "podman"} {
 		commands[name] = func(r *reader, c call) {
@@ -237,7 +241,7 @@ func (r *reader) command(one shell.Command, depth int) {
 		}
 	}
 	before, earlier := r.said, maps.Clone(r.written)
-	r.feed = nil
+	r.feed, r.earlier = nil, earlier
 	r.run(c)
 	if r.feed == nil && passes(one, r.powershell) {
 		r.feed = handed
@@ -970,7 +974,18 @@ func copyFiles(r *reader, c call) {
 	}
 	r.path("write", *target, sure(odd), to)
 	r.placed(*target, rest)
-	r.copied(rest, *target)
+	r.copied(rest, *target, to == alone)
+	if c.name == "ln" {
+		r.tie(*target)
+		for _, w := range rest {
+			r.tie(w)
+			if has(flags, "s symbolic") {
+				r.fromLink(w, *target)
+			}
+			w.Text = target.Text + "/" + path.Base(w.Text)
+			r.tie(w)
+		}
+	}
 }
 
 var fileName = regexp.MustCompile(`[^/\\.][^/\\]*\.[A-Za-z0-9]+$`)
@@ -1000,6 +1015,31 @@ func (r *reader) linked(w shell.Word) {
 		if startsAgain(form) {
 			r.add("change_persistence", "path", form, partial, labels...)
 		}
+	}
+}
+
+// fromLink adds the place that a symbolic link with a relative path leads to.
+// The path counts from the folder of the link, and the link can be inside target.
+func (r *reader) fromLink(source, target shell.Word) {
+	name := strings.ReplaceAll(source.Text, `\`, "/")
+	if absolute(name) || source.Dynamic || target.Dynamic || source.From != nil || target.From != nil {
+		return
+	}
+	place := strings.ReplaceAll(target.Text, `\`, "/")
+	for _, folder := range []string{path.Dir(place), place} {
+		if folder == "." {
+			continue
+		}
+		one := shell.Word{Text: folder + "/" + name, Glob: source.Glob || target.Glob}
+		r.tie(one)
+		// Without .. it stays below the link, and only a new label says something new.
+		_, labels, ok := r.tryLocate(one)
+		if _, known, _ := r.tryLocate(source); ok && !strings.Contains(name, "..") &&
+			!slices.ContainsFunc(labels, func(label string) bool { return !slices.Contains(known, label) }) {
+			continue
+		}
+		r.path("read", one, partial, searched)
+		r.linked(one)
 	}
 }
 

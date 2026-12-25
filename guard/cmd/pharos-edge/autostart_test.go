@@ -214,6 +214,24 @@ func TestAutostartThatCannotWork(t *testing.T) {
 	if on, other, err := a.enabled(t.Context()); on || other || err != nil {
 		t.Errorf("a half of it is left: %v, %v, %v", on, other, err)
 	}
+	// systemd says no to the second call, or to a newer program. What was there stays.
+	for name, old := range map[string]string{"the same entry": a.program, "an older entry": "/opt/old/pharos-edge"} {
+		b := autostart{"linux", pretendHome(t), old, pretendLogin{}}
+		if _, err := b.add(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		before, err := b.found()
+		if err != nil || before == "" {
+			t.Fatalf("%q, %v", before, err)
+		}
+		b.program, b.login = a.program, pretendLogin{fails: "enable"}
+		if changed, err := b.add(t.Context()); changed || err == nil {
+			t.Errorf("%s: %v, %v", name, changed, err)
+		}
+		if after, err := b.found(); after != before || err != nil {
+			t.Errorf("%s changed: %q, %v", name, after, err)
+		}
+	}
 	// Somebody disabled the unit, but its file is still there.
 	a.login = pretendLogin{}
 	if _, err := a.add(t.Context()); err != nil {

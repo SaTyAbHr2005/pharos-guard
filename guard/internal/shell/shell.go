@@ -98,6 +98,8 @@ type source struct {
 	depth    int
 	dives    int
 	steps    int
+	loops    int             // that are being read, one in the other
+	fixed    map[string]bool // see fix
 	filled   int
 	assigned bool      // an assignment without a command was read
 	inner    []Command // commands found inside words, which run before the command that holds them
@@ -147,9 +149,10 @@ func (s *source) dive() error {
 func (s *source) rise() { s.dives-- }
 
 // step counts one word or command, also when a loop is read again. It limits
-// the time for the whole text.
+// the time for the whole text. Words in loops in loops are read very often, and
+// cost more, so that such a text is given up early and a long one is not.
 func (s *source) step() error {
-	s.steps++
+	s.steps += 1 + s.loops
 	if s.steps > maxSteps {
 		return errLimit
 	}
@@ -159,10 +162,22 @@ func (s *source) step() error {
 // assign sets a variable. Loops and functions remember it.
 func (s *source) assign(name string, v value) {
 	v = limited(v)
+	if s.fixed[name] {
+		v = value{}
+	}
 	s.env = s.env.set(name, v)
 	if s.watched > 0 {
 		s.events = append(s.events, event{name, v})
 	}
+}
+
+// fix is for a variable that does not take every value, such as a read-only
+// one. After the next change nothing is known about it.
+func (s *source) fix(name string) {
+	if s.fixed == nil {
+		s.fixed = map[string]bool{}
+	}
+	s.fixed[name] = true
 }
 
 // forget is for commands that can set any variable.
@@ -252,7 +267,8 @@ func (s *source) choices(read func() ([]Command, error)) ([]Command, error) {
 func (s *source) repeat(read func() ([]Command, error)) ([]Command, error) {
 	at, inner := s.i, len(s.inner)
 	s.watched++
-	defer func() { s.watched-- }()
+	s.loops++
+	defer func() { s.watched--; s.loops-- }()
 	for pass := 1; ; pass++ {
 		top, mark := s.env, len(s.events)
 		s.i, s.inner = at, s.inner[:inner:inner]

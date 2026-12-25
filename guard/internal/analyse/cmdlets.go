@@ -70,7 +70,7 @@ func init() {
 		"invoke-restmethod irm":                {params: webParams, slots: "uri", do: webRequest},
 		"start-bitstransfer":                   {params: "source=v destination=v transfertype=v credential=v proxylist=v proxyusage=v asynchronous=s priority=v description=v displayname=v", slots: "source destination", do: bitsTransfer},
 		"start-process saps start":             {params: "filepath=v argumentlist=v args=v workingdirectory=v verb=v windowstyle=v wait=s passthru=s nonewwindow=s redirectstandardoutput=w redirectstandarderror=w redirectstandardinput=r credential=v", slots: "filepath argumentlist", do: startProcess},
-		"send-mailmessage":                     {params: "to=v subject=v body=v smtpserver=v from=v cc=v bcc=v attachments=r credential=v port=v priority=v encoding=v usessl=s bodyashtml=s replyto=v deliverynotificationoption=v", slots: "to subject body smtpserver", do: sendMail},
+		"send-mailmessage":                     {params: "to=l subject=v body=v smtpserver=v from=v cc=l bcc=l attachments=r credential=v port=v priority=v encoding=v usessl=s bodyashtml=s replyto=v deliverynotificationoption=v", slots: "to subject body smtpserver", do: sendMail},
 		"set-location cd sl chdir":             {params: "path=v literalpath=v passthru=s stackname=v", slots: "path", do: setLocation},
 		"push-location pushd":                  {params: "path=v literalpath=v passthru=s stackname=v", slots: "path", do: setLocation},
 		"install-module inmo":                  {params: installParams, slots: "name", do: installModule},
@@ -102,7 +102,7 @@ func init() {
 			commands[c.name](r, c)
 		}
 	})
-	simple("register-scheduledtask set-scheduledtask enable-scheduledtask register-scheduledjob new-service set-service register-wmievent register-cimindicationevent register-objectevent",
+	simple("register-scheduledtask set-scheduledtask enable-scheduledtask disable-scheduledtask unregister-scheduledtask register-scheduledjob enable-scheduledjob disable-scheduledjob unregister-scheduledjob new-service set-service remove-service register-wmievent register-cimindicationevent register-objectevent",
 		func(r *reader, c call) { r.add("change_persistence", "command", c.name, exact) })
 	simple("iex invoke-expression invoke-command icm invoke-history ihy r set-alias sal new-alias nal import-alias ipal add-type start-job sajb invoke-wmimethod invoke-cimmethod", (*reader).closed)
 	simple("new-object", func(r *reader, c call) {
@@ -216,6 +216,8 @@ func (r *reader) parameters(kind cmdlet, args []shell.Word) (given, bool) {
 			case last != "" && !open:
 				g.named[last] = append(g.named[last], w)
 				continue
+			case last != "" && own[last] == "l":
+				g.named[last] = append(g.named[last], w)
 			case last != "" && own[last] != "v":
 				if !r.readable(w) {
 					g.odd = true
@@ -374,11 +376,13 @@ func (r *reader) item(typ string, w shell.Word, certainty string, below depth) {
 }
 
 func newItem(r *reader, c call, g given) {
+	var links []shell.Word
 	kind, _ := g.first("itemtype type")
 	if text := strings.ToLower(kind.Text); kind.Dynamic || strings.HasPrefix(text, "s") || strings.HasPrefix(text, "h") || strings.HasPrefix(text, "j") {
 		for _, w := range slices.Concat(g.named["value"], g.named["target"]) {
 			r.item("read", w, exact, searched)
 			r.linked(w)
+			links = append(links, w)
 		}
 	}
 	places := g.named["path"]
@@ -393,6 +397,13 @@ func newItem(r *reader, c call, g given) {
 	}
 	for _, place := range places {
 		r.item("write", place, sure(g.odd), alone)
+		for _, w := range links {
+			r.tie(w)
+			r.tie(place)
+			if strings.HasPrefix(strings.ToLower(kind.Text), "s") {
+				r.fromLink(w, place)
+			}
+		}
 	}
 	if len(places) == 0 {
 		r.add("write", "unknown", "", partial)
@@ -440,7 +451,7 @@ func copyItem(r *reader, c call, g given) {
 		r.item("write", target, sure(g.odd), to)
 		if c.name != "expand-archive" {
 			r.placed(target, sources)
-			r.copied(sources, target)
+			r.copied(sources, target, to == alone)
 		}
 	}
 }
@@ -462,7 +473,7 @@ func renameItem(r *reader, c call, g given) {
 		}
 		one := shell.Word{Text: folder + name.Text, Dynamic: place.Dynamic || name.Dynamic, Glob: place.Glob || name.Glob}
 		r.item("write", one, sure(g.odd), alone)
-		r.copied([]shell.Word{place}, one)
+		r.copied([]shell.Word{place}, one, true)
 	}
 }
 
@@ -560,9 +571,20 @@ func split(text string) []shell.Word {
 	return list
 }
 
-func sendMail(r *reader, _ call, g given) {
-	for _, w := range g.named["attachments"] {
+func sendMail(r *reader, c call, g given) {
+	files := g.named["attachments"]
+	if len(files) == 0 && c.input {
+		if files = c.given; len(files) == 0 {
+			r.add("read", "unknown", "", partial)
+		}
+	}
+	for _, w := range files {
 		r.item("read", w, exact, alone)
+	}
+	for _, name := range []string{"to", "cc", "bcc"} {
+		for _, w := range g.named[name] {
+			r.recipients(w)
+		}
 	}
 	if server, there := g.first("smtpserver"); there {
 		r.host(server, exact)

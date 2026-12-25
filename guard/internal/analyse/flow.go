@@ -150,29 +150,86 @@ func (r *reader) wrote(w shell.Word, text said, adds bool, earlier map[string]sc
 	}
 	for _, form := range forms {
 		r.written[form] = next
+		r.tiedChanged = r.tiedChanged || r.isTied(form)
 	}
 }
 
-// copied gives a copy the same text as its source.
-func (r *reader) copied(sources []shell.Word, target shell.Word) {
+// tie remembers both ends of a link. A write to one of them changes the other.
+func (r *reader) tie(w shell.Word) {
+	forms, _, _ := r.tryLocate(w)
+	r.tied = append(r.tied, forms...)
+}
+
+func (r *reader) isTied(file string) bool {
+	return slices.ContainsFunc(r.tied, func(end string) bool { return within(file, end) })
+}
+
+// overwritten forgets the texts of the files that a write can reach. Nobody
+// knows what the files of an archive or of another folder hold.
+func (r *reader) overwritten(forms []string) {
+	for file := range r.written {
+		if slices.ContainsFunc(forms, func(form string) bool { return within(file, form) }) {
+			r.written[file] = script{}
+		}
+	}
+}
+
+func within(file, folder string) bool {
+	rest, found := strings.CutPrefix(file, strings.TrimSuffix(folder, "/"))
+	return found && (rest == "" || rest[0] == '/')
+}
+
+// copied gives a copy the same text as its source, also when a whole folder is
+// copied. single says that only the files with these names change.
+func (r *reader) copied(sources []shell.Word, target shell.Word, single bool) {
 	if len(r.written) == 0 {
 		return
 	}
+	into, _, ok := r.tryLocate(target)
+	if !ok {
+		return
+	}
+	var reached []string
+	next := map[string]script{}
 	for _, source := range sources {
-		text, there := r.made(source)
+		single = single && !source.Glob && source.From == nil && !strings.Contains(source.Text, inside)
+		places := slices.Clone(into)
 		inFolder := target
 		inFolder.Text += "/" + path.Base(strings.ReplaceAll(source.Text, `\`, "/"))
-		for _, place := range []shell.Word{target, inFolder} {
-			forms, _, ok := r.tryLocate(place)
-			for _, form := range forms {
-				if ok && there {
-					r.written[form] = text
-				} else if ok && len(sources) == 1 { // it was there before, like every other file
-					delete(r.written, form)
+		if forms, _, ok := r.tryLocate(inFolder); ok {
+			places = append(places, forms...)
+		}
+		reached = append(reached, places...)
+		r.tiedChanged = r.tiedChanged || slices.ContainsFunc(places, r.isTied)
+		from, _, _ := r.tryLocate(source)
+		for file, text := range r.earlier {
+			at := slices.IndexFunc(from, func(form string) bool { return within(file, form) })
+			if at < 0 {
+				continue
+			}
+			for _, place := range places {
+				place = strings.TrimSuffix(place, "/") + file[len(strings.TrimSuffix(from[at], "/")):]
+				// The copy may not happen, so an old text stays possible.
+				old, there := r.earlier[place]
+				if other, twice := next[place]; twice {
+					old, there = other, true
+				}
+				if texts := slices.Concat(old.texts, text.texts); text.texts != nil && (!there || old.texts != nil) && len(texts) <= maxTexts {
+					next[place] = script{texts}
+				} else {
+					next[place] = script{}
 				}
 			}
 		}
 	}
+	if single {
+		for file, text := range r.earlier {
+			if !slices.Contains(reached, file) {
+				r.written[file] = text
+			}
+		}
+	}
+	maps.Copy(r.written, next)
 }
 
 var otherProgram = regexp.MustCompile(`(?i)\.(?:py|pyw|js|mjs|cjs|ts|rb|pl|php|lua|bat|cmd|vbs|exe|com|jar)$`)
@@ -181,6 +238,12 @@ var otherProgram = regexp.MustCompile(`(?i)\.(?:py|pyw|js|mjs|cjs|ts|rb|pl|php|l
 // returns false when the file was there before, so that nobody knows its text.
 func (r *reader) runMade(c call, file shell.Word, powershell bool) bool {
 	found, there := r.made(file)
+	if r.tiedChanged {
+		if forms, _, ok := r.tryLocate(file); ok && slices.ContainsFunc(forms, r.isTied) {
+			r.closed(c)
+			return true
+		}
+	}
 	if !there {
 		return false
 	}

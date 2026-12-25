@@ -180,6 +180,9 @@ func trimmed(w Word) value {
 	return one(w)
 }
 
+// sameNumber is a number that %d prints as it is.
+var sameNumber = regexp.MustCompile(`^(?:0|-?[1-9][0-9]*)$`)
+
 // formatted fills in a format of printf. Only %s, %d and plain escapes are read.
 func formatted(format Word, args []Word) (Word, bool) {
 	if format.Dynamic || format.Glob || strings.HasPrefix(format.Text, "-") || slices.ContainsFunc(args, func(w Word) bool { return w.Dynamic }) {
@@ -201,6 +204,13 @@ func formatted(format Word, args []Word) (Word, bool) {
 			switch pair := string([]byte{c, format.Text[i]}); pair {
 			case "%s", "%d":
 				used = true
+				if pair == "%d" {
+					if len(args) == 0 {
+						out.Text += "0"
+					} else if !isNumber(args[0]) || !args[0].Glob && !sameNumber.MatchString(args[0].Text) {
+						return Word{}, false // 010 is 8
+					}
+				}
 				if len(args) > 0 {
 					out.Text += args[0].Text
 					out.Glob = out.Glob || args[0].Glob
