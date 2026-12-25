@@ -12,7 +12,7 @@ import re
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from itertools import product
+from itertools import count, product
 from typing import Any
 
 from . import constants, packages, sql
@@ -27,6 +27,7 @@ _MAX_ROUNDS = 256  # of one loop
 _MAX_CALLS = 12  # functions inside each other
 _MAX_INSIDE = 5  # code in a text in code
 _MAX_EFFECTS = 1000
+_MAX_ITEMS = 20_000  # in one list
 
 
 class _Stop(Exception):
@@ -44,6 +45,14 @@ class Unknown:
 
 
 UNKNOWN = Unknown()
+MORE = Unknown()  # in a list or table: something else is in there too, at any place
+
+
+@dataclass(eq=False)
+class Either:
+    """One of several values, inside of a list or a table."""
+
+    options: "Values"
 
 
 @dataclass(eq=False)
@@ -203,6 +212,8 @@ class _Reader:
         self.trees: list[tuple[Any, Scope]] = []  # every text that was read
         self.seen: set[int] = set()  # the nodes that were read
         self.thorough = False  # read every statement once, whatever comes before it
+        self.unsure = 0  # above zero while nobody knows whether the code at hand runs
+        self.bytes_changed = False  # a bytearray is a constant here, so its changes get lost
 
     # Results
 
@@ -325,6 +336,7 @@ class _Reader:
     def _never_called(self) -> None:
         """Read the functions that nobody calls here. Somebody else could."""
         self.guessing = True
+        self.unsure += 1
         for function in self.functions:  # the list can still grow
             if not function.called:
                 self.run(function, Args(more=True), None)
@@ -386,9 +398,13 @@ class _Reader:
                 self.assign(node.target, values, scope)
             case ast.AugAssign():
                 left, right = self.value(node.target, scope), self.value(node.value, scope)
-                self.assign(
-                    node.target, self.combine(_SIGNS.get(type(node.op), ""), left, right), scope
-                )
+                same = [one for one in left if isinstance(one, list | dict)]
+                for one in same:  # it stays the same list, also under its other names
+                    self.collection(one, "update", Args([right]), node)
+                rest = tuple(one for one in left if not isinstance(one, list | dict))
+                sign = _SIGNS.get(type(node.op), "")
+                changed = self.combine(sign, rest, right) if rest else ()
+                self.assign(node.target, _choices([*same, *changed]), scope)
             case ast.If():
                 return self.branch(node, scope)
             case ast.For() | ast.AsyncFor():
@@ -397,7 +413,7 @@ class _Reader:
                 self.widen(node, scope)
                 self.value(node.test, scope)
                 self.loops += 1
-                self.block(node.body, scope)
+                self.perhaps(node.body, scope)
                 self.loops -= 1
                 self.block(node.orelse, scope)
             case ast.With() | ast.AsyncWith():
@@ -410,7 +426,7 @@ class _Reader:
                 return ended
             case ast.Try() | ast.TryStar():
                 before = dict(scope.names)
-                self.block(node.body, scope)
+                self.perhaps(node.body, scope)
                 self.merge(scope, before)
                 for handler in node.handlers:
                     before = dict(scope.names)
@@ -418,9 +434,9 @@ class _Reader:
                         self.value(handler.type, scope)
                     if handler.name:
                         scope.names[handler.name] = (UNKNOWN,)
-                    self.block(handler.body, scope)
+                    self.perhaps(handler.body, scope)
                     self.merge(scope, before)
-                self.block(node.orelse, scope)
+                self.perhaps(node.orelse, scope)
                 self.block(node.finalbody, scope)
             case ast.Match():
                 self.value(node.subject, scope)
@@ -434,7 +450,7 @@ class _Reader:
                             self.value(one, scope)
                     if case.guard is not None:
                         self.value(case.guard, scope)
-                    self.block(case.body, scope)
+                    self.perhaps(case.body, scope)
                     self.merge(scope, before)
             case ast.FunctionDef() | ast.AsyncFunctionDef():
                 self.define(node, scope)
@@ -463,9 +479,20 @@ class _Reader:
                 return _END
         return None
 
+    def perhaps(self, body: list[Any], scope: Scope) -> str | None:
+        """Read statements of which nobody knows whether they run."""
+        self.unsure += 1
+        ended = self.block(body, scope)
+        self.unsure -= 1
+        return ended
+
     def delete(self, target: Any, scope: Scope) -> None:
         """Read what a del names. The value is kept, because nobody knows if the del runs."""
         self.seen.add(id(target))
+        if isinstance(target, ast.Subscript):
+            for owner in self.value(target.value, scope):
+                if isinstance(owner, list):
+                    self.forget(owner)
         for child in ast.iter_child_nodes(target):
             if isinstance(target, ast.Tuple | ast.List) and isinstance(child, ast.expr):
                 self.delete(child, scope)
@@ -476,10 +503,11 @@ class _Reader:
         test = self.value(node.test, scope)
         known = len(test) == 1 and isinstance(test[0], bool)
         before = dict(scope.names)
-        first = self.block(node.body, scope)
+        runs, not_run = (test[0], not test[0]) if known else (False, False)
+        first = (self.block if runs else self.perhaps)(node.body, scope)
         after = scope.names
         scope.names = dict(before)
-        second = self.block(node.orelse, scope)
+        second = (self.block if not_run else self.perhaps)(node.orelse, scope)
         if known and first != second:
             # Both were read, but only one of them says how it goes on.
             taken = test[0]
@@ -502,6 +530,11 @@ class _Reader:
             elif now is not values:
                 scope.names[name] = _choices([*now, *values])
 
+    def most_rounds(self) -> int:
+        """How many rounds of a known loop are followed. After that one unknown item stands
+        for all others. Code with much work gets fewer, so that all of it can be read."""
+        return _MAX_ROUNDS if self.steps < _MAX_STEPS // 4 else 8
+
     def widen(self, node: Any, scope: Scope) -> None:
         """Before a loop of which nobody knows the rounds: what it changes can be anything."""
         for one in ast.walk(node):
@@ -517,12 +550,17 @@ class _Reader:
         self.loops += 1
         for value in values:
             items = self.items(value)
-            if not items or len(items) > _MAX_ROUNDS:
+            known = bool(items) and len(items or []) <= self.most_rounds()
+            if not known:
                 self.widen(node, scope)
                 items = [*(items or [])[:16], self.item(value)]
-            for item in items:
+            for item in items or []:
                 self.assign(node.target, (item,), scope)
-                self.block(node.body, scope)
+                (self.block if known else self.perhaps)(node.body, scope)
+            if known and len(self.items(value) or []) > len(items or []):
+                # The loop put more into its own list.
+                self.assign(node.target, (UNKNOWN,), scope)
+                self.perhaps(node.body, scope)
         self.loops -= 1
         self.block(node.orelse, scope)
 
@@ -576,17 +614,20 @@ class _Reader:
                     place = place.parent
                     if target.id in place.names:
                         break
-                (place or scope).names[target.id] = values
+                place = place or scope
+                if self.unsure and place is not scope:
+                    values = _choices([*place.names.get(target.id, ()), *values])
+                place.names[target.id] = values
             case ast.Tuple() | ast.List():
                 self._unpack(target.elts, values, scope)
             case ast.Starred():
                 self.assign(target.value, (UNKNOWN,), scope)
             case ast.Attribute():
                 for owner in self.value(target.value, scope):
-                    if isinstance(owner, Instance):
-                        owner.fields[target.attr] = values
-                    elif isinstance(owner, Class):
-                        owner.names[target.attr] = values
+                    if isinstance(owner, Instance | Class):
+                        names = owner.fields if isinstance(owner, Instance) else owner.names
+                        before = names.get(target.attr, ()) if self.unsure else ()
+                        names[target.attr] = _choices([*before, *values])
                     elif isinstance(owner, Ref) and not owner.name.endswith("()"):
                         # os.remove = print hides what a later call does
                         self.note(
@@ -595,20 +636,42 @@ class _Reader:
             case ast.Subscript():
                 keys = self.value(target.slice, scope)
                 for owner in self.value(target.value, scope):
-                    if (
-                        isinstance(owner, dict)
-                        and len(keys) == 1
-                        and isinstance(keys[0], str | int)
-                    ):
-                        owner[keys[0]] = values[0] if len(values) == 1 else UNKNOWN
-                    elif isinstance(owner, list) and len(keys) == 1 and _is_place(keys[0], owner):
-                        owner[keys[0]] = values[0] if len(values) == 1 else UNKNOWN
+                    if isinstance(owner, dict | list):
+                        for key in keys:
+                            self.put(owner, key, values, len(keys) == 1)
+                    elif isinstance(owner, bytes):
+                        self.bytes_changed = True
                     elif isinstance(owner, Names):
                         self.note(
                             "hidden_code", "medium", "Changes names through a table", 0.6, target
                         )
                     elif isinstance(owner, Ref) and owner.name == "os.environ":
                         self.add("write", "record", "environment")
+
+    def put(self, owner: Any, key: Any, values: Values, sure: bool) -> None:
+        """owner[key] = value"""
+        if isinstance(key, slice):
+            items = [one for value in values for one in self.items(value) or [self.item(value)]]
+            self.forget(owner, items)
+        elif isinstance(owner, dict) and _is_key(key):
+            before = [owner[key]] if key in owner and (self.unsure or not sure) else []
+            owner[key] = _one(_choices([*before, *values]))
+        elif isinstance(owner, list) and _is_place(key, owner) and MORE not in owner:
+            before = [owner[key]] if self.unsure or not sure else []
+            owner[key] = _one(_choices([*before, *values]))
+        else:
+            self.forget(owner, values)
+
+    def forget(self, owner: Any, extra: Any = ()) -> None:
+        """Something in a list or table changed, and nobody knows where. What was in it can
+        still be there."""
+        extra = list(extra)
+        if len(owner) + len(extra) > _MAX_ITEMS:
+            raise _Stop
+        if isinstance(owner, dict):
+            owner |= {_unknown_key(): one for one in [*extra, MORE]}
+        else:
+            owner += [*extra, MORE] if MORE not in owner else extra
 
     def _unpack(self, targets: list[Any], values: Values, scope: Scope) -> None:
         found: list[list[Any]] = [[] for _ in targets]
@@ -690,6 +753,12 @@ class _Reader:
 
     def value(self, node: Any, scope: Scope) -> Values:
         """Return what an expression can be, and collect what working it out does."""
+        found = _spread(self._value(node, scope))
+        if self.bytes_changed:
+            found = tuple(UNKNOWN if isinstance(one, bytes) else one for one in found)
+        return found
+
+    def _value(self, node: Any, scope: Scope) -> Values:
         self.step()
         self.seen.add(id(node))
         match node:
@@ -716,12 +785,19 @@ class _Reader:
                     return self.combine(_SIGNS.get(type(node.ops[0]), ""), *values)
                 return (UNKNOWN,)
             case ast.BoolOp():
-                return _choices([one for part in node.values for one in self.value(part, scope)])
+                first = self.value(node.values[0], scope)
+                self.unsure += 1
+                rest = [one for part in node.values[1:] for one in self.value(part, scope)]
+                self.unsure -= 1
+                return _choices([*first, *rest])
             case ast.UnaryOp():
                 return tuple(_unary(node.op, one) for one in self.value(node.operand, scope))
             case ast.IfExp():
                 self.value(node.test, scope)
-                return _choices([*self.value(node.body, scope), *self.value(node.orelse, scope)])
+                self.unsure += 1
+                found = [*self.value(node.body, scope), *self.value(node.orelse, scope)]
+                self.unsure -= 1
+                return _choices(found)
             case ast.List() | ast.Tuple() | ast.Set():
                 return self.sequence(node, scope)
             case ast.Dict():
@@ -748,20 +824,22 @@ class _Reader:
                 self.assign(node.target, values, scope)
                 return values
             case ast.ListComp() | ast.SetComp() | ast.GeneratorExp():
-                found: list[Any] = []
+                parts: list[Values] = []
                 known = self.rounds(
-                    node.generators, scope, lambda s: found.append(self.value(node.elt, s))
+                    node.generators, scope, lambda s: parts.append(self.value(node.elt, s))
                 )
-                if known and all(len(one) == 1 for one in found):
-                    return ([one[0] for one in found],)
-                return ([_one(one) for one in found] + [UNKNOWN],) if found else ([UNKNOWN],)
+                return ([_one(one) for one in parts] + ([] if known else [MORE]),)
             case ast.DictComp():
-                self.rounds(
-                    node.generators,
-                    scope,
-                    lambda s: (self.value(node.key, s), self.value(node.value, s)),
-                )
-                return (UNKNOWN,)
+                made: dict[Any, Any] = {}
+
+                def add(inner: Scope) -> None:
+                    keys, values = self.value(node.key, inner), self.value(node.value, inner)
+                    for key in keys:
+                        self.put(made, key, values, len(keys) == 1)
+
+                if not self.rounds(node.generators, scope, add):
+                    self.forget(made)
+                return (made,)
             case ast.Await() | ast.Starred():
                 return self.value(node.value, scope)
             case ast.Yield():
@@ -865,6 +943,12 @@ class _Reader:
                 a, b = _write(a), _write(b)
             elif sign == "%" and isinstance(a, str):
                 b = tuple(map(_write_or_keep, b)) if isinstance(b, tuple) else _write_or_keep(b)
+            if isinstance(a, list) and isinstance(b, list) and sign in ("|", "&", "-", "^"):
+                a, b, sign = a, [MORE, *b], "+"  # sets, and nobody asks what is left out
+            elif isinstance(a, list | dict) or isinstance(b, list | dict):
+                if sign not in ("+", "*", "|", "%"):
+                    found.append(UNKNOWN)  # a comparison can be wrong when a change was missed
+                    continue
             try:
                 found.append(constants.operate(sign, a, b))
             except TooMuch:
@@ -876,28 +960,28 @@ class _Reader:
         for one in node.elts:
             values = self.value(one, scope)
             if isinstance(one, ast.Starred):
-                items = self.items(values[0]) if len(values) == 1 else None
-                parts += [(item,) for item in items] if items is not None else [(UNKNOWN,)]
+                for value in values:
+                    items = self.items(value)
+                    parts += [(item,) for item in items] if items is not None else [(MORE,)]
+                if len(values) > 1:
+                    parts.append((MORE,))
             else:
                 parts.append(values)
-        if len(parts) > 1000:
-            return ([_one(one) for one in parts],)
-        make: Any = tuple if isinstance(node, ast.Tuple) else list
-        return tuple(make(chosen) for chosen in _products(parts)) or (make(),)
+        if isinstance(node, ast.Tuple) and len(parts) < 10:
+            return tuple(tuple(chosen) for chosen in _products(parts))
+        found = [_one(one) for one in parts]
+        return (tuple(found) if isinstance(node, ast.Tuple) else found,)
 
     def table(self, node: ast.Dict, scope: Scope) -> dict[Any, Any]:
         made: dict[Any, Any] = {}
         for key, value in zip(node.keys, node.values, strict=True):
             values = self.value(value, scope)
             if key is None:
-                for one in values:
-                    made |= one if isinstance(one, dict) else {}
+                self.collection(made, "update", Args([values]), node)
                 continue
             keys = self.value(key, scope)
-            if len(keys) == 1 and isinstance(keys[0], str | int | bytes | None):
-                made[keys[0]] = _one(values)
-            else:
-                made[HOLE + str(len(made))] = _one(values)
+            for one in keys:
+                self.put(made, one, values, len(keys) == 1)
         return made
 
     def subscript(self, node: ast.Subscript, scope: Scope) -> Values:
@@ -924,12 +1008,12 @@ class _Reader:
                 return (HOLE,)
             return (UNKNOWN,)
         if isinstance(owner, dict):
-            if isinstance(key, str | int | bytes | None) and key in owner:
-                return (owner[key],)
+            if _is_key(key) and key in owner:
+                return _choices([owner[key], *_uncertain(owner)])
             # Nobody knows which one, so it can be each of them.
             return _choices([*owner.values(), UNKNOWN])
-        if isinstance(owner, list | tuple) and isinstance(key, Unknown):
-            return _choices([*owner, UNKNOWN])
+        if isinstance(owner, list | tuple) and (MORE in owner or not isinstance(key, int | slice)):
+            return (list(owner),) if isinstance(key, slice) else _choices([*owner, UNKNOWN])
         if isinstance(owner, str) and HOLE in owner:
             return (owner[::-1],) if key == slice(None, None, -1) else (HOLE,)
         if isinstance(owner, str | bytes | list | tuple) and isinstance(key, int | slice):
@@ -951,8 +1035,8 @@ class _Reader:
             one, known = generators[number], True
             for value in self.value(one.iter, inner):
                 items = self.items(value)
-                if not items or len(items) > _MAX_ROUNDS:
-                    items, known = [*(items or [])[:16], self.item(value)], False
+                if not items or len(items) > self.most_rounds():
+                    items, known = [*(items or [])[:16], self.item(value)], known and items == []
                 for item in items:
                     self.assign(one.target, (item,), inner)
                     tests = [self.value(test, inner) for test in one.ifs]
@@ -973,7 +1057,8 @@ class _Reader:
             values = self.value(one, scope)
             if isinstance(one, ast.Starred):
                 items = self.items(values[0]) if len(values) == 1 else None
-                if items is None:
+                if items is None or MORE in items:
+                    self.callbacks(Args([values]), node)
                     args.more = True
                 else:
                     args.places += [(item,) for item in items]
@@ -987,7 +1072,9 @@ class _Reader:
                 args.names |= {
                     key: (one,) for key, one in values[0].items() if isinstance(key, str)
                 }
+                args.more = args.more or bool(_uncertain(values[0]))
             else:
+                self.callbacks(Args([values]), node)
                 args.more = True
         found: list[Any] = []
         for function in functions:
@@ -1000,6 +1087,8 @@ class _Reader:
     def call(self, function: Any, args: Args, node: Any) -> Values:
         """Call one function with the values of its arguments."""
         self.step()
+        args.places = [_spread(one) for one in args.places]
+        args.names = {key: _spread(one) for key, one in args.names.items()}
         match function:
             case Function():
                 return self.run(function, args, node)
@@ -1024,6 +1113,7 @@ class _Reader:
         if self.thorough or self.calls >= _MAX_CALLS or self.active.count(function.node) >= 2:
             # Nobody knows with what it would have been called. It is read later.
             function.cut = True
+            self.callbacks(args, function.node)
             return (UNKNOWN,)
         scope = Scope(self.bind(function, args), function.scope)
         self.calls += 1
@@ -1086,9 +1176,25 @@ class _Reader:
     def callbacks(self, args: Args, node: Any) -> None:
         """A function that is handed to somebody else can be called there, with anything."""
         waiting = [(one, 0) for one in args.all()]
+        self.unsure += 1
+        for one in args.all():  # heapq.heappush(q, "/") puts something into q
+            if isinstance(one, list | dict):
+                others = [other for other in args.all() if other is not one]
+                items = [item for other in others for item in self.items(other) or []]
+                self.forget(one, [*others, *items][:100])
+        self._hand_on(waiting, node)
+        self.unsure -= 1
+
+    def _hand_on(self, waiting: list[tuple[Any, int]], node: Any) -> None:
+        met: set[int] = set()
         while waiting:
             one, depth = waiting.pop()
-            if isinstance(one, Later) or (isinstance(one, Ref) and one.name in _RISKY):
+            if id(one) in met:
+                continue
+            met.add(id(one))
+            if isinstance(one, Either):
+                waiting += [(each, depth) for each in one.options]
+            elif isinstance(one, Later) or (isinstance(one, Ref) and one.name in _RISKY):
                 self.call(one, Args(more=True), node)
             elif isinstance(one, Function) and not one.called:
                 self.run(one, Args(more=True), node)
@@ -1121,6 +1227,8 @@ class _Reader:
         if isinstance(owner, list | dict):
             return self.collection(owner, name, args, node)
         if isinstance(owner, str | bytes):
+            if isinstance(owner, bytes) and name in _CHANGES_BYTES:
+                self.bytes_changed = True
             return self.text_method(owner, name, args)
         if isinstance(owner, Names):
             self.handed_on(owner)
@@ -1153,36 +1261,89 @@ class _Reader:
         return _choices(found)
 
     def collection(self, owner: Any, name: str, args: Args, node: Any) -> Values:
-        first = _one(args.places[0]) if args.places else UNKNOWN
-        if isinstance(owner, list):
-            if name in ("append", "add") and len(owner) < 10_000:
-                owner.append(first)
-            elif name in ("extend", "update"):
-                owner += (self.items(first) or [UNKNOWN])[:10_000]
-            elif name == "insert" and len(args.places) > 1:
-                place = first if isinstance(first, int) else 0
-                owner.insert(place, _one(args.places[1]))
-            elif name == "reverse":
-                owner.reverse()
-            elif name == "pop":
-                return (owner.pop(),) if owner and not args.places else _choices([*owner, UNKNOWN])
-            elif name == "copy":
-                return (list(owner),)
+        """A method of a list, a set or a table. Nothing is ever taken out of it, because
+        nobody knows whether this code runs, and in which order."""
+        first = args.get(0) or (UNKNOWN,)
+        given = [one for values in args.places for one in values]
+        if name in ("copy", "__copy__", "__iter__"):
+            return (owner.copy() if name != "__iter__" else owner,)
+        if name == "__getitem__":
+            return _choices(one for key in first for one in self.pick(owner, key, Scope({}), node))
+        if name == "__setitem__":
+            for key in first:
+                self.put(owner, key, args.get(1) or (UNKNOWN,), len(first) == 1)
             return (None,)
+        if isinstance(owner, dict):
+            return self._table_method(owner, name, args, node)
+        if name in ("append", "add"):
+            if len(owner) >= _MAX_ITEMS:
+                raise _Stop
+            owner.append(_one(first))
+            if self.unsure and MORE not in owner:
+                owner.append(MORE)
+        elif name in ("extend", "update", "union", "__iadd__", "__ior__"):
+            made = owner if name != "union" else owner.copy()
+            for one in given:
+                items = self.items(one)
+                made += [self.item(one), MORE] if items is None else items[:_MAX_ITEMS]
+            if len(made) > _MAX_ITEMS:
+                raise _Stop
+            if self.unsure and MORE not in made:
+                made.append(MORE)
+            return (made,)
+        elif name in ("pop", "popleft"):
+            return (owner[0],) if len(owner) == 1 else _choices([*owner, UNKNOWN])
+        elif name in ("index", "count", "isdisjoint", "issubset", "issuperset", "__len__"):
+            return (UNKNOWN,)
+        elif name in ("intersection", "difference", "symmetric_difference"):
+            return ([*owner, *given, MORE],)
+        else:  # insert, sort, reverse, appendleft, remove, clear and what nobody knows
+            self._hand_on([(one, 0) for one in args.all()], node)
+            self.forget(owner, [one for one in given if not isinstance(one, int)])
+        return (None,)
+
+    def _table_method(self, owner: dict[Any, Any], name: str, args: Args, node: Any) -> Values:
+        first = args.get(0) or ()
         if name in ("get", "pop", "setdefault"):
-            if isinstance(first, str | int | bytes) and first in owner:
-                return (owner[first],)
-            return _choices([*owner.values(), *(args.get(1) or (None,))])
+            default = args.get(1, "default") or (None,)
+            if name == "setdefault":
+                for key in first:
+                    if not (_is_key(key) and key in owner):
+                        self.put(owner, key, default, len(first) == 1)
+            found = [one for key in first for one in self.pick(owner, key, Scope({}), node)]
+            if name == "get" and all(_is_key(key) and key in owner for key in first):
+                return _choices(found)
+            return _choices([*found, *default])
         if name == "keys":
             return (list(owner),)
         if name == "values":
             return (list(owner.values()),)
-        if name == "items":
-            return ([(key, value) for key, value in owner.items()],)
-        if name == "update" and isinstance(first, dict):
-            owner.update(first)
-        elif name == "copy":
-            return (dict(owner),)
+        if name in ("items", "popitem"):
+            pairs = [(key, value) for key, value in owner.items()]
+            return (pairs,) if name == "items" else _choices([*pairs, UNKNOWN])
+        if name in ("update", "__ior__"):
+            for table in first:
+                if isinstance(table, dict):
+                    for key, value in list(table.items()):
+                        self.put(owner, key, (value,), len(first) == 1)
+                    if _uncertain(table):
+                        self.forget(owner)
+                    continue
+                items = self.items(table)
+                for pair in items or []:
+                    if isinstance(pair, tuple | list) and len(pair) == 2 and MORE not in pair:
+                        self.put(owner, pair[0], (pair[1],), len(first) == 1)
+                    else:
+                        self.forget(owner)
+                if items is None:
+                    self.forget(owner, [self.item(table)])
+            for key, values in args.names.items():
+                self.put(owner, key, values, True)
+            if args.more:
+                self.forget(owner)
+        elif name not in ("clear", "__len__", "__contains__"):
+            self.callbacks(Args([(owner,), *args.places], args.names, args.more), node)
+            return (UNKNOWN,)
         return (None,)
 
     def path_method(self, owner: FilePath, name: str, args: Args, node: Any) -> Values:
@@ -1651,18 +1812,21 @@ class _Reader:
             if name == "sorted":
                 names.pop("key", None)
                 names.pop("reverse", None)
+            unsure = values and isinstance(values[0], list | dict) and _uncertain(values[0])
             try:
-                if args.more:
+                if args.more or (unsure and name in ("len", "bool", "max", "min")):
                     raise TooMuch
                 result = constants.call(name, values, names)
             except TooMuch:
-                result = HOLE if name == "str" else values[0] if name == "sorted" else UNKNOWN
+                result = HOLE if name == "str" else UNKNOWN
+                if name == "sorted" and values:
+                    result = [*values[0], MORE]
             if name in constants.DECODERS and isinstance(result, str | bytes):
                 self.decoded.append(
                     result.decode("utf-8", "replace") if isinstance(result, bytes) else result
                 )
             found.append(result)
-        self.callbacks(args, node)
+        self._hand_on([(one, 0) for one in args.all()], node)
         return _choices(found)
 
     def do_open(self, name: str, args: Args, node: Any) -> Values:
@@ -1741,17 +1905,24 @@ class _Reader:
     def do_map(self, name: str, args: Args, node: Any) -> Values:
         found: list[Any] = []
         for function in args.get(0) or ():
-            for value in args.get(1) or (UNKNOWN,):
-                items = self.items(value)
-                for item in (
-                    (items or [])[:_MAX_ROUNDS] if items is not None else [self.item(value)]
-                ):
-                    if function is None:
-                        found.append(item)
-                        continue
-                    result = self.call(function, Args([(item,)]), node)
-                    found.append(item if name == "filter" else _one(result))
-        return (found,)
+            lists = []
+            for values in args.places[1:] or [(UNKNOWN,)]:
+                items = [one for value in values for one in self.items(value) or [self.item(value)]]
+                lists.append(items if len(items) <= self.most_rounds() else [*items[:16], UNKNOWN])
+            longest = max(map(len, lists))
+            for number in range(longest):
+                given = [(one[number] if number < len(one) else UNKNOWN,) for one in lists]
+                if name == "itertools.starmap":
+                    inner = self.items(given[0][0])
+                    given = [(one,) for one in inner] if inner is not None else []
+                elif name == "functools.reduce":
+                    given = [(UNKNOWN,), given[0]]
+                if function is None:
+                    found.append(_one(given[0]))
+                    continue
+                result = self.call(function, Args(given, more=not given), node)
+                found.append(_one(given[0]) if name == "filter" else _one(result))
+        return (found,) if name != "functools.reduce" else _choices([*found, UNKNOWN])
 
     def do_later(self, name: str, args: Args, node: Any) -> Values:
         """atexit.register(f, 1) and executor.submit(f, 1)"""
@@ -1822,6 +1993,24 @@ class _Reader:
             self.callbacks(args, node)
         return _choices(
             one.kind if isinstance(one, Instance) else UNKNOWN for one in args.get(0) or (UNKNOWN,)
+        )
+
+    def do_container(self, name: str, args: Args, node: Any) -> Values:
+        """set(), deque() and dict()"""
+        if name in ("dict", "collections.OrderedDict"):
+            made: Any = {}
+            self.collection(made, "update", args, node)
+            return (made,)
+        made = []
+        for one in args.get(0, "iterable") or ([],):
+            items = self.items(one)
+            made += [self.item(one), MORE] if items is None else items
+        return (made,)
+
+    def do_copy(self, name: str, args: Args, node: Any) -> Values:
+        return tuple(
+            one.copy() if isinstance(one, list | dict) else one
+            for one in args.get(0, "x") or (UNKNOWN,)
         )
 
     def do_same(self, name: str, args: Args, node: Any) -> Values:
@@ -1943,6 +2132,13 @@ _SPECIAL = {
     "yaml.unsafe_load": "loads",
     "yaml.full_load": "yaml",
     "type": "type",
+    "set": "container",
+    "frozenset": "container",
+    "dict": "container",
+    "collections.OrderedDict": "container",
+    "collections.deque": "container",
+    "copy.copy": "copy",
+    "copy.deepcopy": "copy",
     "iter": "same",
     "asyncio.run": "same",
     "str.strip": "same",
@@ -1966,6 +2162,9 @@ _TEXTS = {
     "join", "format", "format_map", "replace", "strip", "lower", "upper", "title", "decode",
     "lstrip",
     "rstrip", "zfill", "ljust", "rjust", "center", "translate", "removeprefix", "removesuffix",
+}  # fmt: skip
+_CHANGES_BYTES = {
+    "append", "extend", "insert", "clear", "remove", "pop", "reverse", "__setitem__", "__iadd__",
 }  # fmt: skip
 _RISKY = {
     name for name, effects in library.FUNCTIONS.items()
@@ -1995,21 +2194,49 @@ def _ref(name: str, made: Args | None = None) -> Ref:
     return Ref(name, made)
 
 
+def _spread(values: Values) -> Values:
+    """Write out the values that stand for several."""
+    if not any(isinstance(one, Either) for one in values):
+        return values
+    return _choices(values)
+
+
 def _choices(values: Any) -> Values:
-    found: list[Any] = []
-    for one in values:
-        if len(found) >= _MAX_CHOICES:
-            return (*found, UNKNOWN)
-        if not any(_same(one, other) for other in found):
-            found.append(one)
-    return tuple(found) or (UNKNOWN,)
+    """Each value once. Only a few texts and numbers are kept, but never one function less."""
+    found: dict[Any, Any] = {}
+    plain, waiting = 0, list(values)[::-1]
+    while waiting:
+        one = waiting.pop()
+        if isinstance(one, Either):
+            waiting += one.options[::-1]
+            continue
+        if _identity(one) in found:
+            continue
+        if not _is_plain(one):
+            if len(found) > 200:
+                raise _Stop
+        elif plain == _MAX_CHOICES:
+            one = UNKNOWN
+        else:
+            plain += 1
+        found[_identity(one)] = one
+    return tuple(found.values()) or (UNKNOWN,)
 
 
-def _same(a: Any, b: Any) -> bool:
-    if a is b:
-        return True
-    plain = isinstance(a, str | bytes | int | float | None) and type(a) is type(b)
-    return plain and a == b
+def _is_plain(value: Any) -> bool:
+    """Whether nothing can be hidden behind this value: no function, and nothing with one."""
+    if isinstance(value, tuple):
+        return len(value) < 20 and all(_is_plain(one) for one in value)
+    if isinstance(value, Ref):  # what a call gave back, such as a match of re
+        return value.name.endswith("()")
+    return isinstance(value, str | bytes | int | float | None | FilePath | Unknown)
+
+
+def _identity(value: Any) -> Any:
+    if isinstance(value, Ref) and value.made is None:
+        return Ref, value.name
+    plain = isinstance(value, str | bytes | int | float | None)
+    return (type(value), value) if plain else id(value)
 
 
 def _products(parts: list[Values]) -> Iterator[Values]:
@@ -2020,11 +2247,43 @@ def _products(parts: list[Values]) -> Iterator[Values]:
     if size <= _MAX_CHOICES * 2:
         yield from product(*parts)
         return
-    yield tuple(one[0] if len(one) == 1 else UNKNOWN for one in parts)
+    # Functions and objects are never dropped, because calling an unknown one says nothing.
+    kept = [
+        [one for one in part if not isinstance(one, str | bytes | int | float)] for part in parts
+    ]
+    smaller = [
+        part if len(part) == 1 else tuple([*rest, UNKNOWN] if UNKNOWN not in rest else rest)
+        for part, rest in zip(parts, kept, strict=True)
+    ]
+    size = 1
+    for one in smaller:
+        size *= len(one)
+    if size > 500:
+        raise _Stop
+    yield from product(*smaller)
 
 
 def _one(values: Values) -> Any:
-    return values[0] if len(values) == 1 else UNKNOWN
+    return values[0] if len(values) == 1 else Either(values)
+
+
+_numbers = count()
+
+
+def _unknown_key() -> str:
+    return f"{HOLE}{next(_numbers)}"
+
+
+def _is_key(value: Any) -> bool:
+    known = isinstance(value, str | int | bytes | None)
+    return known and not (isinstance(value, str) and HOLE in value)
+
+
+def _uncertain(owner: Any) -> list[Any]:
+    """What stands somewhere in a list or table, and nobody knows where."""
+    if isinstance(owner, dict):
+        return [one for key, one in owner.items() if isinstance(key, str) and key.startswith(HOLE)]
+    return [MORE] if MORE in owner else []
 
 
 def _write(value: Any, spec: str = "") -> str:

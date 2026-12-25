@@ -191,3 +191,70 @@ def test_a_call_that_a_limit_stops(text):
     # An unknown target, or one below a folder, stands for the calls that were left out.
     report = analyse("import shutil\n" + text)
     assert "" in values(report, "delete") or not report.complete
+
+
+# What is in a list or table can change in ways that nobody can follow. DEL deletes p.
+CHANGED = [
+    "q = []\nq[:] = ['/x']\nfor p in q:\n    DEL",
+    "q = ['a']\nq[:] = ['/x']\nfor p in q:\n    DEL",
+    "q = ['a']\nq[int(input())] = '/x'\nfor p in q:\n    DEL",
+    "q = ['a']\nq[int(input())] = '/x'\np = q[0]\nDEL",
+    "q = ['a', 'b']\nq[1:] = ['/x']\np = q[1]\nDEL",
+    "q = ['a']\nq += ['/x']\nfor p in q:\n    DEL",
+    "q = ['a']\nq *= 2\nq.extend(['/x'])\nfor p in q:\n    DEL",
+    "d = {}\nd[input()] = '/x'\nfor p in d.values():\n    DEL",
+    "d = {'a': 'b'}\nd[input()] = '/x'\np = d['a']\nDEL",
+    "d = {}\nd[input()] = '/x'\np = d.get('a')\nDEL",
+    "d = {}\nd[input()] = '/x'\nfor k, p in d.items():\n    DEL",
+    "d = {}\nd.update({'k': '/x'})\np = d['k']\nDEL",
+    "d = {}\nd.update(k='/x')\np = d['k']\nDEL",
+    "d = {}\nd |= {'k': '/x'}\np = d['k']\nDEL",
+    "d = {}\nd.setdefault('k', '/x')\np = d['k']\nDEL",
+    "d = {}\np = d.setdefault('k', '/x')\nDEL",
+    "import heapq\nq = []\nheapq.heappush(q, '/x')\nfor p in q:\n    DEL",
+    "import bisect\nq = ['a']\nbisect.insort(q, '/x')\nfor p in q:\n    DEL",
+    "import random\nq = ['/x', 'a']\nrandom.shuffle(q)\np = q[1]\nDEL",
+    "import operator\nq = ['a']\noperator.setitem(q, 0, '/x')\np = q[0]\nDEL",
+    "q = ['a']\nlist.append(q, '/x')\nfor p in q:\n    DEL",
+    "q = ['a']\nadd = q.append\nadd('/x')\nfor p in q:\n    DEL",
+    "q = ['a']\nq.__setitem__(0, '/x')\np = q[0]\nDEL",
+    "q = ['a']\nq.__iadd__(['/x'])\nfor p in q:\n    DEL",
+    "q = ['/x', 'a']\nq.sort(key=len)\np = q[1]\nDEL",
+    "q = ['/x', 'a']\nif input():\n    q.clear()\nfor p in q:\n    DEL",
+    "q = ['/x', 'a']\nif input():\n    q.reverse()\np = q[0]\nDEL",
+    "q = ['/x', 'a']\nwhile q:\n    p = q.pop()\n    DEL",
+    "q = ['/x']\nif input():\n    q[0] = 'a'\np = q[0]\nDEL",
+    "d = {'k': '/x'}\nif input():\n    d['k'] = 'a'\np = d['k']\nDEL",
+    "d = {'k': '/x'}\nif input():\n    del d['k']\np = d['k']\nDEL",
+    "class A:\n    pass\na = A()\nif input():\n    a.p = '/x'\nelse:\n    a.p = 'a'\np = a.p\nDEL",
+    "class A:\n    p = 'a'\nif input():\n    A.p = '/x'\nelse:\n    A.p = 'b'\np = A.p\nDEL",
+    "p = 'a'\ndef f():\n    global p\n    if input():\n        p = '/x'\n    else:\n        p = 'b'\nf()\nDEL",
+    "q = ['a']\nfor p in q:\n    DEL\n    if len(q) < 5:\n        q.append('/x')",
+    "a = b = []\na.append('/x')\nfor p in b:\n    DEL",
+    "def f(q):\n    q.append('/x')\nq = []\nf(q)\nfor p in q:\n    DEL",
+    "q = [['a']]\nq[0].append('/x')\nfor p in q[0]:\n    DEL",
+    "q = [['a'] if input() else ['/x']]\nfor p in q[0]:\n    DEL",
+    "d = {'k': 'a' if input() else '/x'}\np = d['k']\nDEL",
+    "q = ['a']\nq.append('b' if input() else '/x')\nfor p in q:\n    DEL",
+    "q = [c for c in 'ab' if c == 'z']\nfor p in q or ['/x']:\n    DEL",
+    "import copy\nq = copy.copy(['/x'])\nfor p in q:\n    DEL",
+    "from collections import deque\nq = deque(['a'])\nq.appendleft('/x')\nfor p in q:\n    DEL",
+    "q = set()\nq.add('/x')\nfor p in q:\n    DEL",
+    "q = {'a'}\nq |= {'/x'}\nfor p in q:\n    DEL",
+    "from collections import defaultdict\nd = defaultdict(list)\nd['k'].append('/x')\nfor p in d['k']:\n    DEL",
+    "seen = {}\nfor line in open('f'):\n    seen[line] = 1\nfor p in seen:\n    DEL",
+    "seen = []\nfor line in open('f'):\n    seen.append(line)\nfor p in seen:\n    DEL",
+    "q = []\nq2 = [q]\nq2[0][:] = ['/x']\nfor p in q:\n    DEL",
+    "import json\nq = []\nfor p in q:\n    DEL",
+    "q = {}\ndef f(**k):\n    k['p'] = '/x'\n    return k\np = f()['p']\nDEL",
+    "x, *q = ['a', '/x']\nfor p in q:\n    DEL",
+    "q = ['/x']\nq = q if input() else []\nfor p in q:\n    DEL",
+    "q = bytearray(b'a')\nq[:] = b'/x'\np = q.decode()\nDEL",
+]
+
+
+@pytest.mark.parametrize("text", CHANGED, ids=range(len(CHANGED)))
+def test_what_changes_in_a_list_is_never_lost(text):
+    report = analyse("import shutil\n" + text.replace("DEL", "shutil.rmtree(p)"))
+    # Either the right folder, or a target that says that nobody knows it.
+    assert values(report, "delete") & {"/x", ""}
