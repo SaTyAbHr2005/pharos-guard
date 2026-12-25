@@ -1,0 +1,722 @@
+[
+  {
+    "prefix": "AKIA",
+    "inside": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "least": 16,
+    "dots": 0,
+    "note": "AWS access key ID",
+    "severity": "high",
+    "confidence": 1,
+    "source": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_identifiers.html"
+  },
+  {
+    "prefix": "ASIA",
+    "inside": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "least": 16,
+    "dots": 0,
+    "note": "AWS temporary access key ID",
+    "severity": "high",
+    "confidence": 1,
+    "source": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_identifiers.html"
+  },
+  {
+    "prefix": "AIza",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 35,
+    "dots": 0,
+    "note": "Google API key",
+    "severity": "high",
+    "confidence": 1,
+    "source": "https://docs.cloud.google.com/docs/authentication/api-keys"
+  },
+  {
+    "prefix": "ghp_",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 20,
+    "dots": 0,
+    "note": "GitHub token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github"
+  },
+  {
+    "prefix": "gho_",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 20,
+    "dots": 0,
+    "note": "GitHub token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github"
+  },
+  {
+    "prefix": "ghu_",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 20,
+    "dots": 0,
+    "note": "GitHub token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github"
+  },
+  {
+    "prefix": "ghs_",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 20,
+    "dots": 0,
+    "note": "GitHub token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github"
+  },
+  {
+    "prefix": "ghr_",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 20,
+    "dots": 0,
+    "note": "GitHub token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github"
+  },
+  {
+    "prefix": "github_pat_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 20,
+    "dots": 0,
+    "note": "GitHub token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github"
+  },
+  {
+    "prefix": "glpat-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 16,
+    "dots": 0,
+    "note": "GitLab token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.gitlab.com/security/tokens/"
+  },
+  {
+    "prefix": "glrt-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 16,
+    "dots": 0,
+    "note": "GitLab runner token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.gitlab.com/security/tokens/"
+  },
+  {
+    "prefix": "glrtr-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 16,
+    "dots": 0,
+    "note": "GitLab runner token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.gitlab.com/security/tokens/"
+  },
+  {
+    "prefix": "gldt-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 16,
+    "dots": 0,
+    "note": "GitLab deploy token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.gitlab.com/security/tokens/"
+  },
+  {
+    "prefix": "glcbt-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 16,
+    "dots": 0,
+    "note": "GitLab job token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.gitlab.com/security/tokens/"
+  },
+  {
+    "prefix": "glptt-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 16,
+    "dots": 0,
+    "note": "GitLab trigger token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.gitlab.com/security/tokens/"
+  },
+  {
+    "prefix": "glft-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 16,
+    "dots": 0,
+    "note": "GitLab feed token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.gitlab.com/security/tokens/"
+  },
+  {
+    "prefix": "glimt-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 16,
+    "dots": 0,
+    "note": "GitLab mail token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.gitlab.com/security/tokens/"
+  },
+  {
+    "prefix": "glagent-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 16,
+    "dots": 0,
+    "note": "GitLab agent token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.gitlab.com/security/tokens/"
+  },
+  {
+    "prefix": "gloas-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 16,
+    "dots": 0,
+    "note": "GitLab application secret",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.gitlab.com/security/tokens/"
+  },
+  {
+    "prefix": "glsoat-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 16,
+    "dots": 0,
+    "note": "GitLab SCIM token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.gitlab.com/security/tokens/"
+  },
+  {
+    "prefix": "glwt-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 16,
+    "dots": 0,
+    "note": "GitLab workspace token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.gitlab.com/security/tokens/"
+  },
+  {
+    "prefix": "glffct-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 16,
+    "dots": 0,
+    "note": "GitLab feature flag token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.gitlab.com/security/tokens/"
+  },
+  {
+    "prefix": "xoxb-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 10,
+    "dots": 0,
+    "note": "Slack token",
+    "severity": "high",
+    "confidence": 1,
+    "source": "https://docs.slack.dev/authentication/tokens/"
+  },
+  {
+    "prefix": "xoxp-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 10,
+    "dots": 0,
+    "note": "Slack token",
+    "severity": "high",
+    "confidence": 1,
+    "source": "https://docs.slack.dev/authentication/tokens/"
+  },
+  {
+    "prefix": "xapp-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 10,
+    "dots": 0,
+    "note": "Slack token",
+    "severity": "high",
+    "confidence": 1,
+    "source": "https://docs.slack.dev/authentication/tokens/"
+  },
+  {
+    "prefix": "xwfp-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 10,
+    "dots": 0,
+    "note": "Slack token",
+    "severity": "high",
+    "confidence": 1,
+    "source": "https://docs.slack.dev/authentication/tokens/"
+  },
+  {
+    "prefix": "xoxe-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 10,
+    "dots": 0,
+    "note": "Slack refresh token",
+    "severity": "high",
+    "confidence": 1,
+    "source": "https://docs.slack.dev/authentication/using-token-rotation/"
+  },
+  {
+    "prefix": "xoxa-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 10,
+    "dots": 0,
+    "note": "Slack token",
+    "severity": "high",
+    "confidence": 0.9,
+    "source": ""
+  },
+  {
+    "prefix": "xoxr-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 10,
+    "dots": 0,
+    "note": "Slack token",
+    "severity": "high",
+    "confidence": 0.9,
+    "source": ""
+  },
+  {
+    "prefix": "xoxs-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 10,
+    "dots": 0,
+    "note": "Slack token",
+    "severity": "high",
+    "confidence": 0.9,
+    "source": ""
+  },
+  {
+    "prefix": "xoxc-",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 10,
+    "dots": 0,
+    "note": "Slack token",
+    "severity": "high",
+    "confidence": 0.9,
+    "source": ""
+  },
+  {
+    "prefix": "hooks.slack.com/",
+    "inside": "-/0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 24,
+    "dots": 0,
+    "note": "Slack hook address",
+    "severity": "high",
+    "confidence": 1,
+    "source": "https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/"
+  },
+  {
+    "prefix": "discord.com/api/webhooks/",
+    "inside": "-/0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 40,
+    "dots": 0,
+    "note": "Discord hook address",
+    "severity": "high",
+    "confidence": 1,
+    "source": "https://docs.discord.com/developers/resources/webhook"
+  },
+  {
+    "prefix": "discord.com/api/v10/webhooks/",
+    "inside": "-/0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 40,
+    "dots": 0,
+    "note": "Discord hook address",
+    "severity": "high",
+    "confidence": 1,
+    "source": "https://docs.discord.com/developers/resources/webhook"
+  },
+  {
+    "prefix": "discordapp.com/api/webhooks/",
+    "inside": "-/0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 40,
+    "dots": 0,
+    "note": "Discord hook address",
+    "severity": "high",
+    "confidence": 0.9,
+    "source": ""
+  },
+  {
+    "prefix": "sk_live_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 10,
+    "dots": 0,
+    "note": "Stripe live key",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.stripe.com/keys"
+  },
+  {
+    "prefix": "rk_live_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 10,
+    "dots": 0,
+    "note": "Stripe live key",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.stripe.com/keys"
+  },
+  {
+    "prefix": "sk_org_live_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 10,
+    "dots": 0,
+    "note": "Stripe live key",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.stripe.com/keys"
+  },
+  {
+    "prefix": "sk_test_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 10,
+    "dots": 0,
+    "note": "Stripe test key",
+    "severity": "medium",
+    "confidence": 1,
+    "source": "https://docs.stripe.com/keys"
+  },
+  {
+    "prefix": "rk_test_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 10,
+    "dots": 0,
+    "note": "Stripe test key",
+    "severity": "medium",
+    "confidence": 1,
+    "source": "https://docs.stripe.com/keys"
+  },
+  {
+    "prefix": "sk_org_test_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 10,
+    "dots": 0,
+    "note": "Stripe test key",
+    "severity": "medium",
+    "confidence": 1,
+    "source": "https://docs.stripe.com/keys"
+  },
+  {
+    "prefix": "sk-ant-",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 16,
+    "dots": 0,
+    "note": "Anthropic API key",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://platform.claude.com/docs/en/api/beta/organization/api_keys/retrieve"
+  },
+  {
+    "prefix": "sk-proj-",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 16,
+    "dots": 0,
+    "note": "OpenAI API key",
+    "severity": "critical",
+    "confidence": 0.9,
+    "source": ""
+  },
+  {
+    "prefix": "sk-admin-",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 16,
+    "dots": 0,
+    "note": "OpenAI API key",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://platform.openai.com/docs/api-reference/admin-api-keys/list"
+  },
+  {
+    "prefix": "sk-or-v1-",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 40,
+    "dots": 0,
+    "note": "OpenRouter API key",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://openrouter.ai/docs/api_reference/authentication"
+  },
+  {
+    "prefix": "sk-",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 20,
+    "dots": 0,
+    "note": "AI service API key",
+    "severity": "high",
+    "confidence": 0.9,
+    "source": ""
+  },
+  {
+    "prefix": "npm_",
+    "inside": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+    "least": 30,
+    "dots": 0,
+    "note": "npm token",
+    "severity": "critical",
+    "confidence": 0.9,
+    "source": ""
+  },
+  {
+    "prefix": "pypi-",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 32,
+    "dots": 0,
+    "note": "PyPI token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.pypi.org/api/secrets/"
+  },
+  {
+    "prefix": "SG.",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 32,
+    "dots": 1,
+    "note": "SendGrid API key",
+    "severity": "high",
+    "confidence": 1,
+    "source": "https://www.twilio.com/docs/sendgrid/api-reference/api-keys/create-api-keys"
+  },
+  {
+    "prefix": "hf_",
+    "inside": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+    "least": 30,
+    "dots": 0,
+    "note": "Hugging Face token",
+    "severity": "high",
+    "confidence": 1,
+    "source": "https://huggingface.co/docs/hub/security-tokens"
+  },
+  {
+    "prefix": "dckr_pat_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 20,
+    "dots": 0,
+    "note": "Docker token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.docker.com/reference/api/hub/latest.yaml"
+  },
+  {
+    "prefix": "dckr_oat_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 20,
+    "dots": 0,
+    "note": "Docker token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.docker.com/reference/api/hub/latest.yaml"
+  },
+  {
+    "prefix": "dop_v1_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 40,
+    "dots": 0,
+    "note": "DigitalOcean token",
+    "severity": "critical",
+    "confidence": 0.9,
+    "source": ""
+  },
+  {
+    "prefix": "doo_v1_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 40,
+    "dots": 0,
+    "note": "DigitalOcean token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://docs.digitalocean.com/reference/api/oauth/"
+  },
+  {
+    "prefix": "shpat_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 24,
+    "dots": 0,
+    "note": "Shopify token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens"
+  },
+  {
+    "prefix": "shppa_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 24,
+    "dots": 0,
+    "note": "Shopify token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens"
+  },
+  {
+    "prefix": "shpss_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 24,
+    "dots": 0,
+    "note": "Shopify shared secret",
+    "severity": "critical",
+    "confidence": 0.9,
+    "source": ""
+  },
+  {
+    "prefix": "gsk_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 40,
+    "dots": 0,
+    "note": "Groq API key",
+    "severity": "high",
+    "confidence": 1,
+    "source": "https://console.groq.com/docs/production-readiness/security-onboarding"
+  },
+  {
+    "prefix": "xai-",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 40,
+    "dots": 0,
+    "note": "xAI API key",
+    "severity": "high",
+    "confidence": 0.9,
+    "source": ""
+  },
+  {
+    "prefix": "GOCSPX-",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 20,
+    "dots": 0,
+    "note": "Google client secret",
+    "severity": "critical",
+    "confidence": 0.9,
+    "source": ""
+  },
+  {
+    "prefix": "ya29.",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 20,
+    "dots": 0,
+    "note": "Google access token",
+    "severity": "high",
+    "confidence": 1,
+    "source": "https://docs.cloud.google.com/iam/docs/create-short-lived-credentials-direct"
+  },
+  {
+    "prefix": "ATATT3x",
+    "inside": "+-/0123456789=ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 40,
+    "dots": 0,
+    "note": "Atlassian API token",
+    "severity": "critical",
+    "confidence": 0.9,
+    "source": ""
+  },
+  {
+    "prefix": "lin_api_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 30,
+    "dots": 0,
+    "note": "Linear API key",
+    "severity": "high",
+    "confidence": 0.9,
+    "source": ""
+  },
+  {
+    "prefix": "ntn_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 36,
+    "dots": 0,
+    "note": "Notion token",
+    "severity": "high",
+    "confidence": 1,
+    "source": "https://developers.notion.com/page/changelog"
+  },
+  {
+    "prefix": "sbp_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 30,
+    "dots": 0,
+    "note": "Supabase token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://supabase.com/docs/reference/api/introduction"
+  },
+  {
+    "prefix": "sb_secret_",
+    "inside": "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 20,
+    "dots": 0,
+    "note": "Supabase secret key",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://supabase.com/docs/guides/getting-started/api-keys"
+  },
+  {
+    "prefix": "whsec_",
+    "inside": "+-/0123456789=ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 20,
+    "dots": 0,
+    "note": "Webhook signing secret",
+    "severity": "high",
+    "confidence": 1,
+    "source": "https://docs.stripe.com/webhooks"
+  },
+  {
+    "prefix": "hvs.",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 20,
+    "dots": 0,
+    "note": "HashiCorp Vault token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://developer.hashicorp.com/vault/docs/concepts/tokens"
+  },
+  {
+    "prefix": "hvb.",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 20,
+    "dots": 0,
+    "note": "HashiCorp Vault token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://developer.hashicorp.com/vault/docs/concepts/tokens"
+  },
+  {
+    "prefix": "hvr.",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 20,
+    "dots": 0,
+    "note": "HashiCorp Vault token",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://developer.hashicorp.com/vault/docs/concepts/tokens"
+  },
+  {
+    "prefix": "AGE-SECRET-KEY-1",
+    "inside": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "least": 40,
+    "dots": 0,
+    "note": "age secret key",
+    "severity": "critical",
+    "confidence": 1,
+    "source": "https://github.com/C2SP/C2SP/blob/main/age.md"
+  },
+  {
+    "prefix": "eyJ",
+    "inside": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+    "least": 16,
+    "dots": 2,
+    "note": "JSON web token",
+    "severity": "high",
+    "confidence": 0.9,
+    "source": "https://www.rfc-editor.org/rfc/rfc7519"
+  }
+]

@@ -16,7 +16,7 @@ dependencies = { file = ["requirements.txt"] }
 where = ["src"]
 
 [tool.setuptools.package-data]
-pharos_server = ["migrations/*.sql"]
+pharos_server = ["migrations/*.sql", "detect/*.json"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

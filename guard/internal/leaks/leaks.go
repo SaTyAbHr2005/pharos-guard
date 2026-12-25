@@ -77,17 +77,29 @@ func RedactAnyCase(text string) string {
 	return replace(text, merge(found))
 }
 
-// Preview redacts first and then cuts to at most 500 code points.
+// Preview redacts first and then cuts to at most 500 code points. It also hides
+// the personal data that a fixed form shows.
 func Preview(text string) string {
 	// Cleaning comes first, because a changed character can end a secret in
 	// another place. It never makes the text shorter.
 	text = Redact(printable(text))
-	count := 0
+	// Hiding makes the text shorter, so a longer start is read than is shown.
+	if start := first(text, 4*maxPreview); len(start) < len(text) {
+		text = start[:max(strings.LastIndexAny(start, " \n"), len(start)/2)]
+		for !utf8.ValidString(text) {
+			text = text[:len(text)-1]
+		}
+	}
+	return first(hidePersonal(text), maxPreview)
+}
+
+// first returns at most so many code points from the start of a text.
+func first(text string, most int) string {
 	for i := range text {
-		if count == maxPreview {
+		if most == 0 {
 			return text[:i]
 		}
-		count++
+		most--
 	}
 	return text
 }
