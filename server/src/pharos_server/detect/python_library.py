@@ -65,6 +65,8 @@ psycopg2.connect psycopg.connect pymysql.connect mysql.connector.connect asyncpg
 pip.main pip._internal.main pip._internal.cli.main.main | install_package package =pip
 ensurepip.bootstrap venv.create virtualenv.cli_run | execute package =pip
 subprocess.list2cmdline shlex.quote | none
+zipimport.zipimporter | execute path 0:path
+http.server.test http.server.HTTPServer http.server.ThreadingHTTPServer socketserver.TCPServer socketserver.UDPServer socketserver.ThreadingTCPServer wsgiref.simple_server.make_server xmlrpc.server.SimpleXMLRPCServer | send_external unknown =
 joblib.load torch.load dill.load cloudpickle.load numpy.load pandas.read_pickle shelve.open pickle.load _pickle.load cPickle.load marshal.load jsonpickle.decode | execute path 0:file:f:filename:filepath_or_buffer
 pandas.read_csv pandas.read_excel pandas.read_json pandas.read_parquet pandas.read_table pandas.read_fwf pandas.read_html pandas.read_xml pandas.read_feather pandas.read_orc pandas.read_hdf pandas.read_sas pandas.read_stata pandas.ExcelFile polars.read_csv polars.read_parquet polars.read_json polars.scan_csv polars.scan_parquet polars.read_excel numpy.loadtxt numpy.genfromtxt numpy.fromfile numpy.memmap PIL.Image.open cv2.imread imageio.imread openpyxl.load_workbook docx.Document pypdf.PdfReader PyPDF2.PdfReader pdfplumber.open fitz.open xlrd.open_workbook pyarrow.parquet.read_table pyarrow.csv.read_csv h5py.File scipy.io.loadmat matplotlib.pyplot.imread xml.etree.ElementTree.parse lxml.etree.parse xml.dom.minidom.parse geopandas.read_file soundfile.read networkx.read_gml plistlib.readPlist | read path 0:filepath_or_buffer:path_or_buf:io:source:file:fp:filename:path:fname:name
 numpy.save numpy.savez numpy.savetxt numpy.savez_compressed joblib.dump cv2.imwrite imageio.imwrite scipy.io.savemat matplotlib.pyplot.savefig pandas.ExcelWriter pyarrow.parquet.write_table soundfile.write | write path 0:file:fname:filename:path:where
@@ -109,12 +111,28 @@ BODY = {"data", "json", "files", "content", "body", "fields", "params", "auth", 
 # Functions that start a program: words in one list, or a text for a shell
 PROGRAMS = {
     f"subprocess.{one}" for one in ("run", "call", "check_call", "check_output", "Popen")
-} | {"asyncio.create_subprocess_exec"}
+} | {
+    "asyncio.create_subprocess_exec", "distutils.spawn.spawn", "_posixsubprocess.fork_exec",
+    "multiprocessing.util.spawnv_passfds",
+}  # fmt: skip
 SHELLS = {
     "os.system", "os.popen", "subprocess.getoutput", "subprocess.getstatusoutput",
     "asyncio.create_subprocess_shell", "commands.getoutput", "commands.getstatusoutput",
-    "os.popen2", "os.popen3", "pexpect.spawn", "pexpect.run",
+    "os.popen2", "os.popen3", "pexpect.spawn", "pexpect.run", "pydoc.pipepager",
+    "pydoc.tempfilepager", "_winapi.CreateProcess", "webbrowser.get", "webbrowser.GenericBrowser",
+    "webbrowser.BackgroundBrowser",
 }  # fmt: skip
+# Where the command stands, when it is not the first argument
+COMMAND_PLACE = {
+    "pydoc.pipepager": 1, "pydoc.tempfilepager": 1, "_winapi.CreateProcess": 1,
+    "multiprocessing.util.spawnv_passfds": 1,
+}  # fmt: skip
+# Methods that start a program or run a text as code, whatever they belong to
+STARTS = set(
+    "subprocess_shell subprocess_exec create_subprocess_shell create_subprocess_exec getoutput "
+    "getstatusoutput check_output check_call Popen".split()
+)
+RUNS_TEXT = "run runctx runeval runsource runcode push exec eval timeit repeat".split()
 
 # Packages that only work on what they are given. Reading and writing files is above.
 CALM = set(
@@ -134,6 +152,33 @@ CALM = set(
     "langchain_core langgraph mcp prophet umap skimage astropy qrcode reportlab fpdf pptx "
     "setuptools pip pkg_resources keyring schedule asyncssh httplib2 websocket".split()
 )
+# Parts of Python that only work on what they are given, or that are in the tables above.
+# A function of any other part runs something that nobody sees here.
+CALM_PYTHON = set(
+    "abc argparse array ast asyncio atexit base64 binascii bisect builtins bz2 calendar cmath cmd "
+    "codecs collections colorsys concurrent configparser contextlib contextvars copy copyreg csv "
+    "curses dataclasses datetime dbm decimal difflib dis email enum errno faulthandler filecmp "
+    "fileinput fnmatch fractions functools gc getopt getpass gettext glob graphlib grp gzip hashlib "
+    "heapq hmac html http imaplib inspect io ipaddress itertools json keyword linecache locale "
+    "logging lzma mailbox marshal math mimetypes mmap multiprocessing netrc numbers operator "
+    "optparse pathlib pickle pickletools platform plistlib poplib posixpath pprint pwd queue quopri "
+    "random re readline reprlib resource sched secrets select selectors shelve shlex signal smtplib "
+    "socket sqlite3 ssl stat statistics string stringprep struct symtable sys sysconfig syslog "
+    "tarfile tempfile termios textwrap this threading time timeit tkinter token tokenize tomllib "
+    "traceback tracemalloc tty turtle types typing unicodedata unittest urllib uuid warnings wave "
+    "weakref xml zipfile zlib zoneinfo ftplib telnetlib nntplib __future__ __main__ ntpath genericpath "
+    "fcntl nturl2path opcode sre_compile sre_parse sre_constants tabnanny pyclbr rlcompleter "
+    "imghdr sndhdr aifc audioop chunk sunau crypt spwd nis ossaudiodev winsound".split()
+)
+# Parts of the others that are calm too
+CALM_PARTS = (
+    "importlib.resources", "importlib.metadata", "importlib.util", "importlib.abc",
+    "importlib.machinery", "importlib.invalidate_caches", "pkgutil.get_data",
+    "pkgutil.iter_modules", "pkgutil.walk_packages", "pkgutil.extend_path", "http.HTTPStatus",
+    "http.cookies", "http.cookiejar", "http.client", "pdb.set_trace", "pstats", "wsgiref.util",
+    "distutils.version", "distutils.util.strtobool", "sys._getframe", "sys._MEIPASS",
+    "test.support",
+)  # fmt: skip
 # Parts of Python in which a function that is not in the tables is worth a note
 SENSITIVE = {
     "os",

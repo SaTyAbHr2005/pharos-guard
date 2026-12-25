@@ -64,6 +64,7 @@ class Ref:
 
     name: str
     made: "Args | None" = None
+    node: Any = None  # where the code names it, for a function that does something risky
 
 
 @dataclass(eq=False)
@@ -212,6 +213,9 @@ class _Reader:
         self.trees: list[tuple[Any, Scope]] = []  # every text that was read
         self.seen: set[int] = set()  # the nodes that were read
         self.thorough = False  # read every statement once, whatever comes before it
+        self.loose: dict[int, Ref] = {}  # risky functions that were named and not called yet
+        self.settled: set[int] = set()  # the nodes of those that were called
+        self.quiet = 0  # above zero while a name only stands for a type
         self.unsure = 0  # above zero while nobody knows whether the code at hand runs
         self.bytes_changed = False  # a bytearray is a constant here, so its changes get lost
 
@@ -340,6 +344,9 @@ class _Reader:
         for function in self.functions:  # the list can still grow
             if not function.called:
                 self.run(function, Args(more=True), None)
+        # A risky function was named, and nobody saw where it went.
+        for one in list(self.loose.values()):
+            self.known(one, Args(more=True), one.node)
 
     def _left_out(self) -> None:
         """Read what the way through the code did not reach, such as the rest after a return.
@@ -393,7 +400,7 @@ class _Reader:
                 for target in node.targets:
                     self.assign(target, values, scope)
             case ast.AnnAssign():
-                self.value(node.annotation, scope)
+                self.type_only(node.annotation, scope)
                 values = self.value(node.value, scope) if node.value else (UNKNOWN,)
                 self.assign(node.target, values, scope)
             case ast.AugAssign():
@@ -431,7 +438,7 @@ class _Reader:
                 for handler in node.handlers:
                     before = dict(scope.names)
                     if handler.type is not None:
-                        self.value(handler.type, scope)
+                        self.type_only(handler.type, scope)
                     if handler.name:
                         scope.names[handler.name] = (UNKNOWN,)
                     self.perhaps(handler.body, scope)
@@ -710,6 +717,8 @@ class _Reader:
     def used(self, module: str) -> None:
         """An imported package runs its own code, and nobody sees here what it does."""
         root = module.split(".")[0]
+        if root == "antigravity":  # the only part of Python that does something when imported
+            self.add("execute", "command", root, "partial")
         if root in sys.stdlib_module_names or root in library.CALM or root in self.known_packages:
             return
         self.known_packages.add(root)
@@ -720,9 +729,11 @@ class _Reader:
         self.functions.append(function)
         around = [one for one in ast.walk(node.args) if isinstance(one, ast.arg)]
         annotations = [node.returns, *(one.annotation for one in around)]
-        for one in [*node.args.defaults, *node.args.kw_defaults, *annotations]:
+        for one in [*node.args.defaults, *node.args.kw_defaults]:
             if one is not None:
                 self.value(one, scope)
+        for one in filter(None, annotations):
+            self.type_only(one, scope)
         values: Values = (function,)
         for decorator in reversed(node.decorator_list):
             wrapped = self.value(decorator, scope)
@@ -754,9 +765,24 @@ class _Reader:
     def value(self, node: Any, scope: Scope) -> Values:
         """Return what an expression can be, and collect what working it out does."""
         found = _spread(self._value(node, scope))
+        if isinstance(node, ast.Name | ast.Attribute | ast.Subscript | ast.Call):
+            found = tuple(self.named(one, node) if isinstance(one, Ref) else one for one in found)
         if self.bytes_changed:
             found = tuple(UNKNOWN if isinstance(one, bytes) else one for one in found)
         return found
+
+    def named(self, one: Ref, node: Any) -> Ref:
+        """Remember where the code names a risky function, until it is called."""
+        if one.name not in _RISKY or one.node is not None or self.quiet:
+            return one
+        if id(node) not in self.settled:
+            self.loose[id(node)] = one = Ref(one.name, one.made, node)
+        return one
+
+    def type_only(self, node: Any, scope: Scope) -> None:
+        self.quiet += 1
+        self.value(node, scope)
+        self.quiet -= 1
 
     def _value(self, node: Any, scope: Scope) -> Values:
         self.step()
@@ -882,6 +908,10 @@ class _Reader:
             )
             self.unreadable()
         if isinstance(owner, Ref):
+            if owner.node is not None:  # os.remove.__name__
+                self.loose.pop(id(owner.node), None)
+                if name in ("__name__", "__doc__", "__module__", "__qualname__"):
+                    return (UNKNOWN,)
             if owner.name == "open()" and name == "name" and owner.made and owner.made.places:
                 return owner.made.places[0]
             if name == "__dict__":
@@ -1052,6 +1082,10 @@ class _Reader:
 
     def call_node(self, node: ast.Call, scope: Scope) -> Values:
         functions = self.value(node.func, scope)
+        if all(isinstance(one, Ref) and one.name in _ASKS_ONLY for one in functions):
+            for one in [*node.args, *(keyword.value for keyword in node.keywords)]:
+                self.type_only(one, scope)
+            return (UNKNOWN,)
         args = Args()
         for one in node.args:
             values = self.value(one, scope)
@@ -1472,6 +1506,9 @@ class _Reader:
 
     def known(self, function: Ref, args: Args, node: Any) -> Values:
         name = function.name
+        if function.node is not None:
+            self.settled.add(id(function.node))
+            self.loose.pop(id(function.node), None)
         if name in _SPECIAL:
             result = getattr(self, "do_" + _SPECIAL[name])(name, args, node)
             if result is not None:
@@ -1494,6 +1531,8 @@ class _Reader:
         if name in constants.FUNCTIONS:
             return self.constant(name, args, node)
         effects = library.FUNCTIONS.get(name)
+        if effects is None and (result := self.unbound(name, args, node)) is not None:
+            return result
         if effects is None and "()." in name:
             last = name.rsplit(".", 1)[1]
             return self.by_name(last, args, node, function)
@@ -1505,6 +1544,35 @@ class _Reader:
             self._from_open_file(args)
         self.callbacks(args, node)
         return (Ref(name + "()", args),)
+
+    def unbound(self, name: str, args: Args, node: Any) -> Values | None:
+        """Path.unlink(p) and str.join(a, b): a method that gets its object as an argument"""
+        kind, _, last = name.rpartition(".")
+        rest = Args(args.places[1:], args.names, args.more)
+        first = args.get(0) or (UNKNOWN,)
+        if kind == "pathlib.Path":
+            texts = [text if isinstance(text, str) else HOLE for text in map(_path, first)]
+            return _choices(
+                one for text in texts for one in self.path_method(FilePath(text), last, rest, node)
+            )
+        if kind == "object" and last == "__getattribute__":
+            return self.do_getattr(name, args, node)
+        if kind in ("str", "bytes", "list", "dict", "set", "bytearray"):
+            return _choices(one for owner in first for one in self.method(owner, last, rest, node))
+        if (
+            kind.count(".")
+            and "()" not in kind
+            and last
+            in (
+                "connect",
+                "connect_ex",
+                "sendto",
+                "execute",
+                "executescript",
+            )
+        ):
+            return self.by_name(last, rest, node, Ref(kind + "()"))
+        return None
 
     def does(self, does: library.Does, args: Args, node: Any) -> None:
         values = args.get(does.place, *does.names) if does.place >= 0 else None
@@ -1527,9 +1595,15 @@ class _Reader:
 
     def nobody_knows(self, name: str, args: Args, node: Any) -> None:
         root = name.split(".")[0]
-        if name in library.QUIET or root not in library.SENSITIVE:
-            if root and root not in _BUILTINS:
-                self.used(root)
+        if name in library.QUIET or root in _BUILTINS or not root:
+            return
+        if root not in library.SENSITIVE:
+            self.used(root)
+            private = re.search(r"\._[a-z]", name) is not None
+            calm = root in library.CALM_PYTHON and not private
+            if root in sys.stdlib_module_names and not calm:
+                if not name.startswith(library.CALM_PARTS):
+                    self.add("execute", "command", name, "partial")
             return
         if name.startswith("os.path."):
             return
@@ -1552,6 +1626,7 @@ class _Reader:
         """A method of an object that is not known. Some names say enough."""
         first = args.get(0) or ()
         address = [one for one in first if isinstance(one, str) and "://" in one[:12]]
+        whose = owner.name if isinstance(owner, Ref) else ""
         if name in ("execute", "executemany", "executescript", "read_sql", "read_sql_query", "sql"):
             self.database(args, node)
         elif address and name in (
@@ -1565,6 +1640,18 @@ class _Reader:
             "fetch",
         ):
             self.web(name.upper(), tuple(address), any(k in library.BODY for k in args.names), node)
+        elif name in library.STARTS:
+            # An event loop wants its own object first.
+            place = 1 if name in ("subprocess_shell", "subprocess_exec") else 0
+            given = Args(args.places[place:], args.names, args.more)
+            if name.endswith("_exec"):
+                given = Args([([_one(one) for one in given.places],)], args.names, args.more)
+            self.start("os.system" if "shell" in name or "output" in name else "", given, node)
+        elif name == "runcall":
+            return self.do_later(name, args, node)
+        elif name in library.RUNS_TEXT and whose.split(".")[0] in _RUNNERS:
+            self.add("execute", "command", whose.removesuffix("()"), "partial")
+            return self.do_text(name, args, node)
         elif name in library.METHODS:
             for does in library.METHODS[name]:
                 if name.startswith("to_") and not args.places and not args.names:
@@ -1573,11 +1660,12 @@ class _Reader:
         elif isinstance(owner, Unknown) and name in ("system", "popen", "run", "unlink", "rmtree"):
             typ = "delete" if name in ("unlink", "rmtree") else "execute"
             self.target(typ, "path" if typ == "delete" else "command", (HOLE,), node, "partial")
-        elif isinstance(owner, Ref) and owner.name.startswith("socket.socket()"):
-            if name in ("connect", "connect_ex"):
-                for one in first:
-                    host = one[0] if isinstance(one, tuple | list) and one else one
-                    self.target("send_external", "domain", (host,), node)
+        elif name in ("connect", "connect_ex") and (
+            whose.startswith(_SOCKETS) or any(isinstance(one, tuple | list) for one in first)
+        ):
+            for one in first:
+                host = one[0] if isinstance(one, tuple | list) and one else one
+                self.target("send_external", "domain", (host,), node)
         elif isinstance(owner, Ref) and owner.name.startswith("http.client."):
             made = owner.made.get(0, "host") if owner.made else None
             if name == "request":
@@ -1602,6 +1690,8 @@ class _Reader:
             return self.do_map("map", args, node) or (UNKNOWN,)
         elif isinstance(owner, Ref) and name in ("apply_async", "apply"):
             return self.do_thread("apply", args, node) or (UNKNOWN,)
+        elif whose and whose.split(".")[0] in sys.stdlib_module_names:
+            self.nobody_knows(f"{whose.split('()')[0]}.{name}", Args(), node)
         self.callbacks(args, node)
         if isinstance(owner, Ref):
             return (Ref(f"{owner.name.split('().')[0].removesuffix('()')}().{name}()", owner.made),)
@@ -1628,7 +1718,12 @@ class _Reader:
 
     def start(self, name: str, args: Args, node: Any) -> Values:
         shell = args.get(-1, "shell") or (False,)
-        first = args.get(0, "args", "cmd", "command") or (UNKNOWN,)
+        place = library.COMMAND_PLACE.get(name, 0)
+        first = args.get(place, "args", "cmd", "command") or (UNKNOWN,)
+        for one in args.get(2 if name.startswith("subprocess.") else -1, "executable") or ():
+            if one is not None:
+                self.words([one], node)  # this one runs, whatever the command says
+        self.callbacks(args, node)
         if name == "asyncio.create_subprocess_exec":
             first = ([_one(one) for one in args.places],)
         if name in library.SHELLS or shell != (False,):
@@ -2013,6 +2108,27 @@ class _Reader:
             for one in args.get(0, "x") or (UNKNOWN,)
         )
 
+    def do_resolve(self, name: str, args: Args, node: Any) -> Values:
+        """pydoc.locate("os.remove") and pkgutil.resolve_name("os:remove")"""
+        found: list[Any] = []
+        for one in args.get(0, "path", "name") or (UNKNOWN,):
+            if isinstance(one, str) and HOLE not in one:
+                self.used(one)
+                found.append(_ref(one.replace(":", ".")))
+            else:
+                self.chosen_late(node)
+                found.append(UNKNOWN)
+        return _choices(found)
+
+    def do_modules(self, name: str, args: Args, node: Any) -> Values:
+        """sys.modules.get("os")"""
+        if name.endswith((".get", ".pop", ".__getitem__", ".setdefault")):
+            return self.do_resolve(name, args, node)
+        if name.endswith((".copy", ".keys")):
+            return (Ref("sys.modules"),)
+        self.chosen_late(node)
+        return (UNKNOWN,)
+
     def do_same(self, name: str, args: Args, node: Any) -> Values:
         return args.get(0) or (UNKNOWN,)
 
@@ -2132,6 +2248,13 @@ _SPECIAL = {
     "yaml.unsafe_load": "loads",
     "yaml.full_load": "yaml",
     "type": "type",
+    "pydoc.locate": "resolve",
+    "pkgutil.resolve_name": "resolve",
+    "unittest.mock._importer": "resolve",
+    **{
+        f"sys.modules.{one}": "modules"
+        for one in ("get", "pop", "setdefault", "__getitem__", "copy", "keys", "items", "values")
+    },
     "set": "container",
     "frozenset": "container",
     "dict": "container",
@@ -2166,6 +2289,20 @@ _TEXTS = {
 _CHANGES_BYTES = {
     "append", "extend", "insert", "clear", "remove", "pop", "reverse", "__setitem__", "__iadd__",
 }  # fmt: skip
+# Functions that only ask about what they get
+_ASKS_ONLY = {
+    "isinstance",
+    "issubclass",
+    "hasattr",
+    "callable",
+    "id",
+    "repr",
+    "print",
+    "help",
+    "dir",
+}
+_RUNNERS = {"trace", "bdb", "pdb", "profile", "cProfile", "code", "timeit", "codeop"}
+_SOCKETS = ("socket.", "ftplib.", "smtplib.", "telnetlib.", "imaplib.", "poplib.", "ssl.")
 _RISKY = {
     name for name, effects in library.FUNCTIONS.items()
     if any(does.type not in ("read", "fetch_external") for does in effects)
