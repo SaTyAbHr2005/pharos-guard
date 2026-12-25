@@ -97,7 +97,7 @@ def test_examples(example):
         ),
         # Programs
         ("import subprocess as s\ns.run('cat a > b', shell=True)", {"read a partial", "write b"}),
-        ("import subprocess as s\ns.run(['curl', '-d', '@a', 'https://x.example'])", {"fetch_external x.example", "send_external x.example"}),
+        ("import subprocess as s\ns.run(['curl', '-d', '@a', 'https://x.example'])", {"read a", "fetch_external x.example", "send_external x.example"}),
         ("import subprocess as s, sys\ns.run([sys.executable, '-c', 'open(\"a\", \"w\")'])", {"write a"}),
         ("import subprocess as s\ns.run(['bash', '-c', 'rm a'])", {"delete a"}),
         ("import subprocess as s\ns.run(input())", {"execute ? partial"}),

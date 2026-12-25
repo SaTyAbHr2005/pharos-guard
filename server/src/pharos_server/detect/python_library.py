@@ -56,6 +56,11 @@ winreg.OpenKey winreg.OpenKeyEx winreg.QueryValueEx winreg.QueryValue winreg.Enu
 crontab.CronTab().write schedule.every sched.scheduler().enter | change_persistence command =schedule
 smtplib.SMTP smtplib.SMTP_SSL smtplib.LMTP | send_external domain 0:host
 ftplib.FTP ftplib.FTP_TLS poplib.POP3 poplib.POP3_SSL imaplib.IMAP4 imaplib.IMAP4_SSL telnetlib.Telnet | send_external domain 0:host
+logging.handlers.HTTPHandler logging.handlers.SocketHandler logging.handlers.DatagramHandler logging.handlers.SMTPHandler nntplib.NNTP nntplib.NNTP_SSL | send_external domain 0:host:mailhost
+logging.handlers.SysLogHandler multiprocessing.connection.Client multiprocessing.managers.BaseManager multiprocessing.managers.SyncManager | send_external domain 0:address
+logging.config.dictConfig logging.config.fileConfig logging.config.listen | execute command =logging.config
+xmlrpc.client.ServerProxy xmlrpc.client.Server xmlrpclib.ServerProxy | send_external domain 0:uri
+paho.mqtt.publish.single paho.mqtt.publish.multiple | send_external domain 9:hostname
 socket.create_connection asyncio.open_connection ssl.get_server_certificate | send_external domain 0:address:host:addr
 paramiko.SSHClient().connect paramiko.Transport asyncssh.connect fabric.Connection | send_external domain 0:hostname:host, execute unknown =ssh
 paramiko.SSHClient().exec_command fabric.Connection().run | execute unknown =ssh
@@ -96,6 +101,8 @@ for _client in ("requests", "httpx", "requests.Session()", "requests.session()",
     WEB[f"{_client}.stream"] = ("", 1)
 WEB |= {
     "aiohttp.request": ("", 1),
+    "requests.Request": ("", 1),
+    "httpx.Request": ("", 1),
     "urllib3.request": ("", 1),
     "urllib3.PoolManager().request": ("", 1),
     "urllib3.PoolManager().urlopen": ("", 1),
@@ -106,7 +113,15 @@ WEB |= {
     "wget.download": ("GET", 0),
 }
 SENDS = {"POST", "PUT", "PATCH", "DELETE"}
-BODY = {"data", "json", "files", "content", "body", "fields", "params", "auth", "cookies"}
+BODY = {"data", "json", "files", "content", "body", "fields"}
+# These are a part of every request. They only count when they hold something unknown.
+AROUND = {"headers", "cookies", "auth", "params", "proxies", "user_agent", "base_url"}
+# Objects that keep such parts for all of their requests
+KEEPS = {
+    "requests.Session", "requests.session", "httpx.Client", "httpx.AsyncClient",
+    "aiohttp.ClientSession", "urllib3.PoolManager", "urllib.request.Request",
+    "urllib.request.build_opener",
+}  # fmt: skip
 
 # Functions that start a program: words in one list, or a text for a shell
 PROGRAMS = {

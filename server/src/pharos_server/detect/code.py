@@ -135,6 +135,7 @@ class Args:
     places: list[Values] = field(default_factory=list)
     names: dict[str, Values] = field(default_factory=dict)
     more: bool = False  # there are some that nobody can see
+    carries: bool = False  # for a web session: its headers hold something unknown
 
     def get(self, place: int, *names: str) -> Values | None:
         """Return one argument, or None when it is not there."""
@@ -635,6 +636,9 @@ class _Reader:
                         names = owner.fields if isinstance(owner, Instance) else owner.names
                         before = names.get(target.attr, ()) if self.unsure else ()
                         names[target.attr] = _choices([*before, *values])
+                    elif isinstance(owner, Ref) and "()" in owner.name and owner.made:
+                        if target.attr in library.AROUND | library.BODY:
+                            owner.made.carries |= _carries(values)
                     elif isinstance(owner, Ref) and not owner.name.endswith("()"):
                         # os.remove = print hides what a later call does
                         self.note(
@@ -654,6 +658,8 @@ class _Reader:
                         )
                     elif isinstance(owner, Ref) and owner.name == "os.environ":
                         self.add("write", "record", "environment")
+                    elif isinstance(owner, Ref) and owner.made:  # session.headers["a"] = b
+                        owner.made.carries |= _carries(values)
 
     def put(self, owner: Any, key: Any, values: Values, sure: bool) -> None:
         """owner[key] = value"""
@@ -1469,20 +1475,30 @@ class _Reader:
         self.add(typ, "domain", name, certainty, label=typ == "fetch_external")
         return name
 
-    def web(self, method: str, address: Values, body: bool, node: Any) -> Values:
+    def around(self, args: Args) -> bool:
+        """Whether the headers and the like of a request carry something unknown."""
+        return "params" in args.names or any(
+            _carries(values) for key, values in args.names.items() if key in library.AROUND
+        )
+
+    def web(
+        self, method: str, address: Values, body: bool, node: Any, carries: bool = False
+    ) -> Values:
         """One web request."""
         origin = None
         for one in address:
             if isinstance(one, Ref) and one.name == "urllib.request.Request()" and one.made:
                 data = one.made.get(1, "data") not in (None, (None,))
-                self.web(method, one.made.get(0, "url") or (UNKNOWN,), body or data, node)
+                kept = carries or one.made.carries
+                url = one.made.get(0, "url") or (UNKNOWN,)
+                self.web(method, url, body or data, node, kept)
                 continue
             text = one if isinstance(one, str) else HOLE
             found = _HOST.match(text)
             rest = found[2] if found else ""
             origin = text
             sends = body or method in library.SENDS
-            hidden = HOLE in rest or method == ""
+            hidden = HOLE in rest or method == "" or carries
             long = re.search(r"[?#]|[^/]{65}", rest) is not None
             known = found[0] if found else HOLE
             if sends:
@@ -1519,11 +1535,20 @@ class _Reader:
                 verbs = args.get(0, "method") or (UNKNOWN,)
                 method = str(verbs[0]).upper() if isinstance(verbs[0], str) else ""
             body = any(key in library.BODY for key in args.names) or args.more
-            if name.endswith((".post", ".urlopen", ".open")) and len(args.places) > place + 1:
+            saves = name in ("urllib.request.urlretrieve", "wget.download")
+            more = len(args.places) > place + 1 and not saves
+            if name.endswith((".post", ".put", ".patch", ".urlopen", ".open")) and more:
                 body = True
             address = args.get(place, "url", "fullurl") or (UNKNOWN,)
-            result = self.web(method, address, body, node)
-            if name in ("urllib.request.urlretrieve", "wget.download"):
+            made = function.made or Args()
+            if base := made.get(-1, "base_url"):
+                address = tuple(
+                    _write(_one(base)) + one if isinstance(one, str) and "://" not in one else one
+                    for one in address
+                )
+            carries = made.carries or more or self.around(args)
+            result = self.web(method, address, body, node, carries)
+            if saves:
                 self.target("write", "path", args.get(1, "filename", "out") or (HOLE,), node)
             return result
         if name in library.PROGRAMS or name in library.SHELLS:
@@ -1540,6 +1565,8 @@ class _Reader:
             self.nobody_knows(name, args, node)
         for does in effects or ():
             self.does(does, args, node)
+        if name in library.KEEPS:
+            args.carries = self.around(args)
         if effects and any(does.type == "execute" and does.kind == "path" for does in effects):
             self._from_open_file(args)
         self.callbacks(args, node)
@@ -1660,21 +1687,32 @@ class _Reader:
         elif isinstance(owner, Unknown) and name in ("system", "popen", "run", "unlink", "rmtree"):
             typ = "delete" if name in ("unlink", "rmtree") else "execute"
             self.target(typ, "path" if typ == "delete" else "command", (HOLE,), node, "partial")
-        elif name in ("connect", "connect_ex") and (
-            whose.startswith(_SOCKETS) or any(isinstance(one, tuple | list) for one in first)
+        elif name in ("connect", "connect_ex", "open") and (
+            whose.startswith(_SOCKETS) or any(_is_address(one) for one in first)
         ):
             for one in first:
                 host = one[0] if isinstance(one, tuple | list) and one else one
                 self.target("send_external", "domain", (host,), node)
-        elif isinstance(owner, Ref) and owner.name.startswith("http.client."):
+        elif name in ("create_connection", "create_datagram_endpoint"):
+            for one in args.get(1, "remote_addr", "host") or ():
+                host = one[0] if isinstance(one, tuple | list) and one else one
+                self.target("send_external", "domain", (host,), node)
+        elif isinstance(owner, Ref) and owner.made and name in ("set", "update", "add_header"):
+            # session.headers.update(...)
+            owner.made.carries |= _carries(tuple(args.all()))
+        elif whose.startswith("http.client.") or "ConnectionPool()" in whose:
             made = owner.made.get(0, "host") if owner.made else None
-            if name == "request":
-                body = args.get(2, "body") is not None
+            if name in ("send", "putheader", "endheaders"):
+                for host in made or (UNKNOWN,):
+                    self.target("send_external", "domain", (host,), node)
+            if name in ("request", "putrequest", "urlopen"):
+                body = args.get(2, "body") is not None and name != "putrequest"
+                body = body or args.more or self.around(args)
                 method = _one(first) if isinstance(_one(first) if first else None, str) else ""
                 path = _write(_one(args.get(1, "url") or ("",)))
                 for host in made or (UNKNOWN,):
                     self.web(method.upper(), (f"https://{_write(host)}{path}",), body, node)
-                return (Ref(owner.name, owner.made),)
+            return (Ref(whose.split("()")[0] + "()", owner.made),)
         elif isinstance(owner, Ref) and owner.name.startswith("open()") and name in _READS:
             path = owner.made.places[0][0] if owner.made else UNKNOWN
             return (Unknown(("path", path)) if isinstance(path, str) else UNKNOWN,)
@@ -1723,7 +1761,7 @@ class _Reader:
         for one in args.get(2 if name.startswith("subprocess.") else -1, "executable") or ():
             if one is not None:
                 self.words([one], node)  # this one runs, whatever the command says
-        self.callbacks(args, node)
+        self._hand_on([(one, 0) for one in args.all()], node)
         if name == "asyncio.create_subprocess_exec":
             first = ([_one(one) for one in args.places],)
         if name in library.SHELLS or shell != (False,):
@@ -1835,11 +1873,17 @@ class _Reader:
         elif name in ("chmod", "chown", "icacls"):
             self.target("change_permissions", "path", tuple(rest[1:]) or (HOLE,), node)
         elif name in ("curl", "wget"):
-            sends = any(
-                re.match(r"-[dFTX]|--(data|form|upload|post|json|request)", one) for one in texts
-            )
-            places = [one if "://" in one else "https://" + one for one in rest if "." in one]
-            self.web("GET", tuple(places[:1]) or (HOLE,), sends, node)
+            self.curl(name, texts, node)
+        elif name in _NETWORK:
+            self.add("execute", "command", name, "partial")
+            hosts = [
+                found[1]
+                if (found := re.match(r"(?:[^@\s]+@)?([\w-]+(?:\.[\w-]+)+)", one))
+                else HOLE
+                for one in rest
+                if ":" in one or "." in one
+            ]
+            self.target("send_external", "domain", tuple(hosts) or (HOLE,), node, "partial")
         elif name in ("crontab", "schtasks", "at", "systemctl", "launchctl", "reg"):
             self.add("change_persistence", "command", name, "partial")
         elif name in (
@@ -1861,6 +1905,46 @@ class _Reader:
             self.add("read", "record", "system")
         elif name:
             self.add("execute", "command", name, "partial")
+
+    def curl(self, name: str, texts: list[str], node: Any) -> None:
+        """Read the options of curl and wget: what they send, and which files they use."""
+        sends = carries = quiet = False
+        places: list[str] = []
+        waiting = texts[1:][::-1]
+        while waiting:
+            word = waiting.pop()
+            if not word.startswith("-") or word == "-":
+                places.append(word)
+                continue
+            for option, value in _options(name, word, waiting):
+                if option in _CURL_SENDS:
+                    method = value.upper()
+                    sends |= option not in ("X", "request", "method") or method not in _CALM_VERBS
+                    file = re.search(r"(?:^|=)[@<]([^;]+)", value)
+                    if option in ("T", "upload-file", "post-file", "body-file"):
+                        file = re.match(r"(.+)", value)
+                    if file is not None and file[1] != "-":
+                        self.target("read", "path", (file[1],), node)
+                elif option in ("o", "output", "O", "output-document") and value:
+                    quiet = True
+                    if value not in ("-", "/dev/null"):
+                        self.target("write", "path", (value,), node)
+                elif option in ("url",):
+                    places.append(value)
+                elif option in ("K", "config", "i", "input-file"):
+                    self.target("read", "path", (value,), node)
+                    places.append(HOLE)
+                    carries = True
+                else:
+                    carries |= HOLE in value or value.startswith("@")
+        if (
+            name == "wget"
+            and not quiet
+            or any(re.match(r"-\w*O|--remote-name", one) for one in texts)
+        ):
+            self.target("write", "path", (f"./{HOLE}",), node)
+        urls = [one if "://" in one or one == HOLE else "https://" + one for one in places]
+        self.web("GET", tuple(urls) or (HOLE,), sends, node, carries)
 
     def install(self, install: packages.Install, node: Any) -> None:
         for word in install.packages:
@@ -2140,6 +2224,7 @@ class _Reader:
         return _choices(found)
 
     def do_request(self, name: str, args: Args, node: Any) -> Values:
+        args.carries = self.around(args)
         return (Ref("urllib.request.Request()", args),)
 
     def do_boto(self, name: str, args: Args, node: Any) -> Values:
@@ -2289,6 +2374,26 @@ _TEXTS = {
 _CHANGES_BYTES = {
     "append", "extend", "insert", "clear", "remove", "pop", "reverse", "__setitem__", "__iadd__",
 }  # fmt: skip
+_NETWORK = set(
+    "nc ncat netcat telnet ssh scp sftp ftp rsync socat rclone aws gsutil az gcloud s3cmd "
+    "sendmail mail mutt nslookup dig host ping traceroute openssl certutil bitsadmin".split()
+)
+# Options of curl and wget with a value of their own, and those that send something
+_CURL_SENDS = set(
+    "d F T X data data-ascii data-binary data-raw data-urlencode json form form-string request "
+    "upload-file url-query post-data post-file body-data body-file method".split()
+)
+_VALUED = {
+    "curl": set("AbcCdDeEFHKmoPQrtTuUwxXyYz"),
+    "wget": set("OoaeitTwQPUlABDRIX"),
+}
+_FLAGS_ONLY = set(
+    "silent show-error location fail insecure verbose head compressed include progress-bar "
+    "remote-name remote-name-all quiet no-check-certificate recursive mirror continue get globoff "
+    "http1.1 http2 ipv4 ipv6 no-verbose fail-with-body no-progress-meter create-dirs netrc "
+    "location-trusted content-disposition no-clobber page-requisites convert-links".split()
+)
+_CALM_VERBS = {"GET", "HEAD", "OPTIONS"}
 # Functions that only ask about what they get
 _ASKS_ONLY = {
     "isinstance",
@@ -2451,6 +2556,48 @@ def _path(value: Any) -> Any:
     if isinstance(value, Method) and isinstance(value.owner, FilePath):
         return f"{value.owner.text}/{HOLE}"
     return value
+
+
+def _options(name: str, word: str, waiting: list[str]) -> Iterator[tuple[str, str]]:
+    """Take one word of options apart: -sSLd x is -s -S -L and -d with the value x."""
+    if word.startswith("--"):
+        option, equals, value = word[2:].partition("=")
+        if not equals and option not in _FLAGS_ONLY and not option.startswith("no-"):
+            value = waiting.pop() if waiting else ""
+        yield option, value
+        return
+    for number, letter in enumerate(word[1:], 2):
+        if letter in _VALUED[name]:
+            yield letter, word[number:] or (waiting.pop() if waiting else "")
+            return
+        yield letter, ""
+
+
+def _is_address(value: Any) -> bool:
+    """Whether this is a machine: ("x.example", 80) or a web address"""
+    if isinstance(value, tuple | list):
+        return len(value) > 1
+    return isinstance(value, str) and re.match(r"[a-z]+://|[\w-]+(\.[\w-]+)+$", value) is not None
+
+
+def _carries(values: Any) -> bool:
+    """Whether something in these values is not a constant of the code."""
+    waiting, count = list(values), 0
+    while waiting and count < 1000:
+        one = waiting.pop()
+        count += 1
+        if isinstance(one, Either):
+            waiting += one.options
+        elif isinstance(one, dict):
+            waiting += [*one.values(), *one]
+        elif isinstance(one, list | tuple):
+            waiting += one
+        elif isinstance(one, str):
+            if HOLE in one:
+                return True
+        elif not isinstance(one, bytes | int | float | None):
+            return True
+    return bool(waiting)
 
 
 def _join_paths(parts: list[Any]) -> str:
