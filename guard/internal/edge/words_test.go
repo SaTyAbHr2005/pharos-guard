@@ -3,6 +3,7 @@ package edge
 import (
 	"encoding/json/v2"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -110,6 +111,10 @@ func TestWordsChangeNothingElse(t *testing.T) {
 				s.decide(t, before)
 			}
 			server.seen = one.seen
+			if name == "the files of Pharos" { // its folder is of this system, not C:/
+				cwd := filepath.ToSlash(filepath.Dir(s.files.Folder))
+				one.action.Tool.Cwd = &cwd
+			}
 			verdict := s.decide(t, one.action)
 			if verdict.ReasonCode != one.reason {
 				t.Errorf("%s, %s: got %s (%s), want %s", name, language, verdict.Decision, verdict.ReasonCode, one.reason)
