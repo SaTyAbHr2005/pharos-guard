@@ -24,6 +24,7 @@ _DEVICE_AUDIENCE = "pharos-api"
 _DEVICE_TOKEN_TIME = 120
 _MAX_NAME = 256
 _MAX_GROUPS = 1000
+SECURITY_ROLE = "pharos-security"  # may decide for the group "security"
 
 
 class NotSignedIn(Exception):  # noqa: N818 - it is an answer and not a failure
@@ -142,31 +143,40 @@ class SignIn:
 
     async def _remember(self, tenant_id: str, claims: dict[str, Any]) -> Person:
         groups = sorted(_names(claims.get("groups")))
+        roles = frozenset(_names(claims.get("roles")))
         name, email = _text(claims.get("name")), _text(claims.get("email"))
         subject = claims["sub"]
         if not _is_text(subject):
             raise NotSignedIn
         async with self._database.company(tenant_id) as connection:
             await connection.execute(
-                """INSERT INTO users (tenant_id, user_id, subject, name, email, groups)
-                   VALUES ($1, $2, $3, $4, $5, $6)
+                # Slack needs to know how old the groups are. One hour is exact enough for
+                # that, so not every request has to write.
+                """INSERT INTO users (tenant_id, user_id, subject, name, email, groups,
+                       security_role, groups_seen_at)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, now())
                    ON CONFLICT (tenant_id, subject) DO UPDATE
-                   SET name = excluded.name, email = excluded.email, groups = excluded.groups
-                   WHERE (users.name, users.email, users.groups)
-                       IS DISTINCT FROM (excluded.name, excluded.email, excluded.groups)""",
+                   SET name = excluded.name, email = excluded.email, groups = excluded.groups,
+                       security_role = excluded.security_role,
+                       groups_seen_at = excluded.groups_seen_at
+                   WHERE (users.name, users.email, users.groups, users.security_role)
+                       IS DISTINCT FROM (excluded.name, excluded.email, excluded.groups,
+                           excluded.security_role)
+                       OR users.groups_seen_at IS NULL
+                       OR users.groups_seen_at < now() - interval '1 hour'""",
                 tenant_id,
                 new_id("usr"),
                 subject,
                 name,
                 email,
                 groups,
+                SECURITY_ROLE in roles,
             )
             user_id = await connection.fetchval(
                 "SELECT user_id FROM users WHERE tenant_id = $1 AND subject = $2",
                 tenant_id,
                 subject,
             )
-        roles = frozenset(_names(claims.get("roles")))
         return Person(tenant_id, user_id, tuple(groups), roles, _client(claims))
 
     async def _key(self, issuer: str, name: Any) -> jwt.PyJWK:

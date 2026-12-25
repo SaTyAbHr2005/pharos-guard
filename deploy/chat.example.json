@@ -1,0 +1,15 @@
+{
+  "ten_01MAH2YAY8G7WRS80YJJNESXWN": {
+    "slack": {
+      "team_id": "T0EXAMPLE",
+      "bot_token": "",
+      "signing_secret": "",
+      "channels": { "security": "C0EXAMPLE" },
+      "details": false
+    },
+    "teams": {
+      "channels": { "security": "" },
+      "details": false
+    }
+  }
+}

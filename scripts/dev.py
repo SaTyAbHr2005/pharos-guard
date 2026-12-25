@@ -8,6 +8,9 @@ py -3.11 scripts/dev.py images  builds images of all programs and runs them in D
 py -3.11 scripts/dev.py down    stops the services and keeps their data
 py -3.11 scripts/dev.py reset   stops them and deletes their data
 
+With PHAROS_CHAT_FILE set to a file like deploy/chat.example.json, serve and images also
+send messages to Slack and Microsoft Teams. See docs/chat.md.
+
 The passwords are random and made at the first start. They are in
 deploy/local/dev.json, which is not committed. It uses the standard library only.
 """
@@ -67,7 +70,7 @@ def values() -> dict[str, str]:
 
 
 def environment(part: str) -> dict[str, str]:
-    """Return the settings of one part: owner, api, worker, decision or dashboard."""
+    """Return the settings of one part: owner, api, worker, chat, decision or dashboard."""
     made = values()
     if part == "dashboard":
         return {
@@ -87,8 +90,12 @@ def environment(part: str) -> dict[str, str]:
     }
     if part == "decision":
         return common
-    user, database, queue_user, queue, history = users[part]
     place = f"127.0.0.1:{made['PHAROS_POSTGRES_PORT']}/pharos"
+    if part == "chat":  # it needs no queue and no history
+        address = f"postgresql://pharos_app:{made['PHAROS_POSTGRES_APP_PASSWORD']}@{place}"
+        page = f"http://127.0.0.1:{DASHBOARD_PORT}"
+        return common | {"PHAROS_DATABASE_URL": address, "PHAROS_DASHBOARD_URL": page}
+    user, database, queue_user, queue, history = users[part]
     address = f"postgresql://{user}:{made[f'PHAROS_{database}_PASSWORD']}@{place}"
     found = common | {
         "PHAROS_NATS_URL": f"nats://127.0.0.1:{made['PHAROS_NATS_PORT']}",
@@ -148,7 +155,7 @@ def publish() -> int:
 
 
 def serve() -> int:
-    """Run the three programs of the server until one ends or somebody presses Ctrl+C."""
+    """Run the programs of the server until one ends or somebody presses Ctrl+C."""
     LOCAL.mkdir(parents=True, exist_ok=True)
     engine = LOCAL / ("pharos-decision.exe" if sys.platform == "win32" else "pharos-decision")
     go = shutil.which("go")
@@ -165,6 +172,8 @@ def serve() -> int:
         "worker": [sys.executable, "-m", "pharos_server.workers.store"],
         "api": [sys.executable, "-m", "uvicorn", app, *web],
     }
+    if os.environ.get("PHAROS_CHAT_FILE"):
+        commands["chat"] = [sys.executable, "-m", "pharos_server.workers.chat"]
     running = [
         subprocess.Popen(command, env={**os.environ, **environment(part)})  # noqa: S603
         for part, command in commands.items()
@@ -207,6 +216,8 @@ def compose(*words: str) -> int:
         return 1
     command = [docker, "compose", "-f", str(ROOT / "deploy/compose.yaml"), *words]
     user = {} if sys.platform == "win32" else {"PHAROS_USER": str(os.getuid())}
+    if chat := os.environ.get("PHAROS_CHAT_FILE"):  # Compose would look for it in deploy/
+        user["PHAROS_CHAT_FILE"] = str(Path(chat).resolve())
     done = subprocess.run(  # noqa: S603 - fixed commands, no shell
         command, env={**os.environ, **values(), **user}, timeout=TIME_LIMIT, check=False
     )
@@ -215,11 +226,12 @@ def compose(*words: str) -> int:
 
 def main() -> int:
     """Run one command."""
+    chat = ("--profile", "chat") if os.environ.get("PHAROS_CHAT_FILE") else ()
     commands = {
         "up": ("up", "--detach", "--wait"),
-        "images": ("--profile", "images", "up", "--build", "--detach", "--wait"),
-        "down": ("--profile", "images", "down"),
-        "reset": ("--profile", "images", "down", "--volumes"),
+        "images": ("--profile", "images", *chat, "up", "--build", "--detach", "--wait"),
+        "down": ("--profile", "images", "--profile", "chat", "down"),
+        "reset": ("--profile", "images", "--profile", "chat", "down", "--volumes"),
     }
     programs = {"serve": serve, "publish": publish, "dashboard": dashboard}
     if len(sys.argv) == 2 and sys.argv[1] in programs:  # noqa: PLR2004

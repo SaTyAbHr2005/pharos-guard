@@ -1144,6 +1144,8 @@ The channels are in a file that `PHAROS_CHAT_FILE` names. It holds passwords, so
 
 **Deciding in Slack:** the account in Slack has to be connected with the person first. The person signs in to the dashboard and gets a code, which works once and for 10 minutes. The first press on a button in Slack asks for that code. In this direction nobody can be tricked into connecting the account of somebody else. The rules for who may decide are the same. The groups of the person must be from a sign-in in the last 7 days, otherwise the answer is to sign in again. After a decision, the buttons disappear from the message.
 
+`GET /chat-account` answers `{ "available", "slack" }`. `available` is false when the company has no Slack with details. `slack` is null or `{ "name", "connected_at" }`. `POST /chat-account/code` answers `{ "code", "expires_at" }`, or 409 when it is not available. `DELETE /chat-account` answers 204. How to set it up is in [chat.md](chat.md).
+
 **Teams has no buttons for deciding.** Its message has a link to the page. Buttons need a bot that is registered with Microsoft, and that is not built.
 
 ### Reports that a stop was wrong

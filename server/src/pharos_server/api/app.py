@@ -15,6 +15,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
+from ..chat.config import read_chat
+from ..chat.slack import Slack
+from ..chat.web import web_client
 from ..database import Database
 from ..detect.service import DetectorService, orders_service
 from ..envelopes import ServerKeys, read_keys
@@ -23,7 +26,7 @@ from ..history import History, HistoryError
 from ..queue import Queue, QueueError
 from ..settings import Settings, read_settings
 from ..signin import LoginServiceError, NotSignedIn, SignIn
-from . import approvals, detect, devices, files, overview, reports, sessions
+from . import approvals, chat, detect, devices, files, overview, reports, sessions
 
 _log = logging.getLogger("pharos.api")
 _CHECK_TIME = 3.0
@@ -47,6 +50,14 @@ class Services:
         )
         self._web = httpx.AsyncClient(timeout=5, follow_redirects=False)
         self.sign_in = SignIn(self.database, self._web)
+        # Without this file, nobody can connect an account or decide in Slack.
+        self.chat = (
+            read_chat(Path(settings.chat_file), settings.dashboard_url)
+            if settings.chat_file
+            else None
+        )
+        self._chat_web = web_client()
+        self.slack = Slack(self._chat_web)
 
     async def close(self) -> None:
         """Close every connection."""
@@ -56,6 +67,7 @@ class Services:
         await self.queue.close()
         await self.history.close()
         await self._web.aclose()
+        await self._chat_web.aclose()
         await self.database.close()
 
 
@@ -91,6 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(overview.router, prefix="/api/v1")
     app.include_router(reports.router, prefix="/api/v1")
     app.include_router(approvals.router, prefix="/api/v1")
+    app.include_router(chat.router, prefix="/api/v1")
 
     @app.get("/health/live")
     async def live() -> dict[str, str]:

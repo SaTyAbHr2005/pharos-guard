@@ -128,6 +128,22 @@ services:
     cap_drop: ["ALL"]
     mem_limit: 512m
 
+  # Only with a chat file, see docs/chat.md
+  chat:
+    <<: *server
+    profiles: ["chat"]
+    command: ["python", "-m", "pharos_server.workers.chat"]
+    environment:
+      PHAROS_DATABASE_URL: postgresql://pharos_app:${PHAROS_POSTGRES_APP_PASSWORD:?run scripts/dev.py}@postgres:5432/pharos
+      PHAROS_DASHBOARD_URL: http://127.0.0.1:47620
+      PHAROS_CHAT_FILE: /run/secrets/chat
+    depends_on:
+      postgres: { condition: service_healthy }
+    # On Linux, only the person who made the file can read it.
+    user: ${PHAROS_USER:-10001}
+    secrets: ["chat"]
+    mem_limit: 256m
+
   api:
     <<: *server
     command: ["python", "-m", "uvicorn", "pharos_server.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "47615", "--no-access-log", "--limit-concurrency", "200"]
@@ -143,10 +159,11 @@ services:
       PHAROS_FINGERPRINT_SECRET: ${PHAROS_FINGERPRINT_SECRET:?run scripts/dev.py}
       PHAROS_ORDERS_MODEL: /models/orders
       PHAROS_DASHBOARD_URL: http://127.0.0.1:47620
+      PHAROS_CHAT_FILE: ${PHAROS_CHAT_FILE:+/run/secrets/chat}
     network_mode: "service:keycloak"
     # On Linux, only the person who made the key file can read it.
     user: ${PHAROS_USER:-10001}
-    secrets: ["server_keys"]
+    secrets: ["server_keys", "chat"]
     # Two detector processes with about 170 MB each, and one of 500 MB with the model for
     # orders. Each may use 512 MB more for one question. With less, the system could end
     # the API.
@@ -181,6 +198,8 @@ services:
 secrets:
   server_keys:
     file: ./local/server-keys.json
+  chat:
+    file: ${PHAROS_CHAT_FILE:-./chat.example.json}
 
 volumes:
   postgres:

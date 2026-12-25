@@ -11,7 +11,7 @@ What each agent really lets an outside program see and stop. **Vendor field name
 | **Summary** | Seen only in a shortened copy of the page | No. Open the page first, then change the mark |
 | **Unknown** | The page does not say | No. Test it, then record the result |
 
-Everything below was read on **23 December 2026** and is **Verified** unless a line says otherwise. Sections 3 and 4 were read again on 24 December 2026. Tested facts are only in sections 3 and 4 and in the LangChain part of section 11.
+Everything below was read on **23 December 2026** and is **Verified** unless a line says otherwise. Sections 3 and 4 were read again on 24 December 2026. Section 13 was read on 25 December 2026. Tested facts are only in sections 3 and 4 and in the LangChain part of section 11.
 
 Vendors change these formats often. Before starting a connector module, open its source page again and update this file first.
 
@@ -563,3 +563,55 @@ Answer each one before the code that needs it. Then update the section above, ch
 | F-14 | Windows: does the entry in the Run key start the edge at a real sign-in, does the window close, and does Windows 11 delay it? | `pharos-edge autostart on` on a test machine, sign out and in, `pharos-edge status` | Saying in the README that it works |
 | F-15 | macOS: does the launch agent start it, also for a program that is not signed? | The same on a Mac | The same |
 | F-16 | Linux: does the unit start it on a desktop with systemd, and does it end when the person signs out? | The same on Linux | The same |
+| F-17 | Slack: do the messages, the dialog and the buttons work in a real workspace? Is an address in a `plain_text` clickable? | [chat.md](chat.md) with a free workspace, and a server that Slack can reach | Saying in the README that it works |
+| F-18 | Teams: what does a workflow answer, and does the card look right? | [chat.md](chat.md) with a work account of Microsoft 365 | The same |
+
+## 13. Chat services
+
+Slack and Microsoft Teams are no agents. Pharos sends messages about approvals there (M19). Every line was read on **25 December 2026** and is **Verified**, unless it says otherwise.
+
+**Not tested with the real service.** There was no Slack or Teams account. The code was tested with a simulator that answers as these pages say.
+
+### Slack: sending
+
+| Topic | Fact | Source |
+|---|---|---|
+| Calling a method | `POST https://slack.com/api/<method>` with `Content-type: application/json` and `Authorization: Bearer <token>`. The answer is JSON with `ok`. When `ok` is false, `error` has a short code | [Web API](https://docs.slack.dev/apis/web-api/) |
+| `chat.postMessage` | Needs `channel` and the scope `chat:write`. It answers `channel` and `ts`, which together name the message. With `blocks`, `text` is only for notifications. Errors include `channel_not_found`, `not_in_channel`, `is_archived`, `invalid_auth`, `account_inactive` and `token_revoked` | [chat.postMessage](https://docs.slack.dev/reference/methods/chat.postMessage/) |
+| `chat.update` | Needs `channel` as an ID, `ts` and the scope `chat:write`. Only the app's own messages. Errors include `message_not_found`, `cant_update_message` and `edit_window_closed`. Without `parse` it is set back to `client` | [chat.update](https://docs.slack.dev/reference/methods/chat.update/) |
+| No previews of links | `unfurl_links` and `unfurl_media` both `false` | [Unfurling](https://docs.slack.dev/messaging/unfurling-links-in-messages/) |
+| No markup | `&`, `<` and `>` are control characters in text objects and have to be written as `&amp;`, `&lt;` and `&gt;`. Mentions such as `<!channel>` and links need them. A text object of the type `plain_text` shows the text as written. For the top-level `text`, `mrkdwn: false` and `parse: "none"` switch markup and links off | [Formatting](https://docs.slack.dev/messaging/formatting-message-text/), [text object](https://docs.slack.dev/reference/block-kit/composition-objects/text-object/) |
+| Links in `plain_text` | **Unknown.** The page does not say whether the app of Slack still makes a written address clickable | See F-17 |
+| Sizes | 50 blocks in a message, 100 in a dialog. A text object has 1 to 3000 characters. An `actions` block has 25 elements | [Blocks](https://docs.slack.dev/reference/block-kit/blocks/), [actions](https://docs.slack.dev/reference/block-kit/blocks/actions-block/) |
+| Button | `text` (75 characters, `plain_text`), `action_id` (255), `value` (2000), `url` (3000), `style` `primary` or `danger`. A press on a button with `url` is sent to the app too, and needs an answer | [Button](https://docs.slack.dev/reference/block-kit/block-elements/button-element/) |
+| Limits | One message in a second for each channel. `chat.update` about 50 in a minute, `views.open` about 100. Too many get status 429 with `Retry-After` in seconds. A limit counts for one method in one workspace | [Rate limits](https://docs.slack.dev/apis/web-api/rate-limits/) |
+
+### Slack: a press on a button
+
+| Topic | Fact | Source |
+|---|---|---|
+| Form | `POST` with `application/x-www-form-urlencoded`. The field `payload` holds JSON, and its `type` says what happened | [Handling interaction](https://docs.slack.dev/interactivity/handling-user-interaction/) |
+| Signature | `X-Slack-Signature` is `v0=` and the hexadecimal HMAC-SHA256 of `v0:<timestamp>:<raw body>`, with the signing secret as the key. `X-Slack-Request-Timestamp` may be at most five minutes away. The page has an example with values, and a test uses it | [Verifying requests](https://docs.slack.dev/authentication/verifying-requests-from-slack/) |
+| Time | Status 200 within 3 seconds, otherwise the person sees an error | Handling interaction |
+| `block_actions` | `team.id`, `user.id`, `user.username`, `user.team_id`, `trigger_id`, `response_url`, and `actions` with `action_id` and `value`. `team` is null for an app that was installed for a whole organisation, so Pharos refuses those | [block_actions](https://docs.slack.dev/reference/interaction-payloads/block_actions-payload/) |
+| `response_url` | Takes 5 answers in 30 minutes. `response_type: "ephemeral"` is seen only by the person who pressed. `replace_original: "true"` changes the message, `"false"` keeps it. The host in the examples is `hooks.slack.com`. Slack for the government of the USA uses another one, which Pharos refuses | Handling interaction |
+| `views.open` | Opens a dialog with `trigger_id`, which works once and for 3 seconds. No scope is needed | [views.open](https://docs.slack.dev/reference/methods/views.open/) |
+| Dialog | `type: "modal"`, `title` and `submit` (24 characters each), `callback_id`, `blocks`. An `input` block has `block_id`, `label` and `element` | [Modal views](https://docs.slack.dev/reference/views/modal-views/), [input](https://docs.slack.dev/reference/block-kit/blocks/input-block/) |
+| `view_submission` | `team.id`, `user.id`, `user.username`, `view.callback_id`, and the text in `view.state.values.<block_id>.<action_id>.value` | [View payloads](https://docs.slack.dev/reference/interaction-payloads/view-interactions-payload/) |
+| Answer to a dialog | Within 3 seconds: `response_action` `errors` with `errors` by `block_id`, or `update` with a new `view` | [Modals](https://docs.slack.dev/surfaces/modals/) |
+
+### Microsoft Teams
+
+| Topic | Fact | Source |
+|---|---|---|
+| What there is | The Office 365 connectors were retired in May 2026. The Workflows app replaced them. A workflow with the trigger "When a Teams webhook request is received" has an address that takes a `POST` | [Incoming webhook](https://learn.microsoft.com/en-us/microsoftteams/platform/webhooks-and-connectors/how-to/add-incoming-webhook) |
+| Form | `type` is `message`. `attachments` has `contentType` `application/vnd.microsoft.card.adaptive`, `contentUrl` null and the card in `content` | [Teams connector](https://learn.microsoft.com/en-us/connectors/teams/) |
+| Who may send | With the setting "Anyone", the request must have no token. The other two settings need one, and Pharos does not support them | Teams connector |
+| The address is a secret | The address of a Logic Apps workflow holds a signature in `sig`, and who has it can start the workflow. The page is about Azure Logic Apps, not about Teams. Pharos treats every address as a secret | [Callable workflows](https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-http-endpoint) |
+| Buttons | `Action.OpenUrl` with `title` and `url` works. `Action.Submit` does not | [Sending cards](https://learn.microsoft.com/en-us/microsoftteams/platform/webhooks-and-connectors/how-to/connectors-using), [Action.OpenUrl](https://learn.microsoft.com/en-us/adaptive-cards/schema-explorer/action-open-url) |
+| No markup | A `TextBlock` reads Markdown, also links. A `RichTextBlock` with a `TextRun` does not, from card version 1.2. Both fill in dates such as `{{DATE(...)}}` | [Text features](https://learn.microsoft.com/en-us/adaptive-cards/authoring-cards/text-features), [RichTextBlock](https://learn.microsoft.com/en-us/adaptive-cards/schema-explorer/rich-text-block) |
+| Size | 28 KB for a message | Incoming webhook |
+| Limits | More than four requests in a second are slowed down. The page advises growing pauses | Incoming webhook |
+| Answer | A Logic Apps workflow without a "Response" action answers 202 right away. So 202 says that the workflow started, not that somebody sees the card. That the workflows of Teams do the same is **not written on the pages that were read** | Callable workflows, F-18 |
+| Errors with status 200 | The old connectors could answer 200 with "Microsoft Teams endpoint returned HTTP error 429" in the text. Pharos counts this as an error | Sending cards |
+| Changing a message | No page that was read says how. So a card stays as it is after a decision | |

@@ -348,6 +348,13 @@ def attempts(company, device, session, action_id, report_id, wanted):
             headers={"Authorization": f"Bearer {p.token}"},
             timeout=20,
         ),
+        "GET /api/v1/chat-account": lambda p: p.get("/api/v1/chat-account"),
+        # These two name nobody. They are only about the caller.
+        "POST /api/v1/chat-account/code": None,
+        "DELETE /api/v1/chat-account": None,
+        "POST /api/v1/slack/actions": lambda p: httpx.post(
+            p.server.url + "/api/v1/slack/actions", content=b"payload={}", timeout=20
+        ),
         "GET /api/v1/me": lambda p: p.get("/api/v1/me"),
         "GET /api/v1/overview": lambda p: p.get("/api/v1/overview"),
         "GET /api/v1/agents": lambda p: p.get("/api/v1/agents"),
@@ -357,7 +364,7 @@ def attempts(company, device, session, action_id, report_id, wanted):
 
 
 OWN = {"GET /api/v1/me", "GET /api/v1/overview", "GET /api/v1/agents", "GET /api/v1/files"}
-OWN |= {"GET /api/v1/reports", "GET /api/v1/approvals"}
+OWN |= {"GET /api/v1/reports", "GET /api/v1/approvals", "GET /api/v1/chat-account"}
 
 
 def company_of(person):
@@ -483,7 +490,7 @@ def test_the_databases_separate_companies_by_themselves(server, people):
     api = dev.environment("api")
     tables = ["tenants", "users", "devices", "sessions", "bundles", "incidents", "sequence_events"]
     tables += ["registered_files", "file_fingerprints", "reports"]
-    tables += ["approvals", "approval_decisions", "approval_news"]
+    tables += ["approvals", "approval_decisions", "approval_news", "chat_accounts", "chat_codes"]
 
     async def ask():
         connection = await asyncpg.connect(api["PHAROS_DATABASE_URL"])
