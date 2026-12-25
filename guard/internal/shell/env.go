@@ -27,11 +27,11 @@ const (
 type value struct {
 	alts  [][]Word
 	list  bool
-	from  *Source  // the output of these commands. Then alts is empty
-	table *table   // PowerShell: a hash table
-	block *block   // PowerShell: a script block
-	class string   // PowerShell: a type such as [IO.File], in lower case
-	plain bool     // PowerShell: only data, such as numbers and the rows of a table. Its text is not known
+	from  *Source   // the output of these commands. Then alts is empty
+	table *table    // PowerShell: a hash table
+	block *function // PowerShell: a script block
+	class string    // PowerShell: a type such as [IO.File] in lower case, or $true, $false and $null
+	plain bool      // PowerShell: only data, such as numbers and the rows of a table. Its text is not known
 }
 
 // table is a hash table of PowerShell. It is never changed either.
@@ -62,9 +62,6 @@ func (t *table) with(key string, v value) *table {
 	}
 	return n
 }
-
-// block is the text between { and } of PowerShell, which runs when something calls it.
-type block struct{ body string }
 
 func text(s string) value   { return one(Word{Text: s}) }
 func one(w Word) value      { return value{alts: [][]Word{{w}}} }
@@ -142,7 +139,6 @@ func join(a, b value) value {
 // function is a function that the text defines. Its body is read at each call.
 type function struct {
 	body   string
-	block  *block // PowerShell
 	called bool
 	shared bool // it is given to other shells too
 }

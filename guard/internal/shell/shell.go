@@ -186,15 +186,21 @@ func (s *source) choices(read func() ([]Command, error)) ([]Command, error) {
 	var all, found []Command
 	var ends *env
 	todo := []*env{}
-	open := func(from *env) {
+	open := func(from *env) error {
 		v := from.vars[s.wanted]
+		if len(v.alts) < 2 { // it got its values while the command was read
+			return errExpansion
+		}
 		for _, alt := range v.alts {
 			only := v
 			only.alts = [][]Word{alt}
 			todo = append(todo, from.set(s.wanted, only))
 		}
+		return nil
 	}
-	open(before)
+	if err := open(before); err != nil {
+		return nil, err
+	}
 	for round := 0; len(todo) > 0; round++ {
 		if round >= maxPicks {
 			return nil, errLimit
@@ -206,7 +212,9 @@ func (s *source) choices(read func() ([]Command, error)) ([]Command, error) {
 			return nil, err
 		}
 		if s.wanted != "" {
-			open(one)
+			if err := open(one); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		found = append(found, s.inner[inner:]...)

@@ -484,14 +484,20 @@ func (b *bash) cases() ([]Command, error) {
 	}
 	b.i += len("in")
 	var out []Command
-	asked, ends := b.env, b.env
+	asked, always := b.env, false
+	var ends *env
+	leave := func() {
+		if b.env = ends; !always {
+			b.env = merge(ends, asked)
+		}
+	}
 	for {
 		if err := b.newlines(); err != nil {
 			return nil, err
 		}
 		if b.keyword() == "esac" {
 			b.i += len("esac")
-			b.env = ends
+			leave()
 			return out, nil
 		}
 		if b.peek() == '(' {
@@ -499,8 +505,12 @@ func (b *bash) cases() ([]Command, error) {
 		}
 		for {
 			b.blanks()
-			if _, err := b.word(true); err != nil {
+			w, err := b.word(true)
+			if err != nil {
 				return nil, err
+			}
+			if w.raw == "*" { // one of the parts always runs
+				always = true
 			}
 			b.blanks()
 			c := b.peek()
@@ -520,11 +530,11 @@ func (b *bash) cases() ([]Command, error) {
 		ends = merge(ends, b.env)
 		b.env = asked
 		if end == "esac" {
-			b.env = ends
+			leave()
 			return out, nil
 		}
 		if strings.HasSuffix(b.s[:b.i], ";&") || b.peek() == '&' { // the next part runs too
-			b.env = ends
+			b.env = merge(ends, asked)
 			if b.peek() == '&' {
 				b.i++
 			}

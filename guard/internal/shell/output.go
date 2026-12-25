@@ -134,6 +134,27 @@ func printed(commands []Command) value {
 	return unknown
 }
 
+// Prints returns the text that a command prints, when it follows from the command alone.
+func Prints(c Command, powershell bool) (string, bool) {
+	name := c.Words[0].Text
+	if powershell {
+		if !slices.Contains([]string{"write-output", "echo", "write"}, strings.ToLower(name)) || slices.ContainsFunc(c.Words, func(w Word) bool { return w.Dynamic }) {
+			return "", false
+		}
+		var lines []string
+		for _, w := range c.Words[1:] {
+			lines = append(lines, w.Text)
+		}
+		return strings.Join(lines, "\n") + "\n", true
+	}
+	if name != "echo" && name != "printf" && name != "cat" {
+		return "", false
+	}
+	c.Redirects, c.Piped = nil, false
+	w, there := printed([]Command{c}).single()
+	return w.Text + "\n", there && !w.Dynamic && !w.Glob
+}
+
 // known joins the words that echo prints.
 func known(args []Word, unknown value) value {
 	if len(args) == 1 && args[0].From != nil && args[0].Text == args[0].From.Mark {
