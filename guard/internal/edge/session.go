@@ -22,14 +22,14 @@ func (e *Edge) session(ctx context.Context, action contracts.Action, kind string
 	start := time.Now()
 	e.turn.Lock()
 	defer e.turn.Unlock()
-	known, guessed, err := e.labels(ctx, action)
+	known, sure, guessed, err := e.labels(ctx, action)
 	degraded := err != nil
 	event, err := e.event(action, kind, nil)
 	if err != nil {
 		return contracts.Verdict{}, err
 	}
 	event.Labels = union(known, guessed)
-	if err := e.record(ctx, event, known, store.Kept{}); err != nil {
+	if err := e.record(ctx, event, sure, store.Kept{Unchecked: without(known, sure)}); err != nil {
 		degraded = true
 	}
 	answer := decision.Answer{Decision: "allow", ReasonCode: "policy", Labels: event.Labels}
@@ -61,7 +61,7 @@ func (e *Edge) prompt(ctx context.Context, now *rules, action contracts.Action) 
 	defer e.turn.Unlock()
 	effects = e.withMarks(now, "", contracts.Tool{Kind: "file_read"}, effects)
 	named = union(named, readLabels(effects))
-	known, guessed, err := e.labels(ctx, action)
+	known, sure, guessed, err := e.labels(ctx, action)
 	degraded := err != nil || !checked || !seen.Complete
 	ask := func(findings []contracts.Finding) decision.Answer {
 		findings = slices.Concat(findings, seen.Findings)
@@ -108,7 +108,7 @@ func (e *Edge) prompt(ctx context.Context, now *rules, action contracts.Action) 
 	event.Effects, event.Findings, event.Labels = verdict.Effects, findings, verdict.Labels
 	event.LabelsAdded = without(labels, known)
 	event.Verdict, event.Enforcement = eventVerdict(verdict, now), &enforcement
-	if err := e.record(ctx, event, union(known, labels), store.Kept{}); err != nil {
+	if err := e.record(ctx, event, union(sure, labels), store.Kept{Unchecked: without(known, sure)}); err != nil {
 		answer = decision.Stricter(answer, decision.PromptRiskRule(checked, answer.Labels))
 		return newVerdict(action, answer, effects, findings, transform, true, start)
 	}

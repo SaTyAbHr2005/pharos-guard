@@ -227,6 +227,7 @@ What the parent or another sub-agent reads later does not reach a sub-agent that
 | A copy into a folder that exists | The names that the files get there. When they are not known, the whole folder |
 
 - A mark holds the path, encrypted, and never the content. It ends 90 days after the last time that it was set. There are at most 10,000. With more, the oldest ones go, and the log says so. When one action copies more than 1,000 files into folders, the whole folder gets the mark, and the log says so as well.
+- **What nobody checked does not stick.** A session gets a label without a check when the detectors do not answer in time, when a result is over 400 KiB and only its start was looked at, or when a result cannot be read or was too large for the hook. The label counts for the session, its parent and its sub-agents like every other one. A file that they write later does not get it, because one late answer would otherwise label files for 90 days. So private data that was in an unchecked result can be written to a file and read by another session without a label. That session has its own check when it reads the file.
 - A mark is only added. Deleting the file or writing it again does not take it away.
 - When a command starts a program that Pharos does not know, every marked file that the command names counts as read.
 - A program that writes a file without saying so in its command, and a change outside of an agent, are not seen.
@@ -244,7 +245,7 @@ A tool with `change_permissions` that gets a mail address outside the trusted do
 
 **A command that takes a whole folder along**, such as `tar czf x.tgz src`, gets the labels of every rule that could fit something in it. A rule that starts with `**` could fit everywhere. So the edge looks at the names in the folder, and drops a label when nothing there fits. The label stays when the folder is on another machine or not there, has more than 2,000 entries or a link, takes longer than 50 ms, or when the same command could change it first.
 
-**The server can find more** with [`POST /detect`](#post-detect). An enrolled device with a bundle asks it about code that the edge cannot judge itself, SQL, the text of a person's message, and results that could still add `confidential` or `personal_data`. Secrets are taken out first. Without an answer in time the decision is `degraded`, and an unchecked result adds `personal_data`. While the device knows that the server is away, it does not ask and decides alone.
+**The server can find more** with [`POST /detect`](#post-detect). An enrolled device with a bundle asks it about code that the edge cannot judge itself, SQL, the text of a person's message, and results that could still add `confidential` or `personal_data`. Secrets are taken out first. Without an answer in time the decision is `degraded`, and an unchecked result adds `personal_data` to the session, but not to the files that it writes later. While the device knows that the server is away, it does not ask and decides alone.
 
 **While the edge does not answer**, nobody writes down what an agent reads. The hook command marks such a session, and from then on the session counts as having all four labels. A new session is free of them.
 

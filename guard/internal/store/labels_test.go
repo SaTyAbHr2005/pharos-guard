@@ -146,7 +146,7 @@ func TestChildLabelsLimit(t *testing.T) {
 		}
 		for range count {
 			next := childOf(t, from)
-			if _, err := tx.Exec("INSERT INTO sessions VALUES (?, ?, ?, ?)", testTenant, next.ID, from.ID, labels); err != nil {
+			if _, err := tx.Exec("INSERT INTO sessions (tenant_id, session_id, parent_session_id, labels) VALUES (?, ?, ?, ?)", testTenant, next.ID, from.ID, labels); err != nil {
 				t.Fatal(err)
 			}
 			from = next

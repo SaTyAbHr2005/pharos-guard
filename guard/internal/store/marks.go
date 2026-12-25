@@ -37,6 +37,8 @@ type Mark struct {
 type Kept struct {
 	Marks   []Mark
 	Effects map[string]int64 // how many of each type the action has
+	// Unchecked are labels that the session gets only because something was not checked.
+	Unchecked []string
 }
 
 type mark struct{ labels, until int64 }

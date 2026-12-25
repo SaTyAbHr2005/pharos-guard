@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	schemaVersion    = 2
+	schemaVersion    = 3
 	sealVersion      = 1 // of the encrypted events. It stays, so that old ones can be read
 	keySize          = 32
 	defaultMaxEvents = 100_000
@@ -86,6 +86,12 @@ CREATE TABLE effects (
 CREATE INDEX effects_by_session ON effects (tenant_id, session_id, at);
 CREATE INDEX effects_by_time ON effects (tenant_id, at);
 PRAGMA user_version = 2;`
+
+// third came with version 3. It holds the labels that a session has only because
+// something was not checked. They have the same bits as the others.
+const third = `
+ALTER TABLE sessions ADD COLUMN unchecked INTEGER NOT NULL DEFAULT 0 CHECK (unchecked BETWEEN 0 AND 15);
+PRAGMA user_version = 3;`
 
 var (
 	errNew         = errors.New("store: the database holds nothing for this company yet. Start Pharos again first")
@@ -297,6 +303,11 @@ func (s *Store) prepare(ctx context.Context) error {
 			return fmt.Errorf("store: the tables cannot be brought up to date: %w", err)
 		}
 	}
+	if version < 3 {
+		if _, err := tx.ExecContext(ctx, third); err != nil {
+			return fmt.Errorf("store: the tables cannot be brought up to date: %w", err)
+		}
+	}
 	added, err := tx.ExecContext(ctx,
 		"INSERT INTO state (tenant_id, device_id, key_check) VALUES (?, ?, ?) ON CONFLICT (tenant_id) DO NOTHING",
 		s.tenant, s.device, s.seal([]byte(keyCheck), 0, "key_check"))
@@ -305,8 +316,8 @@ func (s *Store) prepare(ctx context.Context) error {
 	}
 	if rows, err := added.RowsAffected(); err != nil || rows > 0 && s.from != "" {
 		// Sessions that are open while a device enrols must not forget what they read.
-		_, copyErr := tx.ExecContext(ctx, `INSERT INTO sessions (tenant_id, session_id, parent_session_id, labels)
-SELECT ?, session_id, parent_session_id, labels FROM sessions WHERE tenant_id = ?`, s.tenant, s.from)
+		_, copyErr := tx.ExecContext(ctx, `INSERT INTO sessions (tenant_id, session_id, parent_session_id, labels, unchecked)
+SELECT ?, session_id, parent_session_id, labels, unchecked FROM sessions WHERE tenant_id = ?`, s.tenant, s.from)
 		_, marksErr := tx.ExecContext(ctx, `INSERT INTO marks (tenant_id, name, path, labels, until)
 SELECT ?, name, path, labels, until FROM marks WHERE tenant_id = ?`, s.tenant, s.from)
 		if err = errors.Join(err, copyErr, marksErr); err != nil {

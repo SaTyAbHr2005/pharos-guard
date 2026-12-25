@@ -143,7 +143,7 @@ func TestOlderDatabase(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	change(t, path, "DROP TABLE marks; DROP TABLE effects; PRAGMA user_version = 1")
+	change(t, path, "DROP TABLE marks; DROP TABLE effects; ALTER TABLE sessions DROP COLUMN unchecked; PRAGMA user_version = 1")
 	reading := options(path)
 	reading.ReadOnly = true
 	_, err := Open(t.Context(), reading)
@@ -155,6 +155,48 @@ func TestOlderDatabase(t *testing.T) {
 		t.Errorf("got %v, %v", events, err)
 	}
 	keep(t, s, in, time.Now(), Kept{Marks: []Mark{{"C:/a", []string{"secret"}}}, Effects: map[string]int64{"delete": 1}})
+
+	// One from before the unchecked labels.
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	change(t, path, "ALTER TABLE sessions DROP COLUMN unchecked; PRAGMA user_version = 2")
+	s = open(t, options(path))
+	wantLabels(t, s, in, "secret")
+	if got := s.LabelsAt("C:/a", time.Now()); !slices.Equal(got, []string{"secret"}) {
+		t.Errorf("the mark is gone: %q", got)
+	}
+	keep(t, s, in, time.Now(), Kept{Unchecked: []string{"personal_data"}})
+}
+
+// A label without a check counts everywhere, and it never looks like a sure one.
+func TestUncheckedLabels(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "edge.db")
+	s, parent := open(t, options(path)), session(t)
+	child := childOf(t, parent)
+	keep(t, s, parent, time.Now(), Kept{})
+	keep(t, s, child, time.Now(), Kept{Unchecked: []string{"personal_data"}})
+	next := childOf(t, parent)
+	wantLabels(t, s, next, "personal_data") // it starts with what the others have
+	sure := func(of contracts.Session, want ...string) {
+		t.Helper()
+		if got, err := s.SureLabels(t.Context(), of.ID); err != nil || !slices.Equal(got, want) {
+			t.Errorf("got %q, %v, want %q", got, err, want)
+		}
+	}
+	for _, one := range []contracts.Session{parent, child, next, session(t)} {
+		sure(one)
+	}
+	wantBelow(t, s, parent, "personal_data")
+
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	enrolled := options(path)
+	enrolled.TenantID, enrolled.DeviceID, enrolled.From = newID(t, "ten"), newID(t, "dev"), testTenant
+	s = open(t, enrolled)
+	wantLabels(t, s, child, "personal_data")
+	sure(child)
 }
 
 // A computer that enrols keeps what it knows.
