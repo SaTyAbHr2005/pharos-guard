@@ -202,6 +202,20 @@ def test_a_no_counts_on_every_device(people):
     assert request(first)["status"] == "pending"
 
 
+@pytest.mark.parametrize("before", [False, True])
+def test_a_no_is_not_avoided_with_a_second_device(people, before):
+    """Both devices asked before somebody said no to one of them."""
+    first, second = people["priya"].enroll(), people["priya"].enroll()
+    refused, other = request(first), request(second)
+    assert refused["approval_id"] != other["approval_id"]
+    if before:
+        assert decide(people["sam"], other).status_code == 200
+    assert decide(people["sam"], refused, "rejected").status_code == 200
+    for device in (first, second):
+        answer = request(device)
+        assert (answer["status"], answer["approval_id"]) == ("rejected", refused["approval_id"])
+
+
 # Time
 
 

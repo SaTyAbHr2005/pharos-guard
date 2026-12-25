@@ -133,12 +133,24 @@ async def ask(connection: Any, device: Device, wanted: Approval, context: Contex
     # queries after it see everything that the one before has stored. So two requests never
     # both find nothing, and they cannot pass a limit together.
     await connection.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 6))", "/".join(who))
-    # Only the device that asked can use an approval. But a no counts on every device of the
-    # person. The lock on the row makes a decision at the same moment come before or after.
+    # A no counts on every device of the person, also when another device has asked for the
+    # same action in the meantime. So it is looked for first.
+    refused = await connection.fetchrow(
+        f"""SELECT {_ANSWER} FROM approvals
+            WHERE tenant_id = $1 AND requested_by = $2 AND action_hash = $3
+            AND status = 'rejected' AND expires_at > statement_timestamp()
+            ORDER BY requested_at DESC, approval_id DESC LIMIT 1""",  # noqa: S608
+        *who,
+        wanted.action_hash,
+    )
+    if refused:
+        return refused
+    # Only the device that asked can use an approval. The lock on the row makes a decision at
+    # the same moment come before or after.
     newest = await connection.fetchval(
         """SELECT approval_id FROM approvals
            WHERE tenant_id = $1 AND requested_by = $2 AND action_hash = $3
-           AND (device_id = $4 OR (status = 'rejected' AND expires_at > statement_timestamp()))
+           AND device_id = $4
            ORDER BY requested_at DESC, approval_id DESC LIMIT 1 FOR UPDATE""",
         *who,
         wanted.action_hash,

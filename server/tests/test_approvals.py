@@ -124,9 +124,7 @@ class Database:
             row
             for row in self.rows.values()
             if (row["requested_by"], row["action_hash"]) == values[1:3]
-            and (
-                row["device_id"] == values[3] or (row["status"] == "rejected" and self._alive(row))
-            )
+            and row["device_id"] == values[3]
         ]
         return found[-1]["approval_id"] if found else None  # in the order they were stored
 
@@ -157,6 +155,15 @@ class Database:
                 return None
             row |= {"status": "used", "used_at": self.now}
             return row
+        if "AND status = 'rejected'" in query:
+            found = [
+                row
+                for row in self.rows.values()
+                if (row["requested_by"], row["action_hash"]) == values[1:3]
+                and row["status"] == "rejected"
+                and self._alive(row)
+            ]
+            return found[-1] if found else None
         if "'rejected')" in query:
             row = self.rows[values[1]]
             return row if row["status"] in ("pending", "rejected") and self._alive(row) else None
