@@ -35,6 +35,11 @@ _NOT_ALLOWED = (
 _WRITING = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
 
 
+# spaCy loads these when they are installed, and the detectors do not use them. They
+# take 20 seconds and much memory.
+_NOT_NEEDED = ("torch", "transformers", "tensorflow", "jax", "cupy", "mxnet")
+
+
 def _pack(value: Any) -> bytes:
     # A detector may return half of a sign. service.py refuses it.
     return json.dumps(value, ensure_ascii=False).encode("utf-8", "surrogatepass")
@@ -111,6 +116,8 @@ def _serve(
     load: Callable[[], tuple[Detector, ...]], source: BinaryIO, to: BinaryIO, more: int
 ) -> None:
     try:
+        for name in _NOT_NEEDED:
+            sys.modules.setdefault(name, None)  # type: ignore[arg-type]
         known = load()
         sys.addaudithook(_refuse)
         for one in known:  # many load their data when they are used for the first time
