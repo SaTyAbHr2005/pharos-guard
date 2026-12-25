@@ -200,6 +200,9 @@ What an action would really do. The analyser works effects out. Connectors never
 8. The target of a `fetch_external` has the label `untrusted_content`. The one exception is a request that also sends data to the same place: that data leaves before the answer comes back, so the answer cannot have caused it.
 9. A path on another machine, such as `//server/share/x`, is a place like a web address. When the server is not on the trusted list, reading there is also `fetch_external`, and writing there is also `send_external`.
 10. The target of an `execute` is only the name of the program, never its arguments, because arguments can hold secrets.
+11. A person states what an `mcp_tool` or a `function` does, but not with which file. If it reads, fetches, sends or runs something, every text in its input that is the path of a place with a label adds a `read` of that path with these labels and certainty `partial`. A sentence about a path does not count. A tool that only writes, deletes or changes rights does not get this effect.
+12. If such a tool states `fetch_external` and not `send_external`, its question can carry something out. For every web address in the input, rule 3 applies. For everything else, one text, number or field name longer than 24 characters, or texts and numbers of more than 64 characters together, add `send_external` with certainty `partial`. The target is then the tool. A short question, such as the number of a parcel, stays a fetch.
+13. Running a file that the same command wrote is an `execute` with certainty `unknown`, unless Pharos could read the file as a shell script.
 
 ## 5. Labels
 
