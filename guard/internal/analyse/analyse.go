@@ -159,6 +159,7 @@ type reader struct {
 	outputs    map[*shell.Command][]shell.Word // what listed found out before
 	added      int
 	work       int
+	ran        int // commands read, counting each time that a script is read again
 }
 
 func (r *reader) add(typ, kind, value, certainty string, labels ...string) {

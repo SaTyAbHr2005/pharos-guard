@@ -210,7 +210,15 @@ func onlyAnd(text string) bool {
 	return !strings.ContainsAny(text, ";&\n!(`") && !strings.Contains(text, "||")
 }
 
+// maxRan is how many commands one tool call can hold, with the ones in the
+// scripts that it writes and runs.
+const maxRan = 2000
+
 func (r *reader) command(one shell.Command, depth int) {
+	if r.ran++; r.ran > maxRan {
+		r.unreadable = true
+		return
+	}
 	c := call{args: one.Words, input: one.Piped || one.Input != nil, text: one.Input, depth: depth}
 	for _, redirect := range one.Redirects {
 		if !redirect.Write {

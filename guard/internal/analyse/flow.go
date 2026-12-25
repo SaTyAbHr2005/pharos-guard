@@ -60,7 +60,7 @@ func (r *reader) output(commands []shell.Command) []shell.Word {
 		}
 		sub.command(one, maxDepth)
 	}
-	if r.work = sub.work; sub.unreadable {
+	if r.work, r.ran = sub.work, sub.ran; sub.unreadable {
 		return nil
 	}
 	return sub.feed
