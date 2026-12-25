@@ -33,20 +33,33 @@ def ask(person, method, path="", content=None):
     return httpx.request(method, url, headers=headers, content=content, timeout=60)
 
 
-def detect(device, *texts):
+def detect(device, *texts, partial=False):
+    """Return what the comparison with registered files found.
+
+    An answer that is not complete says so, and on a slow machine that is allowed. Then this
+    asks again for a limited time. A complete answer is final, also when it found nothing.
+    With partial, a finding is enough: for a long text, another detector can be too slow each
+    time.
+    """
     parts = [{"field": f"/{i}", "kind": "text", "text": one} for i, one in enumerate(texts)]
-    answer = httpx.post(
-        device.server.url + "/api/v1/detect",
-        json={"schema_version": "1.0", "parts": parts},
-        headers={"Authorization": f"Bearer {device.token()}"},
-        timeout=30,
-    )
-    assert answer.status_code == 200, answer.text
-    return [
-        (one["location"]["field"], one["note"])
-        for one in answer.json()["findings"]
-        if one["detector"] == "registered_files"
-    ]
+    until = time.monotonic() + 20
+    while True:
+        answer = httpx.post(
+            device.server.url + "/api/v1/detect",
+            json={"schema_version": "1.0", "parts": parts},
+            headers={"Authorization": f"Bearer {device.token()}"},
+            timeout=30,
+        )
+        assert answer.status_code == 200, answer.text
+        found = [
+            (one["location"]["field"], one["note"])
+            for one in answer.json()["findings"]
+            if one["detector"] == "registered_files"
+        ]
+        if answer.json()["complete"] or partial and found:
+            return found
+        assert time.monotonic() < until, f"no complete answer in 20 seconds, only {found}"
+        time.sleep(0.5)
 
 
 def owner(work):
@@ -234,7 +247,8 @@ def test_a_large_file_and_a_slow_database(people, clean):
     made = ask(sam, "PUT", "/doc-0009", large.encode())
     assert made.status_code == 200, made.text
     print(f"\n2 MiB registered in {time.monotonic() - start:.1f} s, {made.json()['size']} rows")
-    assert detect(device, large[1_000_000:1_100_000]) == [("/0", "Parts of a registered file")]
+    some = [("/0", "Parts of a registered file")]
+    assert detect(device, large[1_000_000:1_100_000], partial=True) == some
 
     async def run():
         api = Database(dev.environment("api")["PHAROS_DATABASE_URL"])
@@ -253,6 +267,7 @@ def test_a_large_file_and_a_slow_database(people, clean):
                     found, complete = await files.compare(sam.tenant_id, [part])
                     times.append((time.perf_counter() - begin) * 1000)
                     whole += complete
+                    # The comparison's own word. Nothing found, but complete, is a real fault.
                     assert len(found) == 1 or not complete
                 times.sort()
                 print(f"{size} signs: p50 {times[20]:.0f} ms, p95 {times[38]:.0f} ms, {whole}/40")
