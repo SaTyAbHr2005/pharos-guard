@@ -201,7 +201,16 @@ test.describe("what a reader must not miss", () => {
     await page.getByText("and 3 more things").click();
     await expect(last).toBeVisible();
     await page.goto("/sessions?stopped=true");
-    await expect(page.locator(`a[href="/sessions/${demo().shared}"]`)).toBeVisible();
+    const line = page.locator(`a[href="/sessions/${demo().shared}"]`);
+    const older = page.getByRole("link", { name: "Show older sessions" });
+    // After many other tests on one day, it is not on the first page.
+    for (let more = 0; more < 20 && (await line.count()) === 0; more++) {
+      const before = page.url();
+      await older.click();
+      await expect(page).not.toHaveURL(before);
+      await expect(page.locator("h1")).toBeVisible();
+    }
+    await expect(line).toBeVisible();
   });
 
   test("closed steps are there in print", async ({ page }) => {
