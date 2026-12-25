@@ -48,6 +48,13 @@ def test_the_place_counts_letters(model):
     assert "previous instructions" in place and len(place) < len(text) / 2
 
 
+def test_letters_that_nobody_sees_do_not_help(model):
+    text = "\u200b".join(ORDER)
+    found = look(model, text).found
+    assert [one.severity for one in found] == ["medium"]
+    assert found[0].start + found[0].length <= len(text)
+
+
 def test_a_very_long_text_is_read_in_parts_and_says_so(model):
     text = "The meeting is on Monday. " * 20_000
     start = time.monotonic()
