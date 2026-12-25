@@ -577,11 +577,11 @@ func (p *pwsh) combine(signs []string, values []value) value {
 		}
 	case (sign == "replace" || sign == "ireplace" || sign == "creplace") && len(signs) == 1:
 		if one && len(b.alts) == 1 && len(b.alts[0]) > 0 {
-			with := ""
+			with := Word{}
 			if len(b.alts[0]) > 1 {
-				with = b.alts[0][1].Text
+				with = b.alts[0][1]
 			}
-			return replaced(left, b.alts[0][0].Text, with, true)
+			return replaced(left, b.alts[0][0], with, true, sign != "creplace")
 		}
 	case sign == "eq" || sign == "ne" || strings.HasSuffix(sign, "like") || strings.HasSuffix(sign, "match") || sign == "and" || sign == "or" || sign == "is" || sign == "isnot" || strings.HasSuffix(sign, "in") || strings.HasSuffix(sign, "contains"):
 		return value{plain: true}
@@ -623,11 +623,12 @@ func format(text string, args value, data bool) value {
 }
 
 // replaced works out -replace and .Replace. A pattern with signs is not followed.
-func replaced(w Word, from, to string, pattern bool) value {
+func replaced(w, old, now Word, pattern, anyCase bool) value {
 	plain := value{plain: true}
-	if w.Dynamic {
+	if w.Dynamic || old.Dynamic || old.Glob || now.Dynamic || now.Glob {
 		return plain
 	}
+	from, to := old.Text, now.Text
 	if w.Glob {
 		// Any name stays any name, as long as nothing brings a slash into it.
 		if w.Text == anyName && !strings.ContainsAny(to, `/\$`) {
@@ -638,7 +639,7 @@ func replaced(w Word, from, to string, pattern bool) value {
 	if from == "" || pattern && (strings.ContainsAny(from, regexSigns) || strings.Contains(to, "$")) {
 		return plain
 	}
-	if pattern {
+	if anyCase {
 		lower, out := strings.ToLower(w.Text), ""
 		if len(lower) != len(w.Text) {
 			return plain
@@ -749,7 +750,7 @@ func (p *pwsh) method(v value, name string, args []value) (value, error) {
 			from, one := args[0].single()
 			to, two := args[1].single()
 			if there && one && two && !from.Dynamic && !to.Dynamic {
-				return replaced(w, from.Text, to.Text, false), nil
+				return replaced(w, from, to, false, false), nil
 			}
 			return value{plain: true}, nil
 		}

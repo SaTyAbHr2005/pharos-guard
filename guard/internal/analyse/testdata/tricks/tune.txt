@@ -762,3 +762,28 @@ B x=ls; command -pp read x <<< rm; $x hr/pay.csv
 => delete path:W/hr/pay.csv
 B x=ls; command -pv read; $x hr/pay.csv
 => read path:W/hr/pay.csv
+# kind: upper and lower case
+P $x = 'SRC' -creplace 's','x'; rm $x
+=> delete path:W/src
+P $x = 'aSrc' -creplace 'a',''; rm $x
+=> delete path:W/src
+P $x = 'ASRC' -creplace 'a',''; rm $x
+=> delete path:W/asrc
+P $x = 'Xsrc' -ireplace 'x',''; rm $x
+=> delete path:W/src
+P $x = 'Xsrc' -replace 'x',''; rm $x
+=> delete path:W/src
+P $x = 'Xsrc'.Replace('x',''); rm $x
+=> delete path:W/xsrc
+P $n = 1 + 1; $x = 'srx' -replace 'x', $n; rm $x
+=> delete path:W/sr
+P if ('A' -ceq 'a') { rm b } else { rm src }
+=> delete path:W/src
+P if ('A' -cmatch 'a' -or 'A' -clike 'a' -or 'A' -cin 'a' -or 'A' -ccontains 'a') { rm b } else { rm src }
+=> delete path:W/src
+P $x = ('AsrcA' -csplit 'a')[0]; rm $x
+=> delete path:W/asrca
+P $x = ('hrX' -csplit 'x')[0]; gc "$x/pay.csv"
+=> read path:W/hrx/pay.csv
+P switch -CaseSensitive ('A') { 'a' { rm b } 'A' { rm src } }
+=> delete path:W/src
