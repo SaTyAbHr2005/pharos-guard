@@ -82,7 +82,7 @@ var order = []string{
 // the agent, or about Pharos itself.
 var plain = []string{
 	"result.no_secrets", "secret_in_result", "unchecked_result", "changed_command", "old_agent",
-	"degraded_deny", "degraded_notice", "not_running_deny", "not_running_notice",
+	"self_protection", "degraded_deny", "degraded_notice", "not_running_deny", "not_running_notice",
 }
 
 // These texts already say what the finding would say.

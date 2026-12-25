@@ -830,7 +830,7 @@ forbid (principal, action == Pharos::Action::"write", resource) when { context.l
 		t.Fatalf("got %+v", result)
 	}
 	first, offer := result.Content[0].(*mcp.TextContent), result.Content[1].(*mcp.TextContent)
-	if strings.Contains(first.Text, "SECRET") || offer.Text != "Cleaned version:\n"+`{"text":"marker password=[SECRET]"}` ||
+	if strings.Contains(first.Text, "SECRET") || offer.Text != "Cleaned version:\n| "+`{"text":"marker password=[SECRET]"}` ||
 		offer.Annotations == nil || !slices.Equal(offer.Annotations.Audience, []mcp.Role{"user"}) {
 		t.Errorf("got %q and %+v", first.Text, offer)
 	}

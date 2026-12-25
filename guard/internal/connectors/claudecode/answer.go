@@ -24,8 +24,9 @@ func Answer(message hooks.Message, verdict contracts.Verdict) ([]byte, error) {
 			// person's own permission rules.
 			out.Specific = &hooks.Detail{Event: event, UpdatedInput: verdict.Transform.Value}
 		case denied && asksPerson(event, verdict):
-			// The question itself shows the text.
-			out = hooks.Reply{Specific: &hooks.Detail{Event: event, Permission: "ask", Reason: out.SystemMessage + offer}}
+			// The question itself shows the text. It shows no cleaned version, because
+			// a yes runs the first one.
+			out = hooks.Reply{Specific: &hooks.Detail{Event: event, Permission: "ask", Reason: out.SystemMessage}}
 		case denied || verdict.Decision == "transform":
 			out.SystemMessage += offer
 			out.Specific = &hooks.Detail{Event: event, Permission: "deny", Reason: hooks.Note(verdict)}

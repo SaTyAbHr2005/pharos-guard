@@ -304,7 +304,7 @@ func TestAnswers(t *testing.T) {
 		{"only PowerShell may run it", "pre_shell", command("echo 'a'"), allow, `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"command":"if($true){\necho 'a'\n}"}}}`},
 		{"a patch stays", "pre_patch", nil, allow, ""},
 		{"deny", "pre_shell", nil, deny, denied},
-		{"an offer is only shown, and only to the person", "pre_shell", nil, offer, strings.Replace(denied, `Next.","hook`, `Next.\n\nCleaned version:\necho [SECRET]","hook`, 1)},
+		{"an offer is only shown, and only to the person", "pre_shell", nil, offer, strings.Replace(denied, `Next.","hook`, `Next.\n\nCleaned version:\n| echo [SECRET]","hook`, 1)},
 		{"never ask", "pre_shell", nil, ask, denied},
 		{"a cleaned command", "pre_shell", command("git status"), change, `{"systemMessage":"What. Why. Next.","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"command":"if($true){\necho [SECRET]\n}"}}}`},
 		{"nothing to replace it with", "pre_shell", nil, contracts.Verdict{Decision: "transform"}, `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Pharos stopped this action."}}`},

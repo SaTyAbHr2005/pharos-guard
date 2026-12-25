@@ -3,6 +3,7 @@ package hooks
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -80,13 +81,17 @@ func Offer(language string, verdict contracts.Verdict, tool *contracts.Tool) str
 		}
 		text = strings.ReplaceAll(input.Command, "\r\n", "\n")
 	}
-	if utf8.RuneCountInString(text) > maxCleaned || strings.ContainsFunc(text, func(r rune) bool {
+	if utf8.RuneCountInString(text) > maxCleaned || gap.MatchString(text) || strings.ContainsFunc(text, func(r rune) bool {
 		return r != '\n' && r != '\t' && unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
 	}) {
 		return ""
 	}
-	return below(language, text)
+	// The person has to see where the text of the agent starts and ends.
+	return below(language, "| "+strings.ReplaceAll(text, "\n", "\n| "))
 }
+
+// gap is a hole that pushes the message of Pharos out of sight.
+var gap = regexp.MustCompile(`\n(\s*\n){3}`)
 
 func below(language, text string) string {
 	return "\n\n" + words.More(language).Cleaned + "\n" + text

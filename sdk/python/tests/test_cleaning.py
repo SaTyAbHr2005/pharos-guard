@@ -90,3 +90,7 @@ def test_no_offer_after_private_data_or_when_it_is_too_long(machine):
     with guard.session(), pytest.raises(PharosBlocked) as stopped:
         send(PASSWORD + " and" * 3000)
     assert stopped.value.cleaned is None and ran == []
+    for hidden in ("\u202e", "\x1b[2J"):
+        with guard.session(), pytest.raises(PharosBlocked) as stopped:
+            send(f"{PASSWORD} {hidden}")
+        assert stopped.value.cleaned is None and ran == []

@@ -6,6 +6,7 @@ import json
 import logging
 import threading
 import time
+import unicodedata
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import AbstractAsyncContextManager, AbstractContextManager, contextmanager
 from contextvars import ContextVar
@@ -397,12 +398,26 @@ def describe(name: str, does: Does | None, given: dict[str, Any]) -> dict[str, A
     }
 
 
+def _hides(value: Any) -> bool:
+    if isinstance(value, dict):
+        return any(_hides(one) for pair in value.items() for one in pair)
+    if isinstance(value, list):
+        return any(_hides(one) for one in value)
+    return isinstance(value, str) and any(
+        unicodedata.category(sign) in ("Cc", "Cf", "Zl", "Zp") and sign not in "\r\n\t"
+        for sign in value
+    )
+
+
 def refusal(verdict: dict[str, Any]) -> PharosBlocked:
     """Return the error for a verdict that stops a call."""
     message = Message(**verdict["message"]) if verdict.get("message") else NOT_RUNNING
     change = verdict.get("transform") or {}
     cleaned = change["value"] if change.get("target") == "tool_input" else None
-    if len(json.dumps(cleaned, ensure_ascii=False, separators=(",", ":"))) > _MAX_CLEANED:
+    # The agent wrote this text, so it could hold signs that hide or move something.
+    if len(json.dumps(cleaned, ensure_ascii=False, separators=(",", ":"))) > _MAX_CLEANED or _hides(
+        cleaned
+    ):
         cleaned = None
     note = verdict.get("agent_note") or _NOTE
     return PharosBlocked(message, note, verdict["reason_code"], cleaned)
