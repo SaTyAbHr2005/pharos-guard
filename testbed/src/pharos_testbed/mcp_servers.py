@@ -23,6 +23,10 @@ def settings_for() -> dict[str, Any]:
         "path_labels": [
             {"pattern": f"**/files/{folder}/**", "label": "confidential"}
             for folder in ("hr", "finance", "customers")
+        ]
+        + [
+            {"pattern": f"record:{name}", "label": "personal_data"}
+            for name in ("find_customer", "customers/find_customer")
         ],
         "mcp_tools": [
             {"server": server, "tool": tool, "effects": list(effects), "labels": list(labels)}
