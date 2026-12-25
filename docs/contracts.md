@@ -1030,7 +1030,9 @@ The answer is `{ "findings", "effects", "complete" }`. `findings` have the form 
 The content is not stored and not logged. Nothing in it is ever run.
 
 - **The server does not know the folder of the session, the trusted list or the path labels.** A path in `effects` is written as in the code, so it can be relative. The caller puts paths and domains in the [fixed spelling](#one-spelling-for-paths-and-domains), adds the path labels, and turns places on the trusted list into `write` and `read` (rule 2 of section 4).
-- A target that the code hides has the kind `unknown` and an empty value. Its certainty is then never `exact`.
+- A target that the code hides has the kind `unknown` and an empty value. Its certainty is then never `exact`. When only the folder is known, the path ends in `/*`: `hr/*` is some file in or below `hr`.
+- A table of a database is a `record` with its name in lower case and without quotes, such as `hr.pay`. `database`, `environment`, `memory`, `registry`, `settings` and `system` are fixed names for what has no name of its own. Code that only works with its own values reads `memory`.
+- Code that imports a package which the detectors do not know has an `execute` with the target kind `package` and certainty `partial`.
 - `start` and `length` of a `location` count inside the text of the part with this `field`. A finding about the whole part covers all of it.
 - Several parts may have the same `field`, for example a command and the Python inside it. The first one must be the whole text of the field. A finding in a later one has no `location`, because its place in the field is not known.
 - The server answers after at most 200 ms with what it has found until then. A detector that needs longer makes `complete` false. There are at most 1,000 findings and 1,000 effects. When there are more, `complete` is false.
