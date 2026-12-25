@@ -183,7 +183,7 @@ Afterwards the step says "You reported this." and how it stands:
 | Closed, `stop_was_right` | "The stop was right." |
 | Closed, `other` | "The team looked at it." |
 
-The button is then called "Report it again". The form says that the new note replaces the old one. An answer that was held back has no button, because its action ran without a question.
+The button is then called "Report it again". The form says that the new note replaces the old one. An answer that was held back has the button too.
 
 ### Reports
 

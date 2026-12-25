@@ -67,7 +67,7 @@ describe("a step can be reported", () => {
     ["failed after a yes", step("action", { result: "failed", asked: true }), true],
     ["a stopped message", step("prompt", { decision: "deny" }), true],
     ["ran", step("action"), false],
-    ["ran, and its answer was held back", step("action", { answer: "held_back" }), false],
+    ["ran, and its answer was held back", step("action", { answer: "held_back" }), true],
     ["a message", step("prompt", { decision: "allow" }), false],
     ["an answer of the agent", step("answer"), false],
     ["the start", step("started"), false],

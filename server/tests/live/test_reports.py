@@ -250,6 +250,10 @@ def test_a_report_goes_after_180_days(people):
     listed = ask(people["sam"], "GET", status="all").json()["reports"]
     assert [one["report_id"] for one in listed] == [new]
     assert sql("SELECT report_id FROM reports") == [(new,)]
+    # The worker does the same, also when nobody uses the reports.
+    sql(change, new, "181 days")
+    stops(priya)
+    assert sql("SELECT report_id FROM reports") == []
 
 
 def test_the_database_separates_companies_by_itself(people):

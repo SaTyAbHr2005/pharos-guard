@@ -197,15 +197,18 @@ export const FEWER_CHECKS = {
 };
 
 /**
- * Say whether a person can report a step as wrong: it was stopped, or it needed a yes.
- * The API decides in the end. An answer that was held back is not one of them, because
- * its action ran without a question.
+ * Say whether a person can report a step as wrong: it was stopped, it needed a yes, or
+ * its answer was held back. The API decides in the end.
  */
 export function canReport(step: Step): boolean {
   if (step.action_id === null) return false;
   if (step.kind === "prompt") return step.decision === "deny";
   return (
-    step.kind === "action" && (step.asked || step.result === "stopped" || step.result === "asked")
+    step.kind === "action" &&
+    (step.asked ||
+      step.result === "stopped" ||
+      step.result === "asked" ||
+      step.answer === "held_back")
   );
 }
 

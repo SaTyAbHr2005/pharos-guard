@@ -1070,7 +1070,7 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
 
 `POST /reports` takes `{ "session_id", "action_id", "note" }`. `note` is optional and has at most 500 characters. Passwords and keys in it are replaced before it is stored. It answers 201 with `{ "report_id", "status", "result", "at" }`, and 200 when this person reported this action before. Then the new note replaces the old one, and a closed report is open again.
 
-- A person can report only an action or a message of the own session that was stopped or needed a yes. Everything else is the same 404 as for something that does not exist. An action that ran without a question gives 409.
+- A person can report only an action or a message of the own session that was stopped or needed a yes, or whose answer was held back. Everything else is the same 404 as for something that does not exist. An action that simply ran gives 409.
 - At most 50 reports in 24 hours for each person, then 429.
 - **A report changes nothing by itself.** No policy gets weaker, and the action does not run.
 

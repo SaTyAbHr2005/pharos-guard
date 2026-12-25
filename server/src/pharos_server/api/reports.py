@@ -5,10 +5,10 @@ import re
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Path, Query, Request, Response
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException
 
-from ..contracts import ActionId, Contract, ContractError, SessionId, decode
+from ..contracts import ActionId, ContractError, SessionId, from_value, parse
 from ..detect.base import Part
 from ..detect.secrets import Secrets
 from ..ids import new_id
@@ -34,7 +34,13 @@ _REPORT = """report.report_id, report.at, report.user_id, person.name, report.se
     report.mcp_server, report.note, report.result, report.closed_at"""
 
 
-class NewReport(Contract):
+class _Form(BaseModel):
+    """What the dashboard sends. It is no message of its own, so it has no schema file."""
+
+    model_config = ConfigDict(strict=True, frozen=True, extra="ignore")
+
+
+class NewReport(_Form):
     """What a person sends."""
 
     session_id: SessionId
@@ -42,7 +48,7 @@ class NewReport(Contract):
     note: Annotated[str, Field(max_length=MAX_NOTE)] | None = None
 
 
-class Closing(Contract):
+class Closing(_Form):
     """What the security team decided."""
 
     result: Literal["policy_changed", "stop_was_right", "other"]
@@ -247,7 +253,7 @@ def _report(row: Any) -> dict[str, Any]:
 async def _read(kind: Any, request: Request) -> Any:
     body = await read_body(request, _MAX_BODY)
     try:
-        return decode(kind, body)
+        return from_value(kind, parse("request", body))
     except ContractError:
         raise HTTPException(422, "The request does not have the right form.") from None
 
