@@ -1,0 +1,15 @@
+{
+  "schema_version": "0.6",
+  "parts": [
+    {
+      "field": "/tool/input/command",
+      "kind": "bash",
+      "text": "python -c \"print(1)\""
+    },
+    {
+      "field": "/tool/input/command",
+      "kind": "python",
+      "text": "print(1)"
+    }
+  ]
+}

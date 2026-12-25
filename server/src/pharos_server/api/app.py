@@ -16,12 +16,13 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from ..database import Database
+from ..detect.service import DetectorService
 from ..envelopes import ServerKeys, read_keys
 from ..history import History, HistoryError
 from ..queue import Queue, QueueError
 from ..settings import Settings, read_settings
 from ..signin import LoginServiceError, NotSignedIn, SignIn
-from . import devices, overview, sessions
+from . import detect, devices, overview, sessions
 
 _log = logging.getLogger("pharos.api")
 _CHECK_TIME = 3.0
@@ -32,6 +33,7 @@ class Services:
 
     def __init__(self, settings: Settings, keys: ServerKeys) -> None:
         self.keys = keys
+        self.detectors = DetectorService()
         self.database = Database(settings.database_url)
         self.queue = Queue(settings.nats_url, settings.nats_user, settings.nats_password)
         self.history = History(
@@ -42,6 +44,7 @@ class Services:
 
     async def close(self) -> None:
         """Close every connection."""
+        await self.detectors.close()
         await self.queue.close()
         await self.history.close()
         await self._web.aclose()
@@ -59,6 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def life(_: FastAPI) -> AsyncIterator[None]:
         await services.database.open()
         try:
+            services.detectors.start()
             yield
         finally:
             await services.close()
@@ -66,6 +70,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Pharos", lifespan=life, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.services = services
     app.include_router(devices.router, prefix="/api/v1")
+    app.include_router(detect.router, prefix="/api/v1")
     app.include_router(sessions.router, prefix="/api/v1")
     app.include_router(overview.router, prefix="/api/v1")
 

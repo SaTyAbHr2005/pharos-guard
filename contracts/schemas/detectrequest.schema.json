@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pharos.example/schemas/detectrequest.schema.json",
+  "title": "What a device asks the detectors",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "parts"
+  ],
+  "properties": {
+    "schema_version": {
+      "$ref": "common.schema.json#/$defs/schema_version"
+    },
+    "parts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "field",
+          "kind",
+          "text"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "maxLength": 1024,
+            "pattern": "^(/([^~/]|~[01])*)*$"
+          },
+          "kind": {
+            "enum": [
+              "text",
+              "bash",
+              "powershell",
+              "python",
+              "sql",
+              "path"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 50
+    }
+  }
+}
