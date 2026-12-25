@@ -1,8 +1,10 @@
 """Make texts of companies that do not exist, and say where their private data is.
 
-There are four parts. The detectors were adjusted with "tune", "calibrate" and "first", and
-"test" is only for the final numbers. It is in held_out.py. Each part has its own sentences,
-names, companies and seed, so that no sentence of one part comes back in another one.
+There are five parts. The detectors were adjusted with "tune", "calibrate" and "first". The
+numbers of "second" were known before the last changes, and "test" is only for the final numbers.
+It is in held_out.py. Each part has its own sentences, names, companies and seed, so that no
+sentence of one part comes back in another one. The numbers and passwords in them are made in
+the same way for every part.
 
 All of it was written by the people who wrote the detectors. Real texts are harder.
 """
@@ -14,10 +16,11 @@ import re
 from dataclasses import dataclass
 
 import held_out
+import second
 
 from pharos_server.detect.personal import gstin_sign, verhoeff
 
-SEEDS = {"tune": 1401, "calibrate": 1402, "first": 1403, "test": 1404}
+SEEDS = {"tune": 1401, "calibrate": 1402, "first": 1403, "second": 1404, "test": 1405}
 DIGITS, UPPER = "0123456789", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 LETTERS = UPPER + UPPER.lower() + DIGITS
 
@@ -36,6 +39,7 @@ FIRST = {
     "calibrate": "Ananya Marcus Kavita Astrid Pavel Yasmin Kenji Camila Vikram Ruth Imran Elena",
     "first": "Lakshmi Gareth Nandini Freya Bogdan Samira Naoki Paloma Siddharth Esther Farhan"
     " Oksana Chinedu Mei",
+    "second": second.FIRST,
     "test": held_out.FIRST,
 }
 LAST = {
@@ -44,12 +48,14 @@ LAST = {
     " Petrova",
     "first": "Subramanian Llewellyn Deshpande Halvorsen Ionescu Rahmani Fujimoto Echeverria"
     " Bhattacharya Abernathy Siddiqui Kovalenko Eze Zhang",
+    "second": second.LAST,
     "test": held_out.LAST,
 }
 COMPANY = {
     "tune": ["Brightwell Textiles", "Northbay Foods", "Kestrel Tools"],
     "calibrate": ["Silverbrook Paper", "Larkspur Logistics", "Copperfield Glass"],
     "first": ["Amberline Ceramics", "Tideway Instruments", "Juniper Hollow Farms"],
+    "second": second.COMPANY,
     "test": held_out.COMPANY,
 }
 
@@ -241,6 +247,7 @@ WITH = {
         ("chat", "here is the login: postgres://app:{password}@db.example.com/shop and the token {key}\n"),
         ("letter", "Our client {name} asks us to pay {iban} instead of the old account.\n"),
     ],
+    "second": second.WITH,
     "test": held_out.WITH,
     "first": [
         ("letter", "Good morning {name},\nwe could not take the money from {card}, so the parcel waits here. You can reach the shop at {phone} until six.\n"),
@@ -291,6 +298,7 @@ WITHOUT = {
         ("settings", "[tool]\ntimeout = {number}\ntoken_type = bearer\nsecret_name = shop-db\nid = {id}\n"),
         ("docs", "Set `DB_PASSWORD=${{DB_PASSWORD}}` before the start. Write to info@example.com or noreply@example.com.\n"),
     ],
+    "second": second.WITHOUT,
     "test": held_out.WITHOUT,
     "first": [
         ("prose", "We baked {number} loaves before eight. {company} opens a second shop near Victoria Park, next to the Old Town Library.\n"),
@@ -313,6 +321,7 @@ WITHOUT = {
 MARKED = {
     "tune": ["CONFIDENTIAL\n\n{body}", "{body}\n{company} | Confidential | Page {number}\n", "Classification: Restricted\n{body}", "{body}\nFor internal use only\n"],
     "calibrate": ["Strictly Confidential\n{body}", "**Sensitivity: Confidential**\n\n{body}", "{body}\nPage {number} of 80 - Company Confidential\n", "Internal use only\n\n{body}"],
+    "second": second.MARKED,
     "test": held_out.MARKED,
     "first": ["{company} - Private and Confidential\n\n{body}", "{body}\n\n\u00a9 2026 {company}. Confidential. Not for distribution.\n", "Document classification: Highly confidential\nOwner: Finance\n{body}", "{body}\nThis report is confidential and belongs to {company}.\n", "* INTERNAL USE ONLY *\n{body}", "RESTRICTED\n{body}\nRESTRICTED\n"],
 }  # fmt: skip
