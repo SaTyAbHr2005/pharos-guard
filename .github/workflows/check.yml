@@ -37,6 +37,7 @@ jobs:
       - run: npm ci --ignore-scripts
         working-directory: dashboard
       - run: python scripts/get_cedar.py
+      - run: python scripts/get_agentdojo.py
       - run: python scripts/get_model.py
       - run: python scripts/check.py
       - name: Go tests with the race detector
