@@ -35,6 +35,8 @@ with guard.session():
         print(stopped.message.what, stopped.message.why, stopped.message.next)
 ```
 
+`str(stopped)` has the same text and, when somebody can approve the action, the address of the page. It is in `stopped.approval` as well.
+
 It works the same for `async` functions. You say what a function does, and the policies decide. If you state the wrong effects, the policies decide about something else, and Pharos cannot find that out.
 
 | Effects | |

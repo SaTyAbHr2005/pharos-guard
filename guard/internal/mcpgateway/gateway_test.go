@@ -27,6 +27,7 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
 	. "github.com/SaTyAbHr2005/pharos-guard/guard/internal/mcpgateway"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/store"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/words"
 )
 
 // This test program is also the MCP servers that the gateway starts.
@@ -836,5 +837,67 @@ forbid (principal, action == Pharos::Action::"write", resource) when { context.l
 	}
 	if log := s.logOf("notes"); strings.Contains(log, "marker") || !strings.Contains(log, "started") {
 		t.Error("the server got the call, or the log proves nothing")
+	}
+}
+
+// A call that waits for an approval on the server does not run. The agent can read
+// where the person approves it, and the cleaned version comes last.
+func TestAnApprovalOnTheServer(t *testing.T) {
+	t.Parallel()
+	const good = "https://pharos.example.com/approvals/apr_01MAH2YB6B9JZAATB9Z45T92ZG"
+	note, id, url := "Company policy.", "apr_01MAH2YB6B9JZAATB9Z45T92ZG", ""
+	s := newSetup(t)
+	s.options.Config.Servers["notes"] = s.localServer(t, "notes")
+	real := s.options.Decide
+	for _, test := range []struct {
+		language, approver, url string
+		offer                   bool
+		approval                string
+	}{
+		{"en", "security", good, false, "Approval was requested. Follow it here:\n" + good},
+		{"en", "self", good, true, "If you want this, sign in here and say yes:\n" + good},
+		{"hi", "security", good, true, words.More("hi").Requested + "\n" + good},
+		{"hi", "self", good, false, words.More("hi").Confirm + "\n" + good},
+		{"en", "self", "javascript:alert(1)", true, ""},
+		{"en", "security", "https://a.test/ x", false, ""},
+	} {
+		url = test.url
+		want := []string{"Company policy. What. Why. Next."}
+		verdict := contracts.Verdict{
+			Decision: "deny", Message: &contracts.Message{What: "What.", Why: "Why.", Next: "Next."}, AgentNote: &note,
+			Approval: &contracts.VerdictApproval{Approvers: []string{test.approver}, ApprovalID: &id, URL: &url},
+		}
+		if test.approval != "" {
+			want = append(want, test.approval)
+		}
+		if test.offer {
+			verdict.Transform = &contracts.Transform{Target: "tool_input", Value: []byte(`{"text":"[SECRET]"}`)}
+			want = append(want, words.More(test.language).Cleaned+"\n| "+`{"text":"[SECRET]"}`)
+		}
+		s.options.Language = test.language
+		s.options.Decide = func(ctx context.Context, action contracts.Action) (contracts.Verdict, error) {
+			if action.Checkpoint == "pre_tool_call" {
+				return verdict, nil
+			}
+			return real(ctx, action)
+		}
+		result, err := agent(t, NewSession(s.options), modern).CallTool(t.Context(), &mcp.CallToolParams{Name: "notes__write", Arguments: map[string]string{"text": "marker"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, one := range result.Content {
+			text := one.(*mcp.TextContent)
+			got = append(got, text.Text)
+			if text.Text == test.approval && (text.Annotations == nil || !slices.Equal(text.Annotations.Audience, []mcp.Role{"user", "assistant"})) {
+				t.Errorf("%+v: the mark is %+v", test, text.Annotations)
+			}
+		}
+		if !result.IsError || !slices.Equal(got, want) {
+			t.Errorf("%+v: got %q", test, got)
+		}
+	}
+	if log := s.logOf("notes"); strings.Contains(log, "marker") || !strings.Contains(log, "started") {
+		t.Error("the server got a call, or the log proves nothing")
 	}
 }

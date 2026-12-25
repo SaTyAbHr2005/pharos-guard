@@ -254,7 +254,9 @@ class _ToolCall:
             if verdict["decision"] == "deny":
                 stopped = refusal(verdict)
                 approval = verdict.get("approval") or {}
-                if not self._pharos._ask or approval.get("approvers") != ["self"]:
+                # A request on the server is answered there, never by this program.
+                here = approval.get("approvers") == ["self"] and not approval.get("approval_id")
+                if not self._pharos._ask or not here:
                     raise stopped
                 self._question = {
                     "type": "pharos_approval",
@@ -268,7 +270,7 @@ class _ToolCall:
                 if stopped.cleaned is not None:
                     self._question["cleaned"] = stopped.cleaned
         except PharosBlocked as stopped:
-            answer = self._says(f"{stopped.agent_note} {stopped.message}")
+            answer = self._says(f"{stopped.agent_note} {stopped}")
             if stopped.cleaned is not None:
                 # A model never gets the artifact. The program can show it to the person.
                 answer.artifact = {"cleaned": stopped.cleaned}

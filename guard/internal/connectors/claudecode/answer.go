@@ -28,7 +28,7 @@ func Answer(message hooks.Message, verdict contracts.Verdict) ([]byte, error) {
 			// a yes runs the first one.
 			out = hooks.Reply{Specific: &hooks.Detail{Event: event, Permission: "ask", Reason: out.SystemMessage}}
 		case denied || verdict.Decision == "transform":
-			out.SystemMessage += offer
+			out.SystemMessage += hooks.Approval(message.Language, verdict) + offer
 			out.Specific = &hooks.Detail{Event: event, Permission: "deny", Reason: hooks.Note(verdict)}
 		}
 	case "UserPromptSubmit":
@@ -44,8 +44,9 @@ func Answer(message hooks.Message, verdict contracts.Verdict) ([]byte, error) {
 }
 
 // asksPerson says whether the person at the keyboard may confirm. While a skill
-// loads, Claude Code cannot ask.
+// loads, Claude Code cannot ask. A request on the server is answered there: a yes
+// here would run the action without it.
 func asksPerson(event string, verdict contracts.Verdict) bool {
-	return event == "PreToolUse" && verdict.Approval != nil &&
+	return event == "PreToolUse" && verdict.Approval != nil && verdict.Approval.ApprovalID == nil &&
 		len(verdict.Approval.Approvers) == 1 && verdict.Approval.Approvers[0] == "self"
 }

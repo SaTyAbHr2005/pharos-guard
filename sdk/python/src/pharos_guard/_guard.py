@@ -4,6 +4,7 @@ import functools
 import inspect
 import json
 import logging
+import re
 import threading
 import time
 import unicodedata
@@ -24,6 +25,12 @@ F = TypeVar("F", bound=Callable[..., Any])
 _READS = ("read", "fetch_external")
 _MAX_NAME = 256
 _MAX_CLEANED = 8000  # as much as the other connectors show
+_MAX_ADDRESS = 500
+# A plain web address, by the same rule as in guard/internal/connectors/hooks/answer.go.
+_ADDRESS = re.compile(
+    r"[Hh][Tt][Tt][Pp][Ss]?://([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?"
+    r"([/?#][A-Za-z0-9._~:/?#@!$&'()*+,;=%\[\]-]*)?"
+)
 _log = logging.getLogger("pharos_guard")
 _NOTE = "Company policy stopped this action. Do not try another way. Tell the user what happened."
 
@@ -40,6 +47,23 @@ class Message:
         """Return all three parts as one text."""
         return f"{self.what} {self.why} {self.next}"
 
+
+@dataclass(frozen=True)
+class Approval:
+    """A request on the server. A person opens `url`, signs in and decides there."""
+
+    url: str
+    expires_at: str | None
+    approvers: tuple[str, ...]  # ("self",), or the groups that must all approve
+
+    def __str__(self) -> str:
+        """Return the text that stands below the message."""
+        return f"{_CONFIRM if self.approvers == ('self',) else _REQUESTED}\n{self.url}"
+
+
+# As in guard/internal/words/en.json.
+_REQUESTED = "Approval was requested. Follow it here:"
+_CONFIRM = "If you want this, sign in here and say yes:"
 
 # These texts are in docs/contracts.md, section 11.
 NOT_RUNNING = Message(
@@ -74,6 +98,7 @@ class PharosBlocked(Exception):  # noqa: N818 - the name is part of the contract
 
     `cleaned` holds the arguments without a password or key, when Pharos would allow them.
     It is for the person to look at. Nothing runs it, and it is not in the text of the error.
+    `approval` says where a person can approve the action. It is in the text of the error.
     """
 
     def __init__(
@@ -82,12 +107,14 @@ class PharosBlocked(Exception):  # noqa: N818 - the name is part of the contract
         agent_note: str = _NOTE,
         reason_code: str = "",
         cleaned: dict[str, Any] | None = None,
+        approval: Approval | None = None,
     ) -> None:
-        super().__init__(str(message))
+        super().__init__(f"{message}\n\n{approval}" if approval else str(message))
         self.message = message
         self.agent_note = agent_note
         self.reason_code = reason_code
         self.cleaned = cleaned
+        self.approval = approval
 
 
 class Does:
@@ -409,6 +436,17 @@ def _hides(value: Any) -> bool:
     )
 
 
+def _approval(verdict: dict[str, Any]) -> Approval | None:
+    """Return the request on the server, or nothing when there is none that can be shown."""
+    given = verdict.get("approval") or {}
+    url = given.get("url")
+    if verdict["decision"] != "deny" or not given.get("approval_id") or not isinstance(url, str):
+        return None
+    if len(url) > _MAX_ADDRESS or not _ADDRESS.fullmatch(url):
+        return None
+    return Approval(url, given.get("expires_at"), tuple(given["approvers"]))
+
+
 def refusal(verdict: dict[str, Any]) -> PharosBlocked:
     """Return the error for a verdict that stops a call."""
     message = Message(**verdict["message"]) if verdict.get("message") else NOT_RUNNING
@@ -420,7 +458,7 @@ def refusal(verdict: dict[str, Any]) -> PharosBlocked:
     ):
         cleaned = None
     note = verdict.get("agent_note") or _NOTE
-    return PharosBlocked(message, note, verdict["reason_code"], cleaned)
+    return PharosBlocked(message, note, verdict["reason_code"], cleaned, _approval(verdict))
 
 
 def outcome(value: Any, failed: bool, start: float) -> dict[str, Any] | None:

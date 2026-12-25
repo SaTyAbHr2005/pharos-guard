@@ -84,6 +84,10 @@ func (s *Session) call(ctx context.Context, server *upstream, tool string, reque
 		input = before.Transform.Value
 	case before.Decision != "allow":
 		result := refusal(before)
+		if approval := strings.TrimPrefix(hooks.Approval(s.Language, before), "\n\n"); approval != "" {
+			// For the person, but the agent has to pass it on. Only a person who signs in can open it.
+			result.Content = append(result.Content, &mcp.TextContent{Text: approval, Annotations: &mcp.Annotations{Audience: []mcp.Role{"user", "assistant"}}})
+		}
 		if offer := strings.TrimPrefix(hooks.Offer(s.Language, before, action.Tool), "\n\n"); offer != "" {
 			// Marked for the person. An agent that ignores the mark finds no order in it.
 			result.Content = append(result.Content, &mcp.TextContent{Text: offer, Annotations: &mcp.Annotations{Audience: []mcp.Role{"user"}}})

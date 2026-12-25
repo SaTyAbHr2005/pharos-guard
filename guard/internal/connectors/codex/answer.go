@@ -23,6 +23,11 @@ func Answer(message hooks.Message, verdict contracts.Verdict) ([]byte, error) {
 			if out.SystemMessage != "" {
 				reason += " " + out.SystemMessage
 			}
+			// The agent may read the address of the request as well. Only a person who
+			// signs in can open it, and Pharos takes no yes from a device.
+			approval := hooks.Approval(message.Language, verdict)
+			reason += approval
+			out.SystemMessage += approval
 			out.SystemMessage += hooks.Offer(message.Language, verdict, message.Action.Tool) // only for the person
 			out.Specific = &hooks.Detail{Event: message.Event, Permission: "deny", Reason: reason}
 			break

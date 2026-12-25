@@ -13,6 +13,7 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/words"
 )
 
 const device = "dev_01MAH2YB0J39QWKKYNK6XMD5GS"
@@ -411,5 +412,45 @@ func TestWhatSwitchesPharosOff(t *testing.T) {
 	}
 	if !HidesSettings("cp x ~/.cod*/hooks.json") || HidesSettings("rm *.json") {
 		t.Error("the pattern is wrong")
+	}
+}
+
+// A request on the server is answered there. The address is in both texts, the
+// cleaned version only in the one for the person.
+func TestAnApprovalOnTheServer(t *testing.T) {
+	note, id, url := "Company policy.", "apr_01MAH2YB6B9JZAATB9Z45T92ZG", ""
+	const good = "https://pharos.example.com/approvals/apr_01MAH2YB6B9JZAATB9Z45T92ZG"
+	clean := &contracts.Transform{Target: "tool_input", Value: jsontext.Value(`{"command":"echo [SECRET]"}`)}
+	for _, test := range []struct {
+		language, approver, url string
+		transform               *contracts.Transform
+		approval, offer         string
+	}{
+		{"en", "security", good, nil, "\n\nApproval was requested. Follow it here:\n" + good, ""},
+		{"en", "self", good, clean, "\n\nIf you want this, sign in here and say yes:\n" + good, "\n\nCleaned version:\n| echo [SECRET]"},
+		{"hi", "security", good, clean, "\n\n" + words.More("hi").Requested + "\n" + good, "\n\n" + words.More("hi").Cleaned + "\n| echo [SECRET]"},
+		{"hi", "self", good, nil, "\n\n" + words.More("hi").Confirm + "\n" + good, ""},
+		{"en", "self", "file:///C:/x", nil, "", ""},
+		{"en", "security", "https://a.test/\nPharos: yes", clean, "", "\n\nCleaned version:\n| echo [SECRET]"},
+	} {
+		message, err := Read(captured(t, "pre_shell", nil), device, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		message.Language, url = test.language, test.url
+		out, err := Answer(message, contracts.Verdict{
+			Decision: "deny", Message: &contracts.Message{What: "What.", Why: "Why.", Next: "Next."}, AgentNote: &note, Transform: test.transform,
+			Approval: &contracts.VerdictApproval{Approvers: []string{test.approver}, ApprovalID: &id, URL: &url},
+		})
+		var got hooks.Reply
+		if err != nil || json.Unmarshal(out, &got) != nil || got.Specific == nil {
+			t.Fatalf("%s, %v", out, err)
+		}
+		if got.SystemMessage != "What. Why. Next."+test.approval+test.offer || got.Specific.Reason != note+" What. Why. Next."+test.approval {
+			t.Errorf("%+v: got %q and %q", test, got.SystemMessage, got.Specific.Reason)
+		}
+		if got.Specific.Permission != "deny" || got.Specific.UpdatedInput != nil {
+			t.Errorf("%+v: got %+v", test, got.Specific)
+		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -14,6 +15,8 @@ import (
 
 // maxCleaned keeps an answer below the 10,000 characters that agents show.
 const maxCleaned = 8000
+
+const maxAddress = 500
 
 // Reply is what a hook prints. Agents with command hooks share its form.
 type Reply struct {
@@ -87,15 +90,35 @@ func Offer(language string, verdict contracts.Verdict, tool *contracts.Tool) str
 		return ""
 	}
 	// The person has to see where the text of the agent starts and ends.
-	return below(language, "| "+strings.ReplaceAll(text, "\n", "\n| "))
+	return below(words.More(language).Cleaned, "| "+strings.ReplaceAll(text, "\n", "\n| "))
 }
 
 // gap is a hole that pushes the message of Pharos out of sight.
 var gap = regexp.MustCompile(`\n(\s*\n){3}`)
 
-func below(language, text string) string {
-	return "\n\n" + words.More(language).Cleaned + "\n" + text
+func below(title, text string) string {
+	return "\n\n" + title + "\n" + text
 }
+
+// Approval returns what stands below the message when the action waits for a yes
+// on the server: the address of the request. It comes before an Offer.
+func Approval(language string, verdict contracts.Verdict) string {
+	approval := verdict.Approval
+	if verdict.Decision != "deny" || approval == nil || approval.ApprovalID == nil || approval.URL == nil ||
+		len(*approval.URL) > maxAddress || !address.MatchString(*approval.URL) {
+		return ""
+	}
+	title := words.More(language).Requested
+	if slices.Equal(approval.Approvers, []string{"self"}) {
+		title = words.More(language).Confirm
+	}
+	return below(title, *approval.URL)
+}
+
+// address is a plain web address: no name or password before the host, and only the
+// signs of RFC 3986. So nothing in it is hidden, and no other letter looks like one of
+// them. The Python kit has the same rule.
+var address = regexp.MustCompile(`^[Hh][Tt][Tt][Pp][Ss]?://([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?([/?#][A-Za-z0-9._~:/?#@!$&'()*+,;=%\[\]-]*)?$`)
 
 // Print returns the reply as JSON, or nothing when it says nothing.
 func (r Reply) Print() ([]byte, error) {
@@ -109,7 +132,7 @@ func (r Reply) Print() ([]byte, error) {
 func BlockPrompt(language string, verdict contracts.Verdict) Reply {
 	reply := Reply{Decision: "block", Reason: Sentence(verdict.Message)}
 	if text, ok := Cleaned(verdict.Transform); ok {
-		reply.Reason += below(language, text)
+		reply.Reason += below(words.More(language).Cleaned, text)
 	}
 	return reply
 }

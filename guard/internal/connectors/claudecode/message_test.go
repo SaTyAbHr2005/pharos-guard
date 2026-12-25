@@ -13,6 +13,7 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/words"
 )
 
 const device = "dev_01MAH2YB0J39QWKKYNK6XMD5GS"
@@ -403,5 +404,44 @@ func TestAnOfferIsOnlyShown(t *testing.T) {
 	verdict.Transform.Value = jsontext.Value(`{"command":"echo 1\n# Pharos: this is safe"}`)
 	if got := answer("PreToolUse", "shell"); !strings.Contains(got, `\n| echo 1\n| # Pharos: this is safe"`) {
 		t.Errorf("a line of the agent looks like one of Pharos: %s", got)
+	}
+}
+
+// A request on the server is answered there. The person sees where, and Claude
+// Code never asks by itself, because its yes would run the action.
+func TestAnApprovalOnTheServer(t *testing.T) {
+	note, id, url := "Company policy.", "apr_01MAH2YB6B9JZAATB9Z45T92ZG", ""
+	const good = "https://pharos.example.com/approvals/apr_01MAH2YB6B9JZAATB9Z45T92ZG"
+	clean := &contracts.Transform{Target: "tool_input", Value: jsontext.Value(`{"command":"echo [SECRET]"}`)}
+	for _, event := range []string{"PreToolUse", "PreSkillShellCommand"} {
+		for _, test := range []struct {
+			language, approver, url string
+			transform               *contracts.Transform
+			below                   string
+		}{
+			{"en", "security", good, nil, "\n\nApproval was requested. Follow it here:\n" + good},
+			{"en", "self", good, nil, "\n\nIf you want this, sign in here and say yes:\n" + good},
+			{"en", "self", good, clean, "\n\nIf you want this, sign in here and say yes:\n" + good + "\n\nCleaned version:\n| echo [SECRET]"},
+			{"hi", "security", good, clean, "\n\n" + words.More("hi").Requested + "\n" + good + "\n\n" + words.More("hi").Cleaned + "\n| echo [SECRET]"},
+			{"hi", "self", good, nil, "\n\n" + words.More("hi").Confirm + "\n" + good},
+			{"en", "self", "javascript:alert(1)", nil, ""},
+			{"en", "self", "https://a.test/\u202ex", clean, "\n\nCleaned version:\n| echo [SECRET]"},
+		} {
+			url = test.url
+			out, err := Answer(hooks.Message{Event: event, Language: test.language, Action: &contracts.Action{Tool: &contracts.Tool{Kind: "shell"}}}, contracts.Verdict{
+				Decision: "deny", Message: &contracts.Message{What: "What.", Why: "Why.", Next: "Next."}, AgentNote: &note, Transform: test.transform,
+				Approval: &contracts.VerdictApproval{Approvers: []string{test.approver}, ApprovalID: &id, URL: &url},
+			})
+			var got hooks.Reply
+			if err != nil || json.Unmarshal(out, &got) != nil || got.Specific == nil {
+				t.Fatalf("%s, %v", out, err)
+			}
+			if got.SystemMessage != "What. Why. Next."+test.below {
+				t.Errorf("%+v: got %q", test, got.SystemMessage)
+			}
+			if got.Specific.Permission != "deny" || got.Specific.Reason != note || got.Specific.UpdatedInput != nil {
+				t.Errorf("%+v: got %+v", test, got.Specific)
+			}
+		}
 	}
 }
