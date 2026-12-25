@@ -9,3 +9,6 @@ b33c1c618027a580a71c63112fe3de6d0dd4ce64:server/tests/test_detect_code.py:curl-a
 # An example UUID as a made-up client secret, and an empty place in a template.
 66c2ebeb1fe501c9d3bb4d51fe1db8c863d78545:guard/internal/leaks/testdata/cases.json:generic-api-key:120
 205b67776b8aaa07790637634c6d1c02fed83ff6:server/evals/texts.py:curl-auth-user:241
+# SHA-256 fingerprints of the public tokenizer.json files of two models.
+96c27a81c4231b18284df105d204e959adc2a5db:server/evals/injection.py:generic-api-key:30
+96c27a81c4231b18284df105d204e959adc2a5db:server/evals/injection.py:generic-api-key:38
