@@ -160,11 +160,12 @@ async def _connect(
             outside.database.company(tenant_id) as connection,
         ):
             result = await accounts.connect(connection, tenant_id, *user, code)
+            person = await accounts.name_of(connection, tenant_id, *user[:2])
     except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError) as problem:
         _log.error("no account was connected: %s", type(problem).__name__)
         result = "away"
     if result == "connected":
-        answer = {"response_action": "update", "view": slack.connected_view()}
+        answer = {"response_action": "update", "view": slack.connected_view(person)}
     else:
         words = _WRONG.get(result, _AWAY)
         answer = {"response_action": "errors", "errors": {slack.CODE_BLOCK: words}}
@@ -218,7 +219,10 @@ async def _press(
         except SendError:  # it only works for 3 seconds
             await tell("Pharos could not ask for your code. Press the button again.")
             raise
-    message = slack.write(from_answer(found), outside.chat, settings.details, None)
+    # Several groups can share a channel. The buttons stay for one that still has to decide.
+    done = {one["approver"] for one in found["decisions"]}
+    group = next((one for one in found["approvers"] if one not in done), None)
+    message = slack.write(from_answer(found), outside.chat, settings.details, group)
     await outside.slack.replace(answer_at, message)
 
 

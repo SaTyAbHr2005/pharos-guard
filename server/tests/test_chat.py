@@ -253,6 +253,16 @@ def test_a_long_text_fits_and_nobody_decides_about_a_part(tmp_path):
         assert size < 28_000
 
 
+def test_nobody_decides_about_what_the_edge_has_shortened(tmp_path):
+    chat = read(tmp_path, {})
+    path = {"kind": "path", "value": "C:/" + "x" * 160, "labels": []}
+    for short in (
+        request_with(summary="Delete C:/a. Delete C:/b. And more."),
+        request_with(effects=[{"type": "delete", "certainty": "exact", "target": path}]),
+    ):
+        assert buttons_of(slack.write(short, chat, True, "security")) == [slack.OPEN]
+
+
 def test_who_decided(tmp_path):
     chat = read(tmp_path, {})
     one, two = ("security", "Sam <!here>", "approved"), ("legal", "Ada", "rejected")
@@ -421,6 +431,7 @@ def api(tmp_path, monkeypatch):
     _add_errors(app)
     made = SimpleNamespace(outside=outside, services=services, decided=[], tried=[])
     made.problem, made.status, made.connects = None, "approved", "connected"
+    made.approvers = ["security"]
 
     async def person_of(_, tenant_id, team_id, slack_user_id):
         if slack_user_id == "U0OLD":
@@ -441,6 +452,7 @@ def api(tmp_path, monkeypatch):
             "agent": "codex",
             "effects": [{"type": "send_external", "certainty": "exact"}],
             "message": {"what": "a", "why": "b", "next": "c"},
+            "approvers": made.approvers,
             "decisions": [{"approver": "security", "person": by, "decision": decision}],
         }
 
@@ -451,6 +463,11 @@ def api(tmp_path, monkeypatch):
         return made.connects
 
     monkeypatch.setattr(accounts, "person_of", person_of)
+
+    async def name_of(*_):
+        return "New Person"
+
+    monkeypatch.setattr(accounts, "name_of", name_of)
     monkeypatch.setattr(accounts, "connect", connect)
     monkeypatch.setattr(approvals, "decide", decide)
     with TestClient(app, raise_server_exceptions=False) as client:
@@ -511,10 +528,11 @@ def test_a_decision(api, action, decision):
 
 
 def test_other_groups_still_have_to_decide(api):
-    api.status = "pending"
+    api.status, api.approvers = "pending", ["it", "security"]
     send(api, press())
     content = api.services.asked[0][2]
-    assert buttons_of(content) == [slack.OPEN]
+    # The other group can be in the same channel, so its buttons stay.
+    assert buttons_of(content) == [slack.APPROVE, slack.REJECT, slack.OPEN]
     assert words_of(content)[-1].endswith("Other groups still have to decide.")
 
 
@@ -635,7 +653,7 @@ def submit(code="ABCD-EFGH-JKMN", **more):
 def test_a_code_in_the_dialog(api):
     answer = send(api, submit()).json()
     assert answer["response_action"] == "update"
-    assert "submit" not in answer["view"]
+    assert "submit" not in answer["view"] and "as New Person." in json.dumps(answer)
     assert api.tried == [(ACME, "T0ACME", "U0NEW", "new.person", "ABCD-EFGH-JKMN")]
     for outcome, words in {
         "wrong": "wrong or too old",

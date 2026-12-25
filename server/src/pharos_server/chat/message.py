@@ -37,6 +37,8 @@ _KINDS = {
     "read": "read something",
 }
 MARK = " [cut]"
+_MORE = " And more."
+_MOST_SHOWN = 160  # characters of one target
 _HIDDEN = ("Cc", "Cf", "Cs", "Co")  # control, reading direction, half and private characters
 _JOINERS = "\u200c\u200d"  # Hindi and other languages need them
 
@@ -106,6 +108,17 @@ def clean(text: Any, most: int) -> str:
         for one in " ".join(text.split())
     )
     return line if len(line) <= most else line[: most - len(MARK)] + MARK
+
+
+def is_whole(request: Request) -> bool:
+    """Say whether the summary names everything. The edge shortens a long one.
+
+    See summary and shown in guard/internal/edge/approval.go.
+    """
+    targets = [(one.get("target") or {}).get("value") for one in request.effects]
+    return not request.summary.endswith((_MORE, MARK)) and not any(
+        isinstance(one, str) and len(one) > _MOST_SHOWN for one in targets
+    )
 
 
 def headline(request: Request) -> str:

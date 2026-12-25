@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from .config import Chat, SlackSettings
-from .message import MARK, Request, details, headline, result
+from .message import MARK, Request, details, headline, is_whole, result
 from .web import SendError, post
 
 APPROVE, REJECT, OPEN = "pharos_approve", "pharos_reject", "pharos_open"
@@ -66,7 +66,8 @@ def write(request: Request, chat: Chat, with_details: bool, group: str | None) -
     decided = request.status != "pending" or any(one[0] == group for one in request.decisions)
     texts = [_plain(line) for line in ([*lines, over] if over else lines)]
     buttons = [_button(OPEN, "Open the page", url=chat.page(request.approval_id))]
-    whole = not any(one["text"].endswith(MARK) for one in texts)  # nobody decides about a part
+    # Nobody decides about a part.
+    whole = is_whole(request) and not any(one["text"].endswith(MARK) for one in texts)
     if with_details and group and not decided and whole:
         value = request.approval_id
         buttons = [
@@ -109,9 +110,12 @@ def connect_view(chat: Chat) -> dict[str, Any]:
     }
 
 
-def connected_view() -> dict[str, Any]:
-    """Return what the dialog says at the end."""
-    words = "Your account is connected. Nothing was decided yet. Press the button again."
+def connected_view(name: str) -> dict[str, Any]:
+    """Return what the dialog says at the end. The name shows when a code was not the own one."""
+    words = (
+        f"This Slack account now decides as {name}. If that is not you, remove it in the "
+        "dashboard. Nothing was decided yet. Press the button again."
+    )
     return {
         "type": "modal",
         "title": _plain("Connect with Pharos"),

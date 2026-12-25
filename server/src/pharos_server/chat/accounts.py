@@ -112,6 +112,18 @@ async def connect(
     return "connected"
 
 
+async def name_of(connection: Any, tenant_id: str, team_id: str, slack_user_id: str) -> str:
+    """Return the name of the person with this account, or an empty text."""
+    name = await connection.fetchval(
+        """SELECT person.name FROM chat_accounts JOIN users AS person USING (tenant_id, user_id)
+           WHERE tenant_id = $1 AND team_id = $2 AND slack_user_id = $3""",
+        tenant_id,
+        team_id,
+        slack_user_id,
+    )
+    return clean(name, 100)
+
+
 async def person_of(
     connection: Any, tenant_id: str, team_id: str, slack_user_id: str
 ) -> Person | None:

@@ -1118,6 +1118,7 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
 | `self` | Only the person who asked |
 
 - **Only a token that the login service made for the dashboard can decide**, or connect a Slack account. `PHAROS_DECISION_CLIENTS` has its name. Everything else is a 403. The reason: an agent can open the sign-in of `pharos-edge` in the browser of the person, and get a token without a password when the person is still signed in there. The dashboard has a secret at the login service, so nobody else can ask for its tokens.
+- A group is found by its name only. So each name that a policy uses must exist once at the login service. With Keycloak, a group inside another one has the same name when `full.path` is off.
 - 404 for everybody else, also when the request exists. 409 when it is not pending any more, or when all groups of this person have decided.
 - One rejection rejects the request. It is approved when every group has approved. `expires_at` is then `approval_use_hours` later.
 - Showing a request of somebody else and deciding are written to `access_log`.
@@ -1141,7 +1142,7 @@ The channels are in a file that `PHAROS_CHAT_FILE` names. It holds passwords, so
 | `details` | The message holds |
 |---|---|
 | `false`, and when left out | Who asks, which agent, the kind of the action, and a button that opens the page. Nothing that names a file, an address or a customer |
-| `true` | Also the summary and the message of the policy. In Slack, it has the buttons Approve and Reject as well, because now there is enough to decide |
+| `true` | Also the summary and the message of the policy. In Slack, it has the buttons Approve and Reject as well, because now there is enough to decide. Not when the action is too long to be shown completely |
 
 **Deciding in Slack:** the account in Slack has to be connected with the person first. The person signs in to the dashboard and gets a code, which works once and for 10 minutes. The first press on a button in Slack asks for that code. In this direction nobody can be tricked into connecting the account of somebody else. The rules for who may decide are the same. The groups of the person must be from a sign-in in the last 7 days, otherwise the answer is to sign in again. After a decision, the buttons disappear from the message.
 
