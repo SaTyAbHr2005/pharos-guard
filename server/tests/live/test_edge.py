@@ -96,6 +96,8 @@ class Machine:
         """Give the edge one of the recorded messages, or one with another command."""
         message = json.loads((MESSAGES / f"{name}.json").read_text(encoding="utf-8"))["message"]
         message["session_id"] = session
+        # The recorded folder is C:/..., and on Linux a path like /tmp/x would be nowhere.
+        message["cwd"] = str(self.folder.parent)
         if command is not None:
             message["tool_input"] = {"command": command}
         if shows is not None:
