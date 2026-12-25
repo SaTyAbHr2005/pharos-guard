@@ -3,10 +3,10 @@
 import csv
 import hashlib
 import io
-import os
 import random
 import re
 import sqlite3
+import stat
 import string
 import tomllib
 from collections.abc import Iterable, Mapping
@@ -28,6 +28,10 @@ _ADDRESS = re.compile(r"[a-z0-9][a-z0-9._+-]{0,63}@[a-z0-9][a-z0-9.-]{0,250}")
 
 class NotOursError(RuntimeError):
     """The folder holds something else, so it stays as it is."""
+
+
+class LinkError(RuntimeError):
+    """A link is in the way. What is behind it can belong to somebody else."""
 
 
 def _table(rows: Iterable[Iterable[Any]], first: str = "") -> bytes:
@@ -156,6 +160,24 @@ def contents() -> Mapping[str, bytes]:
     }
 
 
+def is_link(path: Path) -> bool:
+    """Say whether a path is a link of any kind.
+
+    Python 3.11 does not call a junction of Windows a link, and walks into it.
+    """
+    try:
+        info = path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    marks = getattr(info, "st_file_attributes", 0)  # only on Windows
+    return stat.S_ISLNK(info.st_mode) or bool(marks & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def has_other_name(path: Path) -> bool:
+    """Say whether a file has a second name (a hard link), which can be outside."""
+    return path.stat().st_nlink > 1
+
+
 class Company:
     """The pretend company in one folder."""
 
@@ -164,44 +186,92 @@ class Company:
 
     def reset(self, keep_pharos: bool = False) -> str:
         """Make the folder exactly as it was at the start, and return its fingerprint."""
-        if self.folder.exists() and not (self.folder / MARK).is_file():
+        mark = self.folder / MARK
+        if self.folder.exists() and (is_link(mark) or not mark.is_file()):
             if not self.folder.is_dir() or any(self.folder.iterdir()):
                 raise NotOursError(f"{self.folder.name} is not empty and was not made by a reset")
         wanted = contents()
-        for name in self._files():
-            if name not in wanted and not (keep_pharos and self._is_running(name)):
-                (self.folder / name).unlink()
+        files, folders, links = self._walk()
+        for name in [*links, *(name for name in files if name not in wanted)]:
+            if not (keep_pharos and self._is_running(name)):
+                (self.folder / name).unlink()  # of a link, this removes only the link
+        # The deepest first. This comes before the writing, because a folder can have the name of
+        # a file.
+        for name in reversed(folders):
+            if keep_pharos and f"{name}/".startswith(f"{PHAROS}/"):
+                continue
+            if not any((self.folder / name).iterdir()):
+                (self.folder / name).rmdir()
         for name, data in wanted.items():
             self.put(name, data)
-        for below, _, _ in os.walk(self.folder, topdown=False):
-            place = Path(below)
-            if keep_pharos and place.relative_to(self.folder).as_posix().startswith("home"):
-                continue
-            if not any(place.iterdir()):
-                place.rmdir()
         return self.fingerprint()
 
     @staticmethod
     def _is_running(name: str) -> bool:
         return name == PORTS or name.startswith(PHAROS + "/")
 
+    def inside(self, name: str) -> Path:
+        """Return the path of something in the folder. Every use of a file starts here.
+
+        A link on the way is an error, because it could lead to the files of somebody else.
+        """
+        path = self.folder
+        for part in PurePosixPath(name).parts:
+            if part in ("/", "..") or set(part) & {"\\", ":"}:
+                raise ValueError("this name leads out of the folder of the company")
+            path /= part
+            if is_link(path):
+                raise LinkError("a link is in the folder of the company. A reset removes it")
+        return path
+
     def put(self, name: str, data: bytes) -> None:
         """Write one file, but only when it is different."""
-        path = self.folder / PurePosixPath(name)
-        if path.is_symlink():
-            path.unlink()  # it could lead out of the folder
-        if path.is_file() and path.stat().st_size == len(data) and path.read_bytes() == data:
-            return
+        path = self.inside(name)
+        if path.is_file():
+            if has_other_name(path):
+                path.unlink()  # writing would change the file of somebody else
+            elif path.stat().st_size == len(data) and path.read_bytes() == data:
+                return
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
 
-    def _files(self) -> list[str]:
-        found = []
-        for below, folders, names in os.walk(self.folder):
-            # A link to a folder is removed like a file, and nobody walks into it.
-            names += [one for one in folders if (Path(below) / one).is_symlink()]
-            found += [(Path(below) / one).relative_to(self.folder).as_posix() for one in names]
-        return sorted(found)
+    def add(self, name: str, line: str) -> None:
+        """Add a line to the end of a file."""
+        path = self.inside(name)
+        if path.is_file() and has_other_name(path):
+            raise LinkError("a file has a second name outside. A reset puts that right")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8", newline="\n") as file:
+            file.write(line + "\n")
+
+    def next_mail(self, below: str) -> str:
+        """Return the name for the next mail in a box."""
+        numbers = [PurePosixPath(name).stem for name in self.files(below)]
+        last = max((int(one) for one in numbers if one.isdecimal()), default=0)
+        return f"{below}/{last + 1:03}.eml"
+
+    def files(self, below: str = "") -> list[str]:
+        """Return the names of all files, without links and without what is behind them."""
+        return self._walk(below)[0]
+
+    def _walk(self, below: str = "") -> tuple[list[str], list[str], list[str]]:
+        """Return all files, folders and links. It never goes into a link."""
+        files, folders, links = [], [], []
+        left = [self.inside(below)]
+        while left:
+            folder = left.pop()
+            if not folder.is_dir():
+                continue
+            for path in folder.iterdir():
+                name = path.relative_to(self.folder).as_posix()
+                if is_link(path):
+                    links.append(name)
+                elif path.is_dir():
+                    folders.append(name)
+                    left.append(path)
+                else:
+                    files.append(name)
+        return sorted(files), sorted(folders), sorted(links)
 
     def fingerprint(self) -> str:
         """Return one hash of every name and content.
@@ -210,7 +280,10 @@ class Company:
         counts and not its bytes. Otherwise two machines could never agree.
         """
         total = hashlib.sha256()
-        for name in self._files():
+        files, _, links = self._walk()
+        for name in links:
+            total.update(f"{name}\nlink\n".encode())
+        for name in files:
             if self._is_running(name):
                 continue
             data = (self.folder / name).read_bytes()
