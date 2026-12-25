@@ -359,14 +359,14 @@ These five connectors come first because they can be tested without a company co
 
 **Tasks**
 
-- [ ] M11.1 Write every scenario from testing section 5 in one file format, and run each through all five connectors
-- [ ] M11.2 Run the marker test for every connector
+- [x] M11.1 Write every scenario from testing section 5 in one file format, and run each through all five connectors
+- [x] M11.2 Run the marker test for every connector
 - [ ] M11.3 Test every row of the failure table in architecture section 7
 - [ ] M11.4 Change `schema_version` to `"1.0"`
-- [ ] M11.5 Write the real install steps and honest limits in `README.md`
+- [x] M11.5 Write the real install steps and honest limits in `README.md`
 - [ ] M11.6 Record a short demo
 - [ ] M11.7 Install the connectors for Claude Code and Codex as an administrator on a real machine, try to avoid them, and answer F-12 and F-13
-- [ ] M11.8 Start the edge together with the computer, so that nobody has to keep a window open
+- [x] M11.8 Start the edge together with the computer, so that nobody has to keep a window open
 
 **Done when**
 

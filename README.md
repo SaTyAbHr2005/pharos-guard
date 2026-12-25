@@ -39,7 +39,17 @@ This was [tested in real sessions](docs/testing.md#4-the-marker-test) of Claude 
 
 ### Try it
 
-You need Go 1.27.5 or newer and Claude Code 2.1.332 or Codex 0.173.0 or newer. Build the program in the `guard` folder:
+You need [Git](https://git-scm.com), [Go](https://go.dev/dl/) 1.27.5 or newer, and Claude Code 2.1.332 or Codex 0.173.0 or newer. Get the code and go to the folder `guard`:
+
+```powershell
+git clone https://github.com/SaTyAbHr2005/pharos-guard.git
+```
+
+```powershell
+cd pharos-guard/guard
+```
+
+Build the program. All commands with `./bin/pharos-edge` start in this folder. Those with `py -3.11` start one folder higher:
 
 ```powershell
 go build -o bin/ ./cmd/pharos-edge
@@ -69,7 +79,13 @@ Then see how well it protects, and what happened:
 ./bin/pharos-edge events
 ```
 
-To take it back, run this. Your settings file becomes exactly what it was:
+To start Pharos each time you sign in, without a window, close the one from before and run this. It needs no administrator, and `autostart off` takes it back. **It was not tried at a real sign-in yet**, only with a pretend system:
+
+```powershell
+./bin/pharos-edge autostart on
+```
+
+To take Pharos out of the agent again, run this. Your settings file becomes exactly what it was:
 
 ```powershell
 ./bin/pharos-edge uninstall claude_code
@@ -178,8 +194,8 @@ To work without the server again, stop Pharos, delete `server.json`, `server-key
 Good to know before you start:
 
 - **While Pharos is stopped, the agents can only read.** Everything else is blocked until you start Pharos again or uninstall it.
-- Pharos does not start by itself with your computer yet.
-- Do not move the program after installing. If you do, install again.
+- Pharos starts by itself only after `pharos-edge autostart on`. Windows does not start it again when it ends with an error.
+- Do not move the program after installing. If you do, install again, and run `autostart on` again.
 - Use hooks **or** the gateway for one agent, not both. Hooks see more: the gateway only sees tools of MCP servers, and not what the agent does by itself.
 - Tools from MCP servers are blocked until you list them in `settings.json`, because Pharos cannot know what they do.
 - Codex cannot ask you from a hook, so an action that only needs your yes is blocked there. It also starts PowerShell for each hook, which costs about 0.6 seconds for each tool call.
@@ -201,6 +217,16 @@ Its answers were [compared with Cedar's own tool](docs/decisions.md#d-026-check-
 3. Policies decide, using what the action does and which data the session has already touched.
 4. The agent continues, or the person gets a clear message and a next step.
 5. The whole session can be read later as one story.
+
+## What is different for each agent
+
+The same [15 scenarios](docs/testing.md#5-stage-1-scenarios) ran through all five ways to connect an agent, with stand-ins for the agents. The decision was the same, except here:
+
+| Way | What it cannot do | What happens instead |
+|---|---|---|
+| Codex, MCP gateway, Python kit | Ask you before a risky step | The step is blocked |
+| MCP gateway, Python kit | See what you write to the agent | A password in your message is not stopped there |
+| Python kit | Meet a command that nobody can read | A function has to say what it does, or the program does not start |
 
 ## Planned agents
 
