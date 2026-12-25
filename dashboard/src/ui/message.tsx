@@ -31,8 +31,8 @@ export const Command = ({ children }: { children: string }) => (
 );
 
 /** What a page shows when the API gave no good answer. */
-export function Problem({ status, again }: { status: number; again: string }) {
-  if (status === 404 || status === 403) return <NoAccess />;
+export function Problem({ status, again, of }: { status: number; again: string; of?: string }) {
+  if (status === 404 || status === 403) return <NoAccess of={of} />;
   if (status === 422) {
     return (
       <Message
@@ -55,11 +55,11 @@ export function Problem({ status, again }: { status: number; again: string }) {
 }
 
 /** The same words for "not there" and "not yours", because the difference says something. */
-export const NoAccess = () => (
+export const NoAccess = ({ of = "session" }: { of?: string | undefined }) => (
   <Message
     title="There is nothing here for you."
     next={<Button label="Show your sessions" href="/sessions" />}
   >
-    <p>This session does not exist, or it belongs to somebody else.</p>
+    <p>This {of} does not exist, or it belongs to somebody else.</p>
   </Message>
 );

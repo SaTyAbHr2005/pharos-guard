@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Effect, PolicyWords, Step } from "@/server/api";
 import { byType, byWeight, type Entry, hasName, manyWords, reasonsOf } from "@/story";
-import { start } from "@/text";
+import { short, start } from "@/text";
 import { clock, exact } from "@/time";
 import {
   agentName,
@@ -55,7 +55,7 @@ export function StoryEntry(given: Given) {
             // biome-ignore lint/suspicious/noArrayIndexKey: the steps never move
             <li key={at}>
               <Text step={one} />
-              <Effects step={one} />
+              <StepEffects step={one} />
             </li>
           ))}
         </ul>
@@ -115,7 +115,7 @@ function OneStep({ step, at, who, zone, policies, after }: Given & { step: Step;
           <summary>{head}</summary>
           <Text step={step} />
           <Reasons reasons={reasons} />
-          <Effects step={step} />
+          <StepEffects step={step} />
           {step.labels_added.length > 0 && (
             <p className="small">
               From here on, this session has touched:{" "}
@@ -221,24 +221,60 @@ function Reasons({ reasons }: { reasons: ReturnType<typeof reasonsOf> }) {
 const MOST = 12; // effects that are seen at once
 const MORE = 28; // and after opening the list. The others are only counted
 
-function Effects({ step }: { step: Step }) {
-  if (step.effects.length === 0) return null;
-  const all = byWeight(step.effects);
+const StepEffects = ({ step }: { step: Step }) => {
+  const ran = happened(step);
+  return (
+    <Effects effects={step.effects}>
+      {(effect) => (
+        <>
+          {ran ? "" : "Would: "}
+          {effectWords(effect, ran)} <Target effect={effect} />
+          {effect.certainty !== "exact" && (
+            <span className="quiet">
+              {effect.certainty === "partial" ? ", and maybe more" : ", as far as Pharos can tell"}
+            </span>
+          )}
+        </>
+      )}
+    </Effects>
+  );
+};
+
+/** What an action does to what. The page says how one line looks. */
+export function Effects({
+  effects,
+  children,
+}: {
+  effects: Effect[];
+  children: (effect: Effect) => ReactNode;
+}) {
+  if (effects.length === 0) return null;
+  const all = byWeight(effects);
   const rest = all.slice(MOST);
   const left = byType(rest.slice(MORE));
+  const list = (some: Effect[]) => (
+    <ul className={css.effects}>
+      {some.map((effect, at) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: the effects never move
+        <li key={at}>{children(effect)}</li>
+      ))}
+    </ul>
+  );
   return (
     <>
-      <EffectList effects={all.slice(0, MOST)} ran={happened(step)} />
+      {list(all.slice(0, MOST))}
       {rest.length > 0 && (
         <details>
           <summary className="small">and {count(rest.length, "more thing")}</summary>
-          <EffectList effects={rest.slice(0, MORE)} ran={happened(step)} />
+          {list(rest.slice(0, MORE))}
           {left.length > 0 && (
             <p className="small">
               And {(rest.length - MORE).toLocaleString("en")} more:{" "}
-              {left
-                .map(([effect, number]) => `${number} × ${effectWords(effect, false)}`)
-                .join(", ")}
+              <Hostile>
+                {left
+                  .map(([effect, number]) => `${number} × ${effectWords(effect, false)}`)
+                  .join(", ")}
+              </Hostile>
             </p>
           )}
         </details>
@@ -247,39 +283,25 @@ function Effects({ step }: { step: Step }) {
   );
 }
 
-/** The beginning and the end of a very long path, and how long it is. */
-function short(value: string): string {
-  const letters = [...value];
-  if (letters.length <= 300) return value;
-  const [first, last] = [letters.slice(0, 200).join(""), letters.slice(-60).join("")];
-  return `${first} … ${last} (${letters.length.toLocaleString("en")} letters)`;
-}
-
-const EffectList = ({ effects, ran }: { effects: Effect[]; ran: boolean }) => (
-  <ul className={`${css.effects} small`}>
-    {effects.map((effect, at) => (
-      // biome-ignore lint/suspicious/noArrayIndexKey: the effects never move
-      <li key={at}>
-        {ran ? "" : "Would: "}
-        {effectWords(effect, ran)}{" "}
-        <span className={css.target}>
-          <Hostile>{short(effect.target.value)}</Hostile>
+/** The target of an effect, and what is known about it. */
+export function Target({ effect }: { effect: Effect }) {
+  const { value, labels } = effect.target;
+  const some = short(value);
+  return (
+    <>
+      <span className={css.target}>
+        <Hostile>{some}</Hostile>
+        {some !== value && ` (${[...value].length.toLocaleString("en")} letters)`}
+      </span>
+      {labels.length > 0 && (
+        <span className="quiet">
+          {" "}
+          (<Hostile>{labels.map(labelName).join(", ")}</Hostile>)
         </span>
-        {effect.target.labels.length > 0 && (
-          <span className="quiet">
-            {" "}
-            (<Hostile>{effect.target.labels.map(labelName).join(", ")}</Hostile>)
-          </span>
-        )}
-        {effect.certainty !== "exact" && (
-          <span className="quiet">
-            {effect.certainty === "partial" ? ", and maybe more" : ", as far as Pharos can tell"}
-          </span>
-        )}
-      </li>
-    ))}
-  </ul>
-);
+      )}
+    </>
+  );
+}
 
 function tookWords(milliseconds: number): string {
   if (milliseconds < 1000) return "less than a second";

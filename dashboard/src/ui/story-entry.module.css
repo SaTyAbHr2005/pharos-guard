@@ -111,6 +111,10 @@
 .effects {
   margin-top: 0.6rem;
 }
+.body .effects {
+  font-size: 0.875rem;
+  line-height: 1.43;
+}
 .target {
   font-family: var(--font-code), monospace;
 }

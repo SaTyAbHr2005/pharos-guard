@@ -37,6 +37,14 @@ export function length(from: string, to: string): string {
     : `${words(hours, "hour")} and ${words(minutes, "minute")}`;
 }
 
+/** A moment close to now, such as "09:15 today" or "09:15 on 28 December". */
+export function near(at: string, zone: string, now = Date.now()): string {
+  const away = (days: number) => weekday(new Date(now + days * 86_400_000).toISOString(), zone);
+  const name = weekday(at, zone);
+  const words = name === away(0) ? "today" : name === away(1) ? "tomorrow" : `on ${day(at, zone)}`;
+  return `${clock(at, zone)} ${words}`;
+}
+
 /** Put the sessions of one day together. They are sorted already. */
 export function byDay(sessions: SessionSummary[], zone: string): [string, SessionSummary[]][] {
   const found: [string, SessionSummary[]][] = [];

@@ -8,6 +8,7 @@ import { open } from "./cookies";
 import { settings } from "./settings";
 
 const TIME = 15_000; // milliseconds
+const SHORT = 2_000; // for what a page can do without
 
 export type Result = "ran" | "failed" | "stopped" | "asked" | "confirmed" | "unknown";
 export type Level = "protected" | "partly_protected" | "monitor_only";
@@ -52,6 +53,8 @@ export interface Step {
   decision: "allow" | "transform" | "deny" | null;
   reason_code: string | null;
   policy_ids: string[];
+  /** The request for approval that this step made or used */
+  approval_id: string | null;
   result: Result | null;
   /** The person was asked before it */
   asked: boolean;
@@ -99,6 +102,57 @@ export interface ReportList {
   next_cursor: string | null;
 }
 
+export type Decision = "approved" | "rejected";
+
+/** A request to allow one exact action once. */
+export interface Approval {
+  approval_id: string;
+  status: "pending" | "approved" | "used" | "rejected" | "expired";
+  person: { id: string; name: string };
+  session_id: string;
+  action_id: string;
+  summary: string;
+  agent: string;
+  tool: Step["tool"];
+  effects: Effect[];
+  /** What the session had seen before */
+  labels: string[];
+  message: { what: string; why: string; next: string } | null;
+  policies: { id: string; title: string }[];
+  /** All of these groups have to agree. ["self"] is the person who asked */
+  approvers: string[];
+  decisions: {
+    approver: string;
+    person: { id: string; name: string };
+    decision: Decision;
+    reason: string | null;
+    decided_at: string;
+    from: "dashboard" | "slack";
+  }[];
+  requested_at: string;
+  expires_at: string;
+  used_at: string | null;
+  may_decide: boolean;
+}
+
+export interface ApprovalList {
+  approvals: Approval[];
+  /** How many requests the reader can decide now */
+  open: number;
+  next_cursor: string | null;
+}
+
+export interface ChatAccount {
+  /** The company has set Slack up */
+  available: boolean;
+  slack: { name: string; connected_at: string } | null;
+}
+
+export interface ChatCode {
+  code: string;
+  expires_at: string;
+}
+
 export interface Story {
   session: SessionSummary;
   steps: Step[];
@@ -136,9 +190,14 @@ const get = <T>(path: string, query: Query = {}, reason?: string) =>
   call<T>("GET", path, { query, reason });
 
 async function call<T>(
-  method: "GET" | "POST" | "PATCH",
+  method: "GET" | "POST" | "PATCH" | "DELETE",
   path: string,
-  { query = {}, reason, body }: { query?: Query; reason?: string | undefined; body?: object },
+  {
+    query = {},
+    reason,
+    body,
+    time = TIME,
+  }: { query?: Query; reason?: string | undefined; body?: object; time?: number },
 ): Promise<Answer<T>> {
   const jar = await cookies();
   const session = await open("session", (name) => jar.get(name)?.value);
@@ -158,9 +217,10 @@ async function call<T>(
       headers,
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(TIME),
+      signal: AbortSignal.timeout(time),
     });
     status = answer.status;
+    if (status === 204) return { ok: true, value: undefined as T }; // it has no body
     if (answer.ok) return { ok: true, value: (await answer.json()) as T };
   } catch {
     // The reason can hold the address, and the address says what somebody looks at.
@@ -189,3 +249,27 @@ export const sendReport = (session_id: string, action_id: string, note: string |
   call<OwnReport>("POST", "/reports", { body: { session_id, action_id, note } });
 export const answerReport = (id: string, result: ReportResult) =>
   call<Report>("PATCH", `/reports/${encodeURIComponent(id)}`, { body: { result } });
+
+export const getApprovals = (query: Query) => get<ApprovalList>("/approvals", query);
+export const getApproval = (id: string) => get<Approval>(`/approvals/${encodeURIComponent(id)}`);
+export const sendDecision = (id: string, decision: Decision, reason: string | null) =>
+  call<Approval>("POST", `/approvals/${encodeURIComponent(id)}/decision`, {
+    body: { decision, reason },
+  });
+
+/** How many requests wait for the reader. 0 also when nobody can say it right now. */
+export async function countWaiting(): Promise<number> {
+  try {
+    const found = await call<ApprovalList>("GET", "/approvals", {
+      query: { box: "to_decide", limit: 1 },
+      time: SHORT,
+    });
+    return found.ok ? found.value.open : 0;
+  } catch {
+    return 0; // the way to the sign-in. The page itself goes there when it has to
+  }
+}
+
+export const getChatAccount = () => get<ChatAccount>("/chat-account");
+export const makeChatCode = () => call<ChatCode>("POST", "/chat-account/code", {});
+export const removeChatAccount = () => call<void>("DELETE", "/chat-account", {});

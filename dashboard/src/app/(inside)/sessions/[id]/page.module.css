@@ -2,27 +2,9 @@
   display: grid;
   gap: 1.5rem;
 }
-.sentence {
+.head h1,
+.gate h1 {
   margin-top: 0.5rem;
-  font-size: clamp(1.75rem, 4.6vw, 2.5rem);
-  line-height: 1.16;
-  overflow-wrap: anywhere;
-}
-/* As if somebody had used a highlighter. */
-.sentence mark {
-  padding: 0 0.12em;
-  margin: 0 -0.12em;
-  color: var(--stopped);
-  background: linear-gradient(transparent 58%, var(--stopped-bg) 58% 94%, transparent 94%);
-  box-decoration-break: clone;
-}
-.sentence mark[data-state="asked"] {
-  color: var(--asked);
-  background: linear-gradient(transparent 58%, var(--asked-bg) 58% 94%, transparent 94%);
-}
-.sentence mark[data-state="confirmed"] {
-  color: var(--good);
-  background: linear-gradient(transparent 58%, var(--good-bg) 58% 94%, transparent 94%);
 }
 .facts {
   padding: 1rem;

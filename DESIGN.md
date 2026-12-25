@@ -43,6 +43,8 @@ Looked at on 24 December 2026.
 | [Plain, support thread](https://21st.dev/ref/live-screen-plain/85a70b48da497838) | A quiet line that says who can see something | Three columns at once |
 | [Homerun, candidate](https://21st.dev/ref/live-screen-homerun/3d9a2e2d09bc3222) | Facts as short sentences with a time under them | The illustrations |
 | [GitHub, repository activity](https://21st.dev/ref/live-screen-git-hub/ad7425494e61e19e) | The object in bold, everything else quiet | |
+| [Wrike, approval in a project](https://21st.dev/ref/live-screen-wrike/c0f00198a696fd8b), looked at on 25 December 2026 | Who asks, one sentence and the answers in one place | The loud green button for a yes |
+| [ClickUp, timesheet approvals](https://21st.dev/ref/live-screen-click-up/a565f9cf3a89dc6f), looked at on 25 December 2026 | Requests by state in one row of filters | The dialog that asks again. The answer is on the page that explains the question |
 | [Light characteristics](https://en.wikipedia.org/wiki/Light_characteristic) of lighthouses | Every light has a rhythm of its own, written on sea charts, and sailors know it by that. Our signature element comes from this | |
 
 ## 3. Colours
@@ -103,7 +105,7 @@ All three have the SIL Open Font License 1.1. They are served by the dashboard i
 | Place | Technique |
 |---|---|
 | Sign-in | Three short lines that the beam lights up one after the other |
-| Story | Oversized sentence, with the stopped part marked as if by a highlighter |
+| Story, request for approval | Oversized sentence, with the part that matters marked as if by a highlighter |
 | Command | A line that opens to the full text |
 
 ## 5. Layout
@@ -112,7 +114,7 @@ Spacing: 4, 8, 12, 16, 24, 32, 48, 64. Corners: 6 for controls, 10 for surfaces.
 
 | Width | Layout |
 |---|---|
-| under 640 | One column. The navigation is a bar at the bottom, within reach of the thumb. With large text it takes two rows |
+| under 640 | One column. The navigation is a bar at the bottom, within reach of the thumb, with names in `small`. With large text it takes two rows |
 | 640 to 1023 | One column of at most 720, navigation at the top |
 | 1024 and more | Navigation on the left (216), reading column of at most 760, facts on the right (280) |
 
@@ -198,6 +200,80 @@ A line above the reports says what an answer does. After closing, the same line 
 
 People are only named at their own report. Nothing is counted, sorted or filtered by person.
 
+### Approvals
+
+For everybody, in the navigation between Sessions and Agents. **A quiet number** stands beside the name there when requests wait for this person: `ink` on `sunken`, and "Approvals (3 wait for you)" for screen readers.
+
+- The number comes after the page, in a place of its own, so nothing waits for it and nothing moves. When it does not come within 2 seconds, or the server has a problem, there is no number and no message.
+- On the pages of the approvals themselves the number is in the first filter instead, so there are never two that differ. Elsewhere it is as old as the last page that was loaded completely, or the last decision.
+
+From top to bottom, one column of at most 760:
+
+1. The title, and a quiet line that says what a yes is. It links to the page that connects Slack.
+2. The filters "Waiting for you", with its number, "Your requests" and "Decided by you".
+3. One entry for each request, newest first: the day and time, the sentence of the request as a link, what the session had seen before, and how much time is left. Outside of the first filter it has a sign and a word for its state: "Waiting", "Approved", "Used", "Rejected" or "Ended".
+
+### One request
+
+**Somebody who knows nothing about computers decides here in half a minute.** So it is one column, read from top to bottom, and the answer is at the end of it. No fact is beside it, because a fact that is not read is not known.
+
+```
+ Approvals / 25 December, 09:15          ? Waiting
+
+ Claude Code wants to send data to files.example.net
+ for Priya Test.
+
+ Why Pharos stopped it
+ Pharos stopped data from being sent outside the
+ company. This task has used private data.
+
+ What would happen
+ Send data to   files.example.net
+ Read           C:/work/hr/salaries.csv (Confidential data)
+
+ What this session had seen before
+ Confidential data
+
+ Agent    Claude Code     Asked   09:15 today
+
+ Who has to agree
+ ? Security team          has not answered
+ This request ends at 09:15 tomorrow, in 23 hours.
+
+ +--------------------------------------------------+
+ | Your decision                                    |
+ | A yes allows exactly this action, once ...       |
+ | Reason (optional)                                |
+ | [      Reject      ]   [      Approve      ]     |
+ +--------------------------------------------------+
+```
+
+- **The sentence** names the agent, the one effect that weighs most, and the person. What sends, pays, or changes rights weighs more than what deletes, and that more than what runs or writes. It says how many more things there are. The effect is marked with the highlighter in `asked`.
+- **When Pharos could not read all of the action**, the sentence says so, and the list starts with: "Pharos could not read all of this. It could do anything that this person may do." With an effect that is only partly known, it says that a part is hidden. In both cases it also says that what a program loads by itself is not checked.
+- Each effect is one line. What changes or sends something comes first, and long lists close as in the story. A very long path or address shows its beginning and its end, and opens to the whole text.
+- **Approve and Reject look the same** and have the same width. Reject is first, so it is also the first button for the keyboard and what a form sends by itself. Neither has the focus at the start. There is no second question, and pressing twice counts once.
+- Before a yes, the box says that it counts for exactly this action, once, and only for some hours. **It does not say until when, because the time starts with the last yes and its length is a setting that the server does not tell.** After the yes, the page says the exact end.
+- **When a person confirms the own action** (`self`), the box asks "Did you ask for this?". The buttons are "No, do not allow it" and "Yes, allow it once", and there is no field for a reason. When the session has seen text from outside, the box says in `asked`: "Only say yes if you asked for this. An agent can be tricked by a text that it read."
+- After the decision, the box says what happens now, in the same place, and gets the focus. For the person who asked, this part comes directly after the sentence, because it is what they came for.
+
+| State | The person who asked reads | Who decides reads |
+|---|---|---|
+| Waiting | "Nobody has decided yet." with a button that loads the page again | The question, or "You have answered. Others still have to agree." |
+| Approved | "Approved. Now ask the agent to run it again." and until when | "Approved. Tell Priya to let the agent try again." and until when |
+| Used | "Approved and used.", with the time | The same |
+| Rejected | "Rejected.", who did it, the reason, and from when on the agent can ask again | "Rejected. The agent did not do it.", and what Priya sees |
+| Ended | "Nobody decided in time.", or "The approval was not used in time." | The same |
+
+### Step with a request
+
+A step in the story that asked for approval, or that ran with one, has a link at its end: "Show the request for approval". One that ran says "Ran after an approval", has the sign "confirmed" and is never in a group.
+
+### Decide in Slack
+
+A page of its own, `/chat`, reached from the approvals. One column of at most 760. It says in three numbered steps what happens, and has one button: "Make a code". The code comes under it in `display` and the font for commands, with the time that is left, and this sentence in `asked`: "Type this code only into the Pharos window in Slack. Never give it to anybody."
+
+When the time is over, the code goes away and the page says so. A connected account shows its name, since when, and the button "Remove this account". When the company has not set Slack up, the page says that, and there is no button.
+
 ### Agents
 
 One block for each connector: its name, one sentence about what its level means, and a bar of its devices by level. The level is a word with a sign: a full shield, a half shield or an eye. A partly protected agent is never shown as safe.
@@ -212,6 +288,7 @@ Motion answers one question: where am I, and what changed?
 | Story opens | The strokes of the rhythm rise from left to right | 400 ms in total |
 | Scrolling a story | The beam follows the step that is being read | Tied to the scroll position |
 | Opening a step | Height and opacity | 180 ms |
+| Approvals, one request, Slack | None. A decision is made in quiet | |
 | Overview | The strokes rise | 500 ms, once |
 
 Easing: `cubic-bezier(0.2, 0, 0, 1)`. Only `transform` and `opacity` are animated, except the height of an opening step.
@@ -236,7 +313,7 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 | Part | Source |
 |---|---|
 | Button, text input, text area, select, switch | Astryx, with our theme |
-| Page frame, navigation, messages, rhythm, story step, group of steps, reason, report of a wrong stop, protection level, sea chart with beam, bars of the overview | Our own. They are made on the server and need little or no script |
+| Page frame, navigation, messages, rhythm, story step, group of steps, reason, report of a wrong stop, sentence and decision of a request, code for Slack, protection level, sea chart with beam, bars of the overview | Our own. They are made on the server and need little or no script |
 
 ## 9. Experience
 
@@ -249,23 +326,27 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 | A report was sent | The form closes, the step says "You reported this.", and the focus is on the button again |
 | A report could not be sent or closed | One sentence above the button that says why and what to do. The note stays in the field |
 | No reports | "No report is open." or "No report is closed.", with the filter still above it |
+| Nothing waits for an answer | "Nothing waits for you." No praise and no picture |
+| Somebody else decided first | "This request was already closed, so your answer did not count." Below it is how it ended |
+| A decision could not be sent | One sentence at the top of the box. The reason stays in the field, and pressing again is safe |
+| A code for Slack could not be made | One sentence below the button that says why |
 | A preview is gone | "The text was not kept, or it is gone after 30 days." The server cannot tell the two apart |
-| No access, or no such session | "There is nothing here for you." The same page for both, because the difference would be information |
+| No access, or no such session | "There is nothing here for you." The same page for both, because the difference would be information. A request for approval has the same page |
 | The server does not answer | What is wrong, a button to try again, and "Your agents are still protected. Each computer keeps its policies." |
 | Signed out by time | The sign-in page. Afterwards the person is back where they were |
 | A page that does not exist | The sea chart without a light: "No light here." and a way home |
 
 **Who sees what**
 
-| | Own sessions | All sessions | Agents of the company | Reports |
-|---|---|---|---|---|
-| Everybody | yes, and may report a stop | no | no, only of their own devices | no |
-| `pharos-security` | yes, and may report a stop | yes, each with a reason | yes | yes |
-| `pharos-admin` | yes, and may report a stop | no | yes | no |
+| | Own sessions | All sessions | Agents of the company | Reports | Requests for approval |
+|---|---|---|---|---|---|
+| Everybody | yes, and may report a stop | no | no, only of their own devices | no | the own ones, and those that their groups decide |
+| `pharos-security` | yes, and may report a stop | yes, each with a reason | yes | yes | the same, and those for the group `security` |
+| `pharos-admin` | yes, and may report a stop | no | yes | no | like everybody |
 
 A quiet line under the title always says what is shown: "Your own sessions" or "All sessions of Acme".
 
-**Text from an agent is hostile until it is shown.** Prompts, commands, paths, names and the notes of reports are plain text everywhere. Signs that change the direction of text or cannot be seen are shown as a visible code, such as `U+202E`, so that an address cannot look like another one. Many in a row are one code with their number. Nothing in them becomes a link.
+**Text from an agent is hostile until it is shown.** Prompts, commands, paths, names, the notes of reports, and the targets and reasons of requests are plain text everywhere. Signs that change the direction of text or cannot be seen are shown as a visible code, such as `U+202E`, so that an address cannot look like another one. Many in a row are one code with their number. Nothing in them becomes a link.
 
 ## 10. Quality bar
 

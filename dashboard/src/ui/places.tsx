@@ -2,11 +2,13 @@
 
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
+import type { ReactNode } from "react";
 import css from "./frame.module.css";
 
 const PLACES = [
   ["/", "Overview"],
   ["/sessions", "Sessions"],
+  ["/approvals", "Approvals"],
   ["/agents", "Agents"],
 ] as const;
 const REPORTS = ["/reports", "Reports"] as const;
@@ -24,10 +26,13 @@ export function Busy() {
 export function Places({
   className,
   security,
+  waiting,
 }: {
   className: string | undefined;
   /** The person is in the security team */
   security: boolean;
+  /** How many requests wait for the person */
+  waiting: ReactNode;
 }) {
   const path = usePathname();
   return [...PLACES, ...(security ? [REPORTS] : [])].map(([to, name]) => (
@@ -39,6 +44,8 @@ export function Places({
       aria-current={(to === "/" ? path === "/" : path.startsWith(to)) ? "page" : undefined}
     >
       {name}
+      {/* The pages of the approvals say it themselves. */}
+      {to === "/approvals" && !path.startsWith(to) && waiting}
       <Busy />
     </Link>
   ));

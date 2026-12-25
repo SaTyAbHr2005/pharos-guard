@@ -18,6 +18,8 @@ import { clock, exact, length, weekday } from "@/time";
 import { Hostile } from "@/ui/hostile";
 import { Message, NoAccess, Problem } from "@/ui/message";
 import { Rhythm } from "@/ui/rhythm";
+import { Sentence } from "@/ui/sentence";
+import large from "@/ui/sentence.module.css";
 import { StoryEntry } from "@/ui/story-entry";
 import { agentName, canReport, count, labelName, resultWords, stateOf, titleOf } from "@/words";
 import css from "./page.module.css";
@@ -68,6 +70,19 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
         }
       />
     ) : null;
+  // Who may see the request is decided by the API. Others cannot open this story at all.
+  const after = (step: Step) => (
+    <>
+      {step.approval_id && (
+        <p className="small">
+          <Link href={`/approvals/${encodeURIComponent(step.approval_id)}`} prefetch={false}>
+            Show the request for approval
+          </Link>
+        </p>
+      )}
+      {wrong(step)}
+    </>
+  );
   const more = new URLSearchParams({
     ...(user && { user }),
     ...(story.next_cursor && { cursor: story.next_cursor }),
@@ -83,17 +98,7 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
           / {weekday(session.started_at, zoneName)}, {clock(session.started_at, zoneName)}
           {cursor && ", a later part"}
         </nav>
-        <h1 className={css.sentence}>
-          {sentence(story, who, story.truncated || Boolean(cursor)).map((part) =>
-            part.mark ? (
-              <mark key={part.text} data-state={part.mark}>
-                {part.text}
-              </mark>
-            ) : (
-              <Hostile key={part.text}>{part.text}</Hostile>
-            ),
-          )}
-        </h1>
+        <Sentence parts={sentence(story, who, story.truncated || Boolean(cursor))} />
       </header>
 
       <div className={css.story}>
@@ -115,7 +120,7 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
               zone={zoneName}
               policies={story.policies}
               started={session.started_at}
-              after={wrong}
+              after={after}
             />
           ))}
         </ol>
@@ -228,7 +233,7 @@ async function Gate(given: {
         <Hostile>{agentName(session.agent)}</Hostile>, {weekday(session.started_at, zoneName)},{" "}
         {clock(session.started_at, zoneName)}
       </p>
-      <h1 className={css.sentence}>
+      <h1 className={large.sentence}>
         This is a session of <Hostile>{session.user.name}</Hostile>.
       </h1>
       <p>

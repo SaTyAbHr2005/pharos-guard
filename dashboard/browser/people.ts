@@ -26,6 +26,16 @@ export interface Demo {
   short: string;
   leos: string;
   shared: string;
+  approvals: {
+    /** The session of these requests */
+    waiting: string;
+    /** Decided by the tests, so they are new in each run */
+    upload: string;
+    second: string;
+    confirm: string;
+    /** Nobody decides this one */
+    unread: string;
+  };
 }
 
 export async function signIn(page: Page, company: string, name: string, path = "/sign-in") {

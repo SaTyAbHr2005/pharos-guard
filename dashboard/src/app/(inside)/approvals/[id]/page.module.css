@@ -1,0 +1,120 @@
+.page {
+  display: grid;
+  gap: 1.75rem;
+  max-width: 47.5rem;
+  overflow-wrap: anywhere;
+}
+.page h2 {
+  margin-bottom: 0.25rem;
+}
+.head {
+  display: grid;
+  gap: 0.75rem;
+}
+.where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--ink-quiet);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.state[data-state="asked"],
+.groups [data-state="asked"] svg {
+  color: var(--asked);
+}
+.state[data-state="confirmed"],
+.groups [data-state="confirmed"] svg {
+  color: var(--good);
+}
+.state[data-state="stopped"],
+.groups [data-state="stopped"] svg {
+  color: var(--stopped);
+}
+.unclear {
+  margin: 0.35rem 0;
+  padding: 0.75rem 0.9rem;
+  border-radius: 6px;
+  background: var(--asked-bg);
+}
+.effects li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--hair);
+}
+.effects summary {
+  padding: 0.35rem 0;
+  cursor: pointer;
+}
+.whole {
+  padding: 0.6rem 0.8rem;
+  border-radius: 6px;
+  background: var(--sunken);
+  font-family: var(--font-code), monospace;
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 2rem;
+}
+.facts dt {
+  color: var(--ink-quiet);
+  font-size: 0.875rem;
+}
+.groups {
+  margin: 0.25rem 0 0.5rem;
+}
+.groups li {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+  gap: 0.6rem;
+  padding: 0.35rem 0;
+}
+.groups svg {
+  margin-top: 0.15rem;
+  color: var(--ink-quiet);
+}
+.reason {
+  margin: 0.35rem 0 0;
+  padding-left: 0.9rem;
+  border-left: 2px solid var(--line);
+  white-space: pre-wrap;
+}
+.decide {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  scroll-margin-block: 2rem 7rem;
+}
+.decide form {
+  display: grid;
+  gap: 0.9rem;
+}
+.told {
+  color: var(--error);
+  font-weight: 650;
+}
+/* The same width and the same look: the page does not say what to choose. */
+.buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.75rem;
+}
+.decide[aria-busy="true"] button {
+  opacity: 0.6;
+}
+.buttons button {
+  min-height: 2.75rem;
+  border: 1px solid var(--line);
+}

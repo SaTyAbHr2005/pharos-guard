@@ -2,6 +2,7 @@
 
 import type { Effect, PolicyWords, Step, Story } from "./server/api";
 import {
+  APPROVED,
   agentName,
   count,
   FEWER_CHECKS,
@@ -80,6 +81,9 @@ export function reasonsOf(step: Step, policies: Record<string, PolicyWords>): Re
   }
   if (step.degraded && step.decision !== "deny") {
     found.push({ id: "degraded", title: null, ...FEWER_CHECKS });
+  }
+  if (step.decision === "allow" && step.reason_code === "approved") {
+    found.push({ id: "approved", title: null, ...APPROVED });
   }
   if (found.length > 0 || step.decision !== "deny") return found;
   const code = step.reason_code ?? "";

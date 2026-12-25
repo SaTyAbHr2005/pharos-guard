@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import type { Me } from "@/server/api";
+import { type ReactNode, Suspense } from "react";
+import { countWaiting, type Me } from "@/server/api";
 import css from "./frame.module.css";
 import { Hostile } from "./hostile";
 import { Places } from "./places";
@@ -19,6 +19,23 @@ const Logo = () => (
   </a>
 );
 
+/** The number of requests that wait for this person. The page does not wait for it. */
+async function Waiting() {
+  const number = await countWaiting();
+  if (number < 1) return null;
+  return (
+    <>
+      <span className={css.number} aria-hidden="true">
+        {number > 99 ? "99+" : number}
+      </span>
+      <span className="unseen">
+        {" "}
+        ({number.toLocaleString("en")} {number === 1 ? "waits" : "wait"} for you)
+      </span>
+    </>
+  );
+}
+
 /** The frame around every page of a signed-in person. */
 export function Frame({ me, children }: { me: Me | null; children: ReactNode }) {
   return (
@@ -35,7 +52,17 @@ export function Frame({ me, children }: { me: Me | null; children: ReactNode }) 
           <div className={css.brand}>
             <Logo />
           </div>
-          <Places className={css.place} security={me?.roles.includes("pharos-security") ?? false} />
+          <Places
+            className={css.place}
+            security={me?.roles.includes("pharos-security") ?? false}
+            waiting={
+              me && (
+                <Suspense fallback={null}>
+                  <Waiting />
+                </Suspense>
+              )
+            }
+          />
           <div className={css.person}>
             {me && (
               <p className="small">

@@ -69,6 +69,7 @@ export type State = "quiet" | "stopped" | "asked" | "confirmed" | "failed" | "ta
 export function stateOf(step: Step): State {
   if (step.answer === "held_back") return "stopped";
   if (step.answer === "cleaned") return "asked";
+  if (step.reason_code === "approved" && step.result === "ran") return "confirmed";
   if (step.kind !== "action") {
     // A message can be stopped too, for example when it holds a password.
     if (step.decision === "deny") return "stopped";
@@ -101,6 +102,11 @@ export function resultWords(step: Step): string | null {
   if (step.kind === "prompt" && step.decision === "deny") return "Stopped";
   if (step.answer === "held_back") return "Ran. The agent did not get the answer";
   if (step.answer === "cleaned") return "Ran. The answer was cleaned";
+  if (step.reason_code === "approved") {
+    if (step.result === "ran") return "Ran after an approval";
+    if (step.result === "failed") return "It was approved. It did not work";
+    if (step.result === "unknown") return "Approved. Nothing says how it went";
+  }
   if (step.result === "failed" && step.asked) return "The person agreed. It did not work";
   return step.result ? RESULTS[step.result] : null;
 }
@@ -196,6 +202,13 @@ export const FEWER_CHECKS = {
   next: "If you see this again, tell the person who manages Pharos.",
 };
 
+/** Why an action ran that a policy stops. */
+export const APPROVED = {
+  what: "An approval allowed this action.",
+  why: "It counted for exactly this action, and only once.",
+  next: "To do it again, the agent has to ask for a new one.",
+};
+
 /**
  * Say whether a person can report a step as wrong: it was stopped, it needed a yes, or
  * its answer was held back. The API decides in the end.
@@ -249,6 +262,32 @@ export function answerProblem(status: number): string {
   if (status === 422) return "The server did not take this answer. Load the page again.";
   return "The server does not answer, so the report may still be open. Try again in a minute.";
 }
+
+/** Why a decision did not arrive. */
+export function decisionProblem(status: number): string {
+  switch (status) {
+    case 403:
+    case 404:
+      return "This request is not there for you any more, so your answer did not count.";
+    case 409:
+      return "This request was already closed, so your answer did not count. This is how it stands:";
+    case 422:
+      return "The server did not take this answer. Write at most 500 letters, and send it again.";
+    default:
+      return "The server does not answer, so your answer may not have arrived. Press the button again. Twice counts once.";
+  }
+}
+
+/** Why the account in Slack could not be connected or removed. */
+export function chatProblem(status: number): string {
+  if (status === 409) return "Your company has not set this up, so there is no code.";
+  if (status === 429) return "You made many codes in a short time. Try again later.";
+  return "The server does not answer, so nothing may have changed. Try again in a minute.";
+}
+
+/** Who has to agree. */
+export const groupName = (group: string): string =>
+  group === "security" ? "Security team" : group;
 
 /**
  * The titles of the policies that come with Pharos. A report holds only their IDs.

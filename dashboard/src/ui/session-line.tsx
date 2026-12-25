@@ -48,7 +48,7 @@ export function SessionLine({
         )}
       </p>
       {session.stopped && (
-        <p className={css.stopped}>
+        <p className={css.state} data-state="stopped">
           <Sign of="stopped" /> Stopped
         </p>
       )}

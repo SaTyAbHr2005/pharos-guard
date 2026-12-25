@@ -21,6 +21,7 @@ export function step(kind: Step["kind"], more: Partial<Step> = {}): Step {
     decision: kind === "action" ? "allow" : null,
     reason_code: kind === "action" ? "policy" : null,
     policy_ids: [],
+    approval_id: null,
     result: kind === "action" ? "ran" : null,
     asked: false,
     answer: null,

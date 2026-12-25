@@ -1,0 +1,44 @@
+.page {
+  display: grid;
+  gap: 1.75rem;
+  max-width: 47.5rem;
+  overflow-wrap: anywhere;
+}
+.page h1 {
+  margin-top: 0.5rem;
+}
+.steps {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.5rem;
+  list-style: decimal;
+}
+.account {
+  display: grid;
+  gap: 1rem;
+}
+.problem {
+  color: var(--error);
+}
+.made {
+  display: grid;
+  gap: 0.75rem;
+}
+.code {
+  padding: 1rem;
+  border-radius: 10px;
+  background: var(--surface);
+  font-family: var(--font-code), monospace;
+  font-size: clamp(1.75rem, 4.6vw, 2.5rem);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  line-height: 1.2;
+  text-align: center;
+  user-select: all;
+}
+.careful {
+  padding: 0.75rem 0.9rem;
+  border-radius: 6px;
+  background: var(--asked-bg);
+  font-weight: 650;
+}

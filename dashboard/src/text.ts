@@ -26,6 +26,13 @@ export function start(text: string, letters: number): string {
   return found;
 }
 
+/** The beginning and the end of a very long text, such as a path. */
+export function short(text: string, first = 200, last = 60): string {
+  const letters = [...text];
+  if (letters.length <= first + last + 10) return text;
+  return `${letters.slice(0, first).join("")} … ${letters.slice(-last).join("")}`;
+}
+
 // Control characters except tab and new line, everything that Unicode calls ignorable
 // or a format (direction, zero width, fillers, tags), other line ends, half letters,
 // private ones, ones without a meaning, and an empty Braille letter.
