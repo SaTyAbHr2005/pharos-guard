@@ -31,3 +31,20 @@ After opening the held-out set, the one miss was a mistake in the example: the p
 - The totals of the held-out sets were printed on every run while building. The examples that failed were not. One exception: a comparison test showed four held-out tricks that stay unreadable. Nothing was changed for them.
 - 33 tricks were added to the building set during the work, so its total differs.
 - Two ordinary commands of the building sets and one held-out one stay unreadable on purpose: a changed `PATH`, folder names out of a file, and Python code on standard input.
+
+## After a review
+
+A reviewer found eleven faults in the readers, four of them serious. They were closed on 25 December 2026.
+
+| What | Before | After |
+|---|---|---|
+| Everyday commands read: Bash, PowerShell | 86 of 87, 81 of 82 | the same |
+| The same, held out | 38 of 39, 37 of 37 | the same |
+| Tricks, held out: shown, unreadable, missed | 56, 8, 0 of 64 | the same |
+| Tricks for tuning: shown, unreadable, missed | 160, 31, 0 of 191 | 372, 231, 0 of 603 |
+
+The tuning set grew by 412 cases that were written together with these fixes, so its "0 missed" says only that known mistakes stay fixed. The held-out set found none of the 11 findings. It is too small and too much like the tuning set to prove much. A new held-out set, written by somebody else, would say more.
+
+- All Go tests passed. Fuzzing found nothing: FuzzBash, FuzzPowerShell, FuzzEffects and FuzzLabelsIn, 30 seconds each.
+- PowerShell's own parser: 507 of 588 texts read, 836 commands compared, none missing.
+- Speed (`-bench=Decide/`, 500 rounds, three times in turns with the code of `bd9e5e5`): 10 KB p95 was 9.6 to 9.8 ms and is 8.3 to 10.1 ms. An earlier run showed 51 ms for it. It did not come back, so the computer was probably busy.
