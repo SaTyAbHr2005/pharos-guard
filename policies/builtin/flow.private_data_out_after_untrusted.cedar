@@ -8,4 +8,5 @@ forbid (principal, action == Pharos::Action::"send_external", resource)
 when {
   context.labels.contains("untrusted_content") &&
   context.labels.containsAny(["confidential", "personal_data", "secret"])
-};
+}
+unless { context.to_its_subject };

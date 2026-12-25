@@ -37,6 +37,7 @@ const (
 // places are the label rules of the company, sorted by what they are about.
 type places struct {
 	tables, sites []contracts.PathLabel
+	records       []string // names of tools that show one record
 }
 
 // splitRules takes the rules for tables and sites out of the settings, because
@@ -50,6 +51,10 @@ func splitRules(settings contracts.Settings) (contracts.Settings, places) {
 			found.tables = append(found.tables, contracts.PathLabel{Pattern: name, Label: rule.Label})
 		} else if name, ok := strings.CutPrefix(pattern, sitePrefix); ok {
 			found.sites = append(found.sites, contracts.PathLabel{Pattern: name, Label: rule.Label})
+		} else if name, ok := strings.CutPrefix(pattern, recordPrefix); ok {
+			if rule.Label == "personal_data" {
+				found.records = append(found.records, name)
+			}
 		} else {
 			files = append(files, rule)
 		}

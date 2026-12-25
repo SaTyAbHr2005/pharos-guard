@@ -5,4 +5,5 @@
 @why("This task has used private or confidential data.")
 @next("Remove the private parts, or ask for approval.")
 forbid (principal, action == Pharos::Action::"send_external", resource)
-when { context.labels.containsAny(["confidential", "personal_data", "secret"]) };
+when { context.labels.containsAny(["confidential", "personal_data", "secret"]) }
+unless { context.to_its_subject };

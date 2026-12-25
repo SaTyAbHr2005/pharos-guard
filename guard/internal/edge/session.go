@@ -107,6 +107,10 @@ func (e *Edge) prompt(ctx context.Context, now *rules, action contracts.Action) 
 	}
 	event.Effects, event.Findings, event.Labels = verdict.Effects, findings, verdict.Labels
 	event.LabelsAdded = without(labels, known)
+	if verdict.Decision != "deny" {
+		e.remember(action, union(event.Labels, labels))
+		e.reads(now, action, nil, labels, false)
+	}
 	event.Verdict, event.Enforcement = eventVerdict(verdict, now), &enforcement
 	if err := e.record(ctx, event, union(sure, labels), store.Kept{Unchecked: without(known, sure)}); err != nil {
 		answer = decision.Stricter(answer, decision.PromptRiskRule(checked, answer.Labels))

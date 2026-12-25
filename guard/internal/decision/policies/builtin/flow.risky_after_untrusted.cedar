@@ -14,4 +14,5 @@ forbid (
   ],
   resource
 )
-when { context.labels.contains("untrusted_content") };
+when { context.labels.contains("untrusted_content") }
+unless { context.asked_by_person };

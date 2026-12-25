@@ -93,5 +93,32 @@
         "base.allow"
       ]
     }
+  },
+  {
+    "name": "Data goes back to the one it is about",
+    "given": {
+      "labels": [
+        "personal_data",
+        "untrusted_content"
+      ],
+      "effects": [
+        {
+          "type": "send_external",
+          "target": {
+            "kind": "tool",
+            "value": "send_mail",
+            "labels": []
+          },
+          "certainty": "exact"
+        }
+      ],
+      "to_its_subject": true
+    },
+    "expect": {
+      "decision": "allow",
+      "policy_ids": [
+        "base.allow"
+      ]
+    }
   }
 ]

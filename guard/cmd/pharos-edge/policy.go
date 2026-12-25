@@ -32,6 +32,8 @@ type policyTest struct {
 		AgentProduct      string               `json:"agent_product"`
 		Tool              *contracts.EventTool `json:"tool"`
 		Effects           []contracts.Effect   `json:"effects"`
+		Asked             []bool               `json:"asked"`
+		ToItsSubject      bool                 `json:"to_its_subject"`
 		Prompt            *struct {
 			Labels []string `json:"labels"`
 		} `json:"prompt"`
@@ -148,7 +150,7 @@ func (test policyTest) run(engine *decision.Engine) string {
 		Connector:         cmp.Or(given.Connector, "test"),
 		AgentProduct:      cmp.Or(given.AgentProduct, "test"),
 		FindingCategories: given.FindingCategories, Degraded: given.Degraded,
-		Tool: given.Tool, Effects: given.Effects,
+		Tool: given.Tool, Effects: given.Effects, Asked: given.Asked, ToItsSubject: given.ToItsSubject,
 	}
 	if given.Result != nil {
 		question.Result = &decision.Result{Labels: given.Result.Labels}

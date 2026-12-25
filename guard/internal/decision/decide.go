@@ -40,6 +40,10 @@ type Question struct {
 	Effects           []contracts.Effect
 	Prompt            *Prompt
 	Result            *Result
+	// Asked says for each effect if the person asked for exactly this. Nil means no.
+	Asked []bool
+	// ToItsSubject says that private data only goes back to the one it is about.
+	ToItsSubject bool
 }
 
 // orders is the category of a text that seems to give orders to an agent.
@@ -240,7 +244,7 @@ func (e *Engine) requests(q Question) ([]request, []string, bool) {
 		context["recent"] = e.recent(q)
 	}
 	var requests []request
-	for _, effect := range effects {
+	for i, effect := range effects {
 		target := cedar.Entity{
 			UID: cedar.NewEntityUID(targetType, cedar.String(effect.Target.Value)),
 			Attributes: cedar.NewRecord(cedar.RecordMap{
@@ -256,6 +260,8 @@ func (e *Engine) requests(q Question) ([]request, []string, bool) {
 		about := maps.Clone(context)
 		if isEffect {
 			about["certainty"] = cedar.String(effect.Certainty)
+			about["asked_by_person"] = cedar.Boolean(i < len(q.Asked) && q.Asked[i])
+			about["to_its_subject"] = cedar.Boolean(q.ToItsSubject)
 		}
 		requests = append(requests, request{cedar.Request{
 			Principal: user.UID,

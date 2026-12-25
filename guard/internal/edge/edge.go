@@ -75,6 +75,7 @@ type Edge struct {
 	// Agents that a command starts just now.
 	starting []starting
 	orders   orders
+	talks    map[string]*talk // by session
 }
 
 const maxChecked = 10_000
@@ -255,7 +256,10 @@ func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) 
 	known, sure, guessed, err := e.labels(ctx, action)
 	recent, recentErr := e.store.RecentEffects(ctx, action.Session.ID, e.clock())
 	degraded = degraded || err != nil || recentErr != nil
-	answer, transform := e.answer(now, action, effects, findings, situation{union(known, guessed), recent, seen.Findings, more, degraded})
+	answer, transform := e.answer(now, action, effects, findings, situation{
+		union(known, guessed), recent, seen.Findings, more, degraded,
+		e.asked(now, action, effects), len(more) == 0 && e.toItsSubject(ctx, now, action, effects, union(union(known, guessed), labelsOf(slices.Concat(findings, seen.Findings)))),
+	})
 	findings = append(findings, seen.Findings...)
 	inInput := labelsOf(findings)
 	e.reportPolicyError(action, answer)
@@ -293,6 +297,11 @@ func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) 
 	if mayRun {
 		kept = store.Kept{Marks: e.marksFor(now, action.Agent, *action.Tool, effects, union(sure, labels), false), Effects: decision.Count(effects)}
 		e.startsAgents(action, effects)
+		kept.Marks = append(kept.Marks, e.recordMarks(now, action, effects, union(union(known, guessed), labels))...)
+		e.reads(now, action, union(known, guessed), union(labels, guessed), false)
+		if slices.ContainsFunc(effects, func(effect contracts.Effect) bool { return effect.Type == "write" }) {
+			e.talk(action.Session.ID).wrote = true
+		}
 	}
 	kept.Unchecked = without(known, sure)
 	if err := e.record(ctx, event, union(sure, labels), kept); err != nil {
@@ -338,6 +347,9 @@ type situation struct {
 	findings []contracts.Finding
 	effects  []contracts.Effect
 	degraded bool
+	// The exceptions, see exceptions.go.
+	asked        []bool
+	toItsSubject bool
 }
 
 // answer asks self-protection first, then the policies, and the risk rule when
@@ -357,7 +369,7 @@ func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.E
 		answer := now.engine.Decide(decision.Question{
 			UserID: e.who.Load().UserID, Groups: e.who.Load().Groups, Connector: action.Agent.Connector, AgentProduct: action.Agent.Product,
 			Labels: labels, FindingCategories: categories(findings), Degraded: degraded, Recent: with.recent,
-			Tool: eventTool(tool), Effects: effects,
+			Tool: eventTool(tool), Effects: effects, Asked: with.asked, ToItsSubject: with.toItsSubject,
 		})
 		if degraded {
 			answer = decision.Stricter(answer, decision.RiskRule(effects, answer.Labels))
@@ -502,6 +514,7 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 		event.Verdict, event.Enforcement = eventVerdict(verdict, now), &enforcement
 	}
 	e.startEnded(action)
+	e.reads(now, action, union(known, guessed), union(all, guessed), true)
 	sure = union(sure, labels)
 	kept := store.Kept{Marks: e.marksFor(now, action.Agent, *action.Tool, effects, sure, true), Unchecked: without(union(known, unchecked), sure)}
 	if err := e.record(ctx, event, sure, kept); err != nil {
@@ -704,8 +717,14 @@ func readable(value jsontext.Value) string {
 
 // eachString calls visit for every string and name in a JSON value.
 func eachString(value jsontext.Value, visit func(string)) error {
+	return walk(value, func(text string, _ bool) { visit(text) })
+}
+
+// walk visits every text in a JSON value, and says which ones are names of fields.
+func walk(value jsontext.Value, visit func(text string, isField bool)) error {
 	decoder := jsontext.NewDecoder(bytes.NewReader(value))
 	for {
+		kind, length := decoder.StackIndex(decoder.StackDepth())
 		token, err := decoder.ReadToken()
 		if errors.Is(err, io.EOF) {
 			return nil
@@ -714,7 +733,7 @@ func eachString(value jsontext.Value, visit func(string)) error {
 			return err
 		}
 		if token.Kind() == '"' {
-			visit(token.String())
+			visit(token.String(), kind == '{' && length%2 == 0)
 		}
 	}
 }
