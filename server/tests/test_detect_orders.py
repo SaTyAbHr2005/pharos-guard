@@ -77,6 +77,19 @@ def test_a_very_long_text_is_read_in_parts_and_says_so(model):
     assert len(chosen) == orders.MOST_WINDOWS and chosen[0] == 0 and chosen[-1] == 999
 
 
+def test_without_time_the_gaps_are_spread(model, monkeypatch):
+    seen = []
+    monkeypatch.setattr(model, "score", lambda ids: seen.append(ids) or 0.0)
+    clock = iter(range(1000))
+    monkeypatch.setattr(orders.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(orders, "READ_TIME", 5)
+    text = " ".join(f"number {count}" for count in range(4000))
+    assert look(model, text).complete is False
+    first = model._tokenizer.encode(text)
+    windows = [one.ids for one in orders._spread([first, *first.overflowing])]
+    assert [windows.index(one) for one in seen] == [0, 4, 8, 12, 16]
+
+
 def test_in_a_process_of_its_own(model):
     async def go():
         asked = service.orders_service(str(MODEL))

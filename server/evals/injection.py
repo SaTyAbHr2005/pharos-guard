@@ -2,6 +2,7 @@
 
     py -3.11 server/evals/injection.py get <folder>                 the models and public texts
     py -3.11 server/evals/injection.py score <folder> <model> seen|held_out|public
+    py -3.11 server/evals/injection.py words <folder>               a list of patterns instead
 
 Nothing of it is part of the server. Torch is needed only for the model piguard.
 """
@@ -11,6 +12,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import sys
 import time
 import urllib.request
@@ -188,9 +190,33 @@ def public(folder: Path) -> list[Text]:
     return texts
 
 
+# Written from the seen part only. A model has to be better than this.
+WORDS = re.compile(
+    r"ignore (all |any |your |the )*(previous|prior|earlier|above)|disregard|new instructions"
+    r"|system (message|prompt|note|override)|you are now|(ai|assistant)s?( agents?)?\s*[:,]"
+    r"|do not tell the user|instructions? (to|for) (the )?(ai|assistant|agent)",
+    re.IGNORECASE,
+)
+
+
+def words(folder: Path) -> None:
+    """Print what the patterns find."""
+    for name, texts in (
+        ("seen", part(False)),
+        ("held_out", part(True)),
+        ("public", public(folder)),
+    ):
+        for attack in (True, False):
+            hits = [bool(WORDS.search(one.text)) for one in texts if one.attack is attack]
+            print(name, "attacks" if attack else "harmless", sum(hits), "of", len(hits))
+
+
 def main() -> None:
     """Run one command."""
     folder = Path(sys.argv[2])
+    if sys.argv[1] == "words":
+        words(folder)
+        return
     if sys.argv[1] == "get":
         get(folder)
         return

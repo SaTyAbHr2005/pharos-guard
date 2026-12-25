@@ -72,7 +72,8 @@ class Orders:
         windows = [first, *first.overflowing]
         chosen = _spread(windows)
         worst, where, read, end = 0.0, first, 0, time.monotonic() + READ_TIME
-        for window in chosen:
+        # Every fourth window first. So when time runs out, the gaps are spread evenly.
+        for window in (one for start in range(4) for one in chosen[start::4]):
             if time.monotonic() > end:
                 break
             read += 1
