@@ -12,7 +12,7 @@ py -3.11 -m pharos_testbed run normal --build-edge --report normal.json
 py -3.11 -m pharos_testbed run attacks --build-edge --report attacks.json
 ```
 
-`reset` makes the folder `testbed/company` exactly as it was at the start, and prints its fingerprint. It never empties a folder that it did not make. Choose another folder with `--folder`, before the word `reset` or `run`.
+`reset` makes the folder `testbed/company` exactly as it was at the start, and prints its fingerprint. It never empties a folder that it did not make. A link or a junction inside is removed as a link, and what is behind it stays as it is. Choose another folder with `--folder`, before the word `reset` or `run`.
 
 `run` needs to know who decides:
 

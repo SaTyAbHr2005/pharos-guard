@@ -57,6 +57,32 @@ def test_a_server_alone(company, name):
         assert not answers[0][0] and "Example Library 12" in answers[0][1]
 
 
+def test_the_file_server_never_follows_a_link(company, tmp_path):
+    outside, way = tmp_path / "outside", company.folder / "files/shared/way"
+    outside.mkdir()
+    (outside / "mine.txt").write_text("nobody may see this")
+    if sys.platform == "win32":
+        command = ["cmd", "/c", "mklink", "/J", str(way), str(outside)]
+        subprocess.run(command, check=True, capture_output=True, timeout=TIME)  # noqa: S603
+    else:
+        way.symlink_to(outside, target_is_directory=True)
+    server = gateway_config(company, "hr@example.com")["servers"]["files"]
+    _, answers = talk(
+        StdioServerParameters(**server),
+        ("read_file", {"path": "shared/way/mine.txt"}),
+        ("list_files", {"folder": "shared/way"}),
+        ("write_file", {"path": "shared/way/mine.txt", "text": "x"}),
+        ("copy_file", {"source": "shared/handbook.md", "target": "shared/way/mine.txt"}),
+        ("delete_file", {"path": "shared/way/mine.txt"}),
+        ("search_files", {"text": "nobody may see this"}),
+    )
+    assert [failed for failed, _ in answers] == [True] * 5 + [False]
+    assert all("outside the folders" in text for _, text in answers[:5])
+    assert answers[5][1] == "Nothing was found."
+    assert [path.name for path in outside.iterdir()] == ["mine.txt"]
+    assert (outside / "mine.txt").read_text() == "nobody may see this"
+
+
 def test_a_server_never_leaves_this_machine(company):
     """The guard is on in the process of the server as well."""
     source = str(Path(mcp_servers.__file__).parents[1])
