@@ -71,6 +71,7 @@ class Function:
     node: Any
     scope: "Scope"
     called: bool = False
+    cut: bool = False  # a call was left out, because there were too many inside each other
     owner: "Class | None" = None
 
 
@@ -199,6 +200,9 @@ class _Reader:
         self.lines: list[int] = [0]
         self.source: list[str] = [""]
         self.known_packages: set[str] = set()
+        self.trees: list[tuple[Any, Scope]] = []  # every text that was read
+        self.seen: set[int] = set()  # the nodes that were read
+        self.thorough = False  # read every statement once, whatever comes before it
 
     # Results
 
@@ -267,9 +271,11 @@ class _Reader:
             self.lines.append(total)
             total += len(line)
         scope = Scope({})
+        self.trees.append((tree, scope))
         try:
             self.block(tree.body, scope)
             self._never_called()
+            self._left_out()
         except (_Stop, RecursionError):
             self.unreadable()
 
@@ -310,6 +316,7 @@ class _Reader:
         if tree is None:
             return
         before, self.place = self.place, self._place(node)
+        self.trees.append((tree, scope))
         self.inside += 1
         self.block(tree.body, scope)
         self.inside -= 1
@@ -322,6 +329,33 @@ class _Reader:
             if not function.called:
                 self.run(function, Args(more=True), None)
 
+    def _left_out(self) -> None:
+        """Read what the way through the code did not reach, such as the rest after a return.
+
+        The reader can be wrong about the way, so no part of the code may stay unread.
+        """
+        self.thorough = True
+        for tree, scope in self.trees:
+            if self._unread(tree):
+                self.block(tree.body, scope)
+        done: set[int] = set()
+        while waiting := [
+            one
+            for one in self.functions
+            if id(one.node) not in done and (one.cut or self._unread(one.node))
+        ]:
+            for function in waiting:
+                done.add(id(function.node))
+                self._body(function, Scope(self.bind(function, Args(more=True)), function.scope))
+        if any(self._unread(tree) for tree, _ in self.trees):
+            self.complete = False
+
+    def _unread(self, tree: Any) -> bool:
+        return any(
+            isinstance(node, ast.expr | ast.stmt) and id(node) not in self.seen
+            for node in ast.walk(tree)
+        )
+
     # Statements
 
     def step(self) -> None:
@@ -333,7 +367,8 @@ class _Reader:
         """Go through statements. Return _END when the rest of a loop or function is left out."""
         for node in body:
             self.step()
-            if self.statement(node, scope) == _END:
+            self.seen.add(id(node))
+            if self.statement(node, scope) == _END and not self.thorough:
                 return _END
         return None
 
@@ -346,8 +381,9 @@ class _Reader:
                 for target in node.targets:
                     self.assign(target, values, scope)
             case ast.AnnAssign():
-                if node.value is not None:
-                    self.assign(node.target, self.value(node.value, scope), scope)
+                self.value(node.annotation, scope)
+                values = self.value(node.value, scope) if node.value else (UNKNOWN,)
+                self.assign(node.target, values, scope)
             case ast.AugAssign():
                 left, right = self.value(node.target, scope), self.value(node.value, scope)
                 self.assign(
@@ -378,6 +414,8 @@ class _Reader:
                 self.merge(scope, before)
                 for handler in node.handlers:
                     before = dict(scope.names)
+                    if handler.type is not None:
+                        self.value(handler.type, scope)
                     if handler.name:
                         scope.names[handler.name] = (UNKNOWN,)
                     self.block(handler.body, scope)
@@ -392,6 +430,10 @@ class _Reader:
                         name = getattr(one, "name", None) or getattr(one, "rest", None)
                         if isinstance(name, str):
                             scope.names[name] = (UNKNOWN,)
+                        if isinstance(one, ast.expr):
+                            self.value(one, scope)
+                    if case.guard is not None:
+                        self.value(case.guard, scope)
                     self.block(case.body, scope)
                     self.merge(scope, before)
             case ast.FunctionDef() | ast.AsyncFunctionDef():
@@ -410,13 +452,25 @@ class _Reader:
                 self.import_from(node, scope)
             case ast.Global() | ast.Nonlocal():
                 scope.outside.update(node.names)
-            case ast.Raise() | ast.Assert() | ast.Delete():
+            case ast.Raise() | ast.Assert():
                 for child in ast.iter_child_nodes(node):
-                    if isinstance(child, ast.expr) and not isinstance(node, ast.Delete):
+                    if isinstance(child, ast.expr):
                         self.value(child, scope)
+            case ast.Delete():
+                for target in node.targets:
+                    self.delete(target, scope)
             case ast.Break() | ast.Continue():
                 return _END
         return None
+
+    def delete(self, target: Any, scope: Scope) -> None:
+        """Read what a del names. The value is kept, because nobody knows if the del runs."""
+        self.seen.add(id(target))
+        for child in ast.iter_child_nodes(target):
+            if isinstance(target, ast.Tuple | ast.List) and isinstance(child, ast.expr):
+                self.delete(child, scope)
+            elif isinstance(child, ast.expr):
+                self.value(child, scope)
 
     def branch(self, node: ast.If, scope: Scope) -> str | None:
         test = self.value(node.test, scope)
@@ -463,7 +517,7 @@ class _Reader:
         self.loops += 1
         for value in values:
             items = self.items(value)
-            if items is None or len(items) > _MAX_ROUNDS:
+            if not items or len(items) > _MAX_ROUNDS:
                 self.widen(node, scope)
                 items = [*(items or [])[:16], self.item(value)]
             for item in items:
@@ -514,6 +568,7 @@ class _Reader:
         return UNKNOWN
 
     def assign(self, target: Any, values: Values, scope: Scope) -> None:
+        self.seen.add(id(target))
         match target:
             case ast.Name():
                 place: Scope | None = scope
@@ -571,6 +626,7 @@ class _Reader:
                 one.append(item)
         for target, choice in zip(targets, found, strict=True):
             if isinstance(target, ast.Starred):
+                self.seen.add(id(target))
                 target = target.value
             self.assign(target, _choices(choice), scope)
 
@@ -599,9 +655,11 @@ class _Reader:
     def define(self, node: Any, scope: Scope) -> None:
         function = Function(node, scope)
         self.functions.append(function)
-        for default in [*node.args.defaults, *node.args.kw_defaults]:
-            if default is not None:
-                self.value(default, scope)
+        around = [one for one in ast.walk(node.args) if isinstance(one, ast.arg)]
+        annotations = [node.returns, *(one.annotation for one in around)]
+        for one in [*node.args.defaults, *node.args.kw_defaults, *annotations]:
+            if one is not None:
+                self.value(one, scope)
         values: Values = (function,)
         for decorator in reversed(node.decorator_list):
             wrapped = self.value(decorator, scope)
@@ -616,6 +674,8 @@ class _Reader:
     def define_class(self, node: ast.ClassDef, scope: Scope) -> None:
         inner = Scope({}, scope)
         bases = [one for base in node.bases for one in self.value(base, scope)]
+        for keyword in node.keywords:
+            self.value(keyword.value, scope)
         self.block(node.body, inner)
         made = Class(node.name, inner.names, bases)
         for values in inner.names.values():
@@ -631,6 +691,7 @@ class _Reader:
     def value(self, node: Any, scope: Scope) -> Values:
         """Return what an expression can be, and collect what working it out does."""
         self.step()
+        self.seen.add(id(node))
         match node:
             case ast.Constant():
                 return (node.value if node.value is not ... else UNKNOWN,)
@@ -676,6 +737,9 @@ class _Reader:
                     return (slice(*(p[0] for p in parts)),)
                 return (UNKNOWN,)
             case ast.Lambda():
+                for one in [*node.args.defaults, *node.args.kw_defaults]:
+                    if one is not None:
+                        self.value(one, scope)
                 function = Function(node, scope)
                 self.functions.append(function)
                 return (function,)
@@ -783,6 +847,7 @@ class _Reader:
         parts: list[Values] = []
         for one in node.values:
             if isinstance(one, ast.FormattedValue):
+                self.seen.add(id(one))
                 spec = self.value(one.format_spec, scope)[0] if one.format_spec else ""
                 spec = spec if isinstance(spec, str) else "9999"
                 parts.append(tuple(_write(value, spec) for value in self.value(one.value, scope)))
@@ -886,12 +951,12 @@ class _Reader:
             one, known = generators[number], True
             for value in self.value(one.iter, inner):
                 items = self.items(value)
-                if items is None or len(items) > _MAX_ROUNDS:
+                if not items or len(items) > _MAX_ROUNDS:
                     items, known = [*(items or [])[:16], self.item(value)], False
                 for item in items:
                     self.assign(one.target, (item,), inner)
                     tests = [self.value(test, inner) for test in one.ifs]
-                    if any(test == (False,) for test in tests):
+                    if any(test == (False,) for test in tests) and not self.thorough:
                         continue
                     known = known and all(test == (True,) for test in tests)
                     known = go(number + 1) and known
@@ -956,20 +1021,25 @@ class _Reader:
     def run(self, function: Function, args: Args, node: Any) -> Values:
         """Go through a function with these arguments."""
         function.called = True
-        if self.calls >= _MAX_CALLS or self.active.count(function.node) >= 2:
+        if self.thorough or self.calls >= _MAX_CALLS or self.active.count(function.node) >= 2:
+            # Nobody knows with what it would have been called. It is read later.
+            function.cut = True
             return (UNKNOWN,)
         scope = Scope(self.bind(function, args), function.scope)
         self.calls += 1
         self.active.append(function.node)
-        if isinstance(function.node, ast.Lambda):
-            scope.returns += self.value(function.node.body, scope)
-        else:
-            self.block(function.node.body, scope)
+        self._body(function, scope)
         self.active.pop()
         self.calls -= 1
         if scope.yields:
             return (scope.yields,)
         return _choices(scope.returns) if scope.returns else (None,)
+
+    def _body(self, function: Function, scope: Scope) -> None:
+        if isinstance(function.node, ast.Lambda):
+            scope.returns += self.value(function.node.body, scope)
+        else:
+            self.block(function.node.body, scope)
 
     def bind(self, function: Function, args: Args) -> dict[str, Values]:
         wanted = function.node.args
