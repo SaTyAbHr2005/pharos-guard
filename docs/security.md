@@ -112,6 +112,8 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-81 | A library sends data to its makers. ONNX Runtime does this [by default](https://github.com/microsoft/onnxruntime/blob/v1.32.0/docs/Privacy.md) | `ORT_DISABLE_TELEMETRY=1` in the code, for the process and in the image. In the image, a program with the model then had no connection. Without the switch it had one (25 December 2026) | M16 |
 | T-82 | Outside text uses the exception for what the person asked for | Only messages from before the outside text count, only exact names, and only `delete` and `install_package`. Unclear sentences get a question | M17 |
 | T-83 | Private data is hidden in a record and then sent to its subject | Records that a session changed are marked on this computer. A change on another computer is not seen | M17 |
+| T-84 | The cleaned version of a stopped action misleads the person, for example with a made-up line of Pharos | It never runs by itself, and a question never shows it. Each line of it is marked, and one with hidden signs or big gaps is left out. The Python kit gives it to the developer's program, which has to mark it itself | M18 |
+| T-85 | Many reports that a stop was wrong are used to weaken a policy, or to bring a password to the server | A report changes nothing by itself (D-061). At most 50 in 24 hours for each person, only about own stops. Passwords in the note are replaced | M18 |
 
 When a module adds a new way in, add a row here.
 

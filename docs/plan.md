@@ -558,17 +558,19 @@ Some rules were written after seeing the open attacks, so only the held-out part
 
 **Tasks**
 
-- [ ] M18.1 Write a message for each built-in policy and finding category
-- [ ] M18.2 Offer a cleaned version in more cases, such as files and tool input. Messages have one since M5
-- [ ] M18.3 Keep every message at 500 characters or fewer, checked by a test
-- [ ] M18.4 Add a "this was wrong" report
-- [ ] M18.5 Prepare messages for more than one language
+- [x] M18.1 Write a message for each built-in policy and finding category
+- [x] M18.2 Offer a cleaned version in more cases, such as files and tool input. Messages have one since M5
+- [x] M18.3 Keep every message at 500 characters or fewer, checked by a test
+- [x] M18.4 Add a "this was wrong" report
+- [x] M18.5 Prepare messages for more than one language
 
 **Done when**
 
 - A test shows that no message contains the private value it is about.
 - Every message has a next step.
 - At least 5 non-technical people read the messages, and most can explain them in their own words.
+
+**Still open:** nobody has done the [reading test](reading-test.md) yet, and nobody who speaks Hindi has read the Hindi words. Both need people. The first two lines are proven: `internal/words` and `internal/edge` have the tests.
 
 ## M19: Approvals
 

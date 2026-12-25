@@ -226,6 +226,9 @@ Good to know before you start:
 - Codex cannot ask you from a hook, so an action that only needs your yes is blocked there. It also starts PowerShell for each hook, which costs about 0.6 seconds for each tool call.
 - Without a server, nobody but you can be asked. An action that needs somebody else's approval is blocked.
 - It keeps its settings, policies and events in the folder `.pharos` in your home folder.
+- For messages in Hindi, add `"language": "hi"` to `settings.json` in that folder and start Pharos again. Nobody who speaks Hindi has checked these texts yet. The dashboard is in English.
+- When an action is stopped only because of a password in it, you also see a version without the password. Pharos never runs it by itself.
+- With a server, each stop in your own sessions has a button "This was wrong". The security team reads these reports. Nothing changes by itself.
 
 You can also read the [built-in policies](policies/builtin) and run their tests:
 
