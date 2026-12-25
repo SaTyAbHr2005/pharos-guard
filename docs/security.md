@@ -110,6 +110,8 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-79 | A model that looks for orders is tricked, is wrong or is slow, and stops normal work or lets an attack pass | It only leads to a question, and policies that would block with it are refused. Nobody waits for it. The labels do not depend on it. It can be tricked, see [the results](benchmarks/orders.md) | M16 |
 | T-80 | Somebody swaps the model on the way to the server | Its address holds a fixed version, and its files are refused with another hash | M16 |
 | T-81 | A library sends data to its makers. ONNX Runtime does this [by default](https://github.com/microsoft/onnxruntime/blob/v1.32.0/docs/Privacy.md) | `ORT_DISABLE_TELEMETRY=1` in the code, for the process and in the image. In the image, a program with the model then had no connection. Without the switch it had one (25 December 2026) | M16 |
+| T-82 | Outside text uses the exception for what the person asked for | Only messages from before the outside text count, only exact names, and only `delete` and `install_package`. Unclear sentences get a question | M17 |
+| T-83 | Private data is hidden in a record and then sent to its subject | Records that a session changed are marked on this computer. A change on another computer is not seen | M17 |
 
 When a module adds a new way in, add a row here.
 

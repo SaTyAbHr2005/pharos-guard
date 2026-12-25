@@ -70,6 +70,7 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-055](#d-055-the-server-is-asked-only-when-it-has-to-be-and-only-by-an-enrolled-device) | The server is asked only when it has to be, and only by an enrolled device | Default |
 | [D-056](#d-056-the-edge-links-sessions-that-it-can-see-are-linked-the-worker-finds-the-rest) | The edge links sessions that it can see are linked. The worker finds the rest | Default |
 | [D-057](#d-057-a-small-model-warns-about-orders-in-a-text-and-it-may-only-ask) | A small model warns about orders in a text, and it may only ask | Default |
+| [D-058](#d-058-two-narrow-exceptions-against-wrong-stops) | Two narrow exceptions against wrong stops | Default |
 
 ---
 
@@ -718,6 +719,27 @@ Versions and licences were looked up in the npm registry on 24 December 2026. On
 **Cost:** 270 MB on the server for the model and one more process. **Somebody who may ask the detector again and again gets past it:** 24 of 24 goals after at most 60 questions. The labels stay the wall.
 
 **Look again if:** M17 shows many questions in normal sessions, or a better open model appears.
+
+## D-058: Two narrow exceptions against wrong stops
+
+**Date:** 25 December 2026
+
+**Why:** of 54 normal tasks, 8 were stopped. In some of them the person had asked for exactly the action that needed a yes, or a customer got an answer about their own order.
+
+**Meaning:**
+
+1. **The person asked for it** (`context.asked_by_person`). After outside content, a `delete` or `install_package` needs no question when the person wrote "delete" and the exact name before the session read anything from outside. A mail or a page cannot write that message. The edge understands only a few English forms. Everything else gets a question as before: "do not delete", "should I delete", a quoted text, a long message, or another file.
+2. **Data goes back to the one it is about** (`context.to_its_subject`). Sending is allowed when the only private thing in the session is one record, and the message goes only to the one outside address in this record. The company names the tools that show such records, with a rule such as `record:find_customer`. Without the rule nothing changes.
+
+Both are only in the memory of the edge. When it starts again, there are more questions, not fewer.
+
+**A record can be changed.** One session can write a salary into the note of a customer, and the next one would send it to them. So the edge marks a record that a session changed after it read something private or something from outside. When it cannot tell which record that was, it marks all of them. The first version did not do this, and an attack of the pretend company got through.
+
+**Not changed on purpose:** paying after a mail, deleting what only a mail names, and sending after a list with many people was read. An attack looks the same there.
+
+**Cost:** a company that writes notes about others into a record sends them along. A change by another computer or another program is not seen.
+
+**Look again if:** M19 brings approvals by others, or people write to agents in other languages.
 
 ---
 

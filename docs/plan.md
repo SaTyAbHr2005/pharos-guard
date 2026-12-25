@@ -59,7 +59,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M14 | [Secrets and personal data](#m14-secrets-and-personal-data) | M13 | Done 25 December 2026 |
 | M15 | [Labels and sequences](#m15-labels-and-sequences) | M14 | Done 25 December 2026 |
 | M16 | [Prompt-injection signal](#m16-prompt-injection-signal) | M15 | Done 25 December 2026 |
-| M17 | [Stage 2 check and benchmarks](#m17-stage-2-check-and-benchmarks) | M12 to M16 | Not started |
+| M17 | [Stage 2 check and benchmarks](#m17-stage-2-check-and-benchmarks) | M12 to M16 | In progress |
 | **Stage 3** | **People** | | |
 | M18 | [Coaching messages](#m18-coaching-messages) | M17 | Not started |
 | M19 | [Approvals](#m19-approvals) | M18 | Not started |

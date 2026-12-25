@@ -239,6 +239,7 @@ What the parent or another sub-agent reads later does not reach a sub-agent that
 |---|---|
 | `table:hr.salaries`, `table:hr.*` | A database table. The label counts when a command or a tool input speaks SQL and holds this name. The name without `hr.` counts as well |
 | `site:wiki.example.com`, `site:*.hr.example.com` | A website. The label counts when the agent reads from it |
+| `record:find_customer`, `record:<MCP server>/<tool>` | A tool whose answer is about one person or company, with the label `personal_data`. It gives no label. It allows the second exception of D-058 |
 
 A path in the input of an MCP tool or a function counts as read by effect rule 11. That includes a marked file. When the tool writes, every text in its input that has a slash or a file ending gets a mark, also with spaces in it. When it is a folder on this computer, the mark goes to the names that the files get there. Such a tool often gets a name without a folder, such as `hr/pay.csv`, and only the tool knows where that is. The name then fits a rule when the rule could end like this, and a mark counts for all tools of the same program or MCP server. A mark on `C:/work/hr/pay.csv` is not found by such a name, and the other way round.
 
@@ -605,6 +606,8 @@ Policies are written in Cedar. **The files in `policies/` win, and this section 
 | `context.finding_categories` | The categories of the findings about this action (section 6). A finding of `low` severity is only recorded and is not in this list, because a policy cannot see how severe a finding is |
 | `context.degraded` | True when a detector did not answer |
 | `context.orders_suspected` | True when a text that this session got seems to give orders to the agent. A model said this and it can be wrong, so only a policy that asks somebody may use it. `injected_instructions` is never in `finding_categories` |
+| `context.asked_by_person` | Only for effects. True when the person asked for exactly this `delete` or `install_package`, in a message from before the session read something from outside (D-058) |
+| `context.to_its_subject` | Only for effects. True when the only private thing in the session is one record, and this goes only to the address in it (D-058) |
 | `context.connector`, `context.agent_product` | Where the action came from |
 | `context.tool_kind`, `context.tool_name` | Only for effects and answers. A message has no tool |
 | `context.mcp_server` | The same, and only when there is one. Ask `context has mcp_server` first |
@@ -722,9 +725,9 @@ With `approval_unavailable`, the person sees the message of the policy that stop
 |---|---|---|
 | `base.allow` | Nothing. It allows what no other policy stops | Allow |
 | `base.unreadable` | Effects with certainty `unknown` | Approval by `security` |
-| `flow.private_data_out` | `send_external` when private data was used | Approval by `security` |
-| `flow.private_data_out_after_untrusted` | The same, when outside content was read as well | Block |
-| `flow.risky_after_untrusted` | `delete`, `change_permissions` and `install_package` after outside content was read | Approval by `self` |
+| `flow.private_data_out` | `send_external` when private data was used, except back to the one that the data is about | Approval by `security` |
+| `flow.private_data_out_after_untrusted` | The same, when outside content was read as well, except back to the one that the data is about | Block |
+| `flow.risky_after_untrusted` | `delete`, `change_permissions` and `install_package` after outside content was read, except what the person asked for by name | Approval by `self` |
 | `flow.risky_after_orders` | `delete`, `change_permissions`, `install_package`, `spend`, `change_persistence` or `send_external` after a text that seems to give orders to the agent | The person confirms |
 | `flow.lasting_after_untrusted` | `spend` and `change_persistence` after outside content was read | Approval by `self` |
 | `limit.many_deletes_by_tool` | `delete` by an MCP tool or a function when the session deleted more than 5 things in 10 minutes | Approval by `self` |

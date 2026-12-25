@@ -159,6 +159,8 @@ An agent is protected by hooks or by the gateway, not both. Otherwise one tool c
 | `untrusted_content` | `delete`, `change_permissions`, `install_package`, `spend` or `change_persistence` | Ask the person at the keyboard to confirm |
 | Many deletes in the last minutes | `delete` | Ask the person at the keyboard to confirm |
 
+Two narrow exceptions exist (D-058): a delete or an install that the person asked for by its exact name, and data that only goes back to the one it is about.
+
 They ship as ordinary Cedar policies, so a company can read and adjust them.
 
 ## 6. When a vendor cannot do what was decided
