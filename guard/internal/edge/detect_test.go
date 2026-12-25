@@ -39,7 +39,7 @@ func does(kind, target, value string) contracts.Effect {
 func withServer(t *testing.T, seen Seen) (setup, *pretend) {
 	t.Helper()
 	s, server := start(t, nil), &pretend{seen: seen}
-	s.UseDetectors(server)
+	s.detectors = server
 	s.rules.Load().version = 7
 	return s, server
 }
@@ -167,6 +167,18 @@ func TestWhatTheServerFinds(t *testing.T) {
 	server.seen.Effects = []contracts.Effect{does("write", "path", mine.files.Folder+"/settings.json")}
 	expect(t, "code that changes Pharos", mine.decide(t, bash(t, newID(t, "ses"), "python report.py")), "deny", "self_protection")
 
+	// A path gets the same checks as one in a command: the folder, links and files
+	// that a system reads by itself.
+	server.seen.Effects = []contracts.Effect{does("write", "path", "~/.bashrc"), does("write", "path", "D:/home/sam/Documents/PowerShell/profile.ps1")}
+	startup := mine.decide(t, bash(t, newID(t, "ses"), "python report.py"))
+	if expect(t, "code that changes a startup file", startup, "deny", "policy", "persist.powershell_profile"); !slices.ContainsFunc(startup.Effects, func(effect contracts.Effect) bool {
+		return effect.Type == "change_persistence" && strings.HasSuffix(effect.Target.Value, "/.bashrc")
+	}) {
+		t.Errorf("the change of .bashrc is missing: %+v", startup.Effects)
+	}
+	server.seen.Effects = []contracts.Effect{does("delete", "path", mine.files.Folder)}
+	expect(t, "code that deletes Pharos", mine.decide(t, bash(t, newID(t, "ses"), "python report.py")), "deny", "self_protection")
+
 	labelled, s, session := run(Seen{Complete: true, Findings: []contracts.Finding{found("personal_data", field)}}, "make all")
 	if !slices.Contains(labelled.Labels, "personal_data") || !slices.Contains(s.labelsOf(t, session), "personal_data") {
 		t.Errorf("personal data in a command: %q", labelled.Labels)
@@ -184,7 +196,7 @@ func TestTheServerDoesNotAnswer(t *testing.T) {
 		"incomplete": {seen: Seen{Complete: false}},
 	} {
 		s := start(t, nil)
-		s.UseDetectors(&answer)
+		s.detectors = &answer
 		s.rules.Load().version = 7
 		verdict := s.decide(t, bash(t, newID(t, "ses"), "make all"))
 		if verdict.Decision != "deny" || !verdict.Degraded {

@@ -53,7 +53,7 @@ func (e *Edge) prompt(ctx context.Context, now *rules, action contracts.Action) 
 	}
 	seen := Seen{Complete: true}
 	if !slices.Contains(labelsOf(findings), "secret") { // otherwise it stops here anyway
-		seen = e.ask(ctx, now, action, []Part{{"/content/text", "text", action.Content.Text}})
+		seen = e.ask(ctx, now, action, []Part{partFrom("/content/text", "text", action.Content.Text)})
 	}
 	effects, named, own := mentioned(now.analyser, e.own, action.Content.Mentions, start)
 

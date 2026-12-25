@@ -26,6 +26,7 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/codex"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/decision"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/detect"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/leaks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
@@ -55,7 +56,7 @@ type Edge struct {
 	// The last contact with the server, on an enrolled device.
 	contact atomic.Pointer[contact]
 	// The detectors of the server. Nil without them.
-	detectors Detectors
+	detectors detectors
 	clock     func() time.Time
 
 	// One action at a time, so that no decision misses a label that another
@@ -177,6 +178,9 @@ func New(files *local.Files, events *store.Store, program string, log *slog.Logg
 		files: files, store: events,
 		own: own, log: log, started: time.Now(), missed: map[string][]string{}, checked: map[string]string{},
 		versions: map[string]map[string]time.Time{}, seen: map[string]time.Time{}, clock: time.Now,
+	}
+	if files.Server != nil {
+		e.detectors = detect.New(*files.Server)
 	}
 	actor := files.Actor()
 	e.who.Store(&actor)

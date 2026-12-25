@@ -200,8 +200,7 @@ func TestServerGoesAwayAndComesBack(t *testing.T) {
 	}
 }
 
-// "Remote detector slow or down". The edge gets its client for the detectors in
-// M13. Until both are joined, it never asks, and this test proves nothing.
+// "Remote detector slow or down".
 func TestDetectorFails(t *testing.T) {
 	t.Parallel()
 	for name, detect := range map[string]http.HandlerFunc{
@@ -211,24 +210,38 @@ func TestDetectorFails(t *testing.T) {
 		"it did not finish": func(w http.ResponseWriter, _ *http.Request) {
 			io.WriteString(w, `{"findings":[],"effects":[],"complete":false}`)
 		},
+		"it works": func(w http.ResponseWriter, _ *http.Request) {
+			io.WriteString(w, `{"findings":[],"effects":[],"complete":true}`)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m, company := enrolled(t)
-			company.detect = detect
+			// The edge asks only when it has policies from the company.
+			bundle, err := company.company.bundle(1, m.files.Policies, m.files.Settings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			company.detect, company.bundle, company.version = detect, bundle, 1
 			company.open(t)
 			m.run(t, io.Discard)
+			eventually(t, "the policies arrive", func() bool { return strings.Contains(m.output(t, 0, "status"), "policies number 1") })
 			start := time.Now()
-			verdict, err := m.decide(&http.Client{Timeout: 10 * time.Second}, shell(t, newSession(t), `python -c "print(1)"`))
+			// The policies allow this one, so only the missing answer can stop it.
+			verdict, err := m.decide(&http.Client{Timeout: 10 * time.Second}, shell(t, newSession(t), "python report.py"))
 			if err != nil {
 				t.Fatal(err)
 			}
 			took, asked := time.Since(start), 0
 			company.set(func() { asked = company.asked })
 			if asked == 0 {
-				t.Skip("this edge does not ask the detectors yet (M13)")
+				t.Error("nobody asked the detectors")
 			}
-			if verdict.Decision != "deny" || verdict.ReasonCode != "degraded" || !verdict.Degraded || took > 2*time.Second {
+			if name == "it works" {
+				if verdict.Decision != "allow" || verdict.Degraded {
+					t.Errorf("%+v", verdict)
+				}
+			} else if verdict.Decision != "deny" || verdict.ReasonCode != "degraded" || !verdict.Degraded || took > 2*time.Second {
 				t.Errorf("after %v: %+v", took, verdict)
 			}
 		})

@@ -20,25 +20,21 @@ const (
 	maxSeen  = 200 // effects of the server that are used
 )
 
-// Part is a piece of content for the detectors of the server.
-type Part struct{ Field, Kind, Text string }
+type (
+	// Part is a piece of content for the detectors of the server.
+	Part = contracts.DetectPart
+	// Seen is what they found. Complete is false when they did not answer in time
+	// or could not read everything.
+	Seen = contracts.DetectAnswer
+)
 
-// Seen is what the detectors of the server found. Complete is false when they
-// did not answer in time or could not read everything.
-type Seen struct {
-	Findings []contracts.Finding
-	Effects  []contracts.Effect
-	Complete bool
-}
+func partFrom(field, kind, text string) Part { return Part{Field: field, Kind: kind, Text: text} }
 
-// Detectors asks the server. An error holds nothing private.
-type Detectors interface {
+// detectors is the client of the server, or a pretend one in tests. An error of
+// it holds nothing private.
+type detectors interface {
 	Look(ctx context.Context, timeout time.Duration, parts []Part) (Seen, error)
 }
-
-// UseDetectors sets who is asked. Without a call, nothing leaves this machine.
-// It has to come before the first action.
-func (e *Edge) UseDetectors(detectors Detectors) { e.detectors = detectors }
 
 // ask sends parts to the server of the company. Without a server, without a
 // bundle from it, and while it is known to be away, the edge decides alone, as it
@@ -98,7 +94,7 @@ func partsOf(tool contracts.Tool, effects []contracts.Effect) []Part {
 		if name := strings.ToLower(tool.Name); name == "powershell" || name == "pwsh" {
 			kind, read = "powershell", shell.PowerShell
 		}
-		parts = append(parts, Part{field + "/command", kind, text})
+		parts = append(parts, partFrom(field+"/command", kind, text))
 		if commands, err := read(text); err == nil {
 			for _, command := range commands {
 				parts = append(parts, codeIn(field+"/command", command)...)
@@ -116,13 +112,13 @@ func partsOf(tool contracts.Tool, effects []contracts.Effect) []Part {
 		}
 		_ = eachString(tool.Input, func(text string) {
 			if strings.Contains(text, "\n") || strings.Contains(text, " ") && text != written.place {
-				parts = append(parts, Part{field, written.kind, text})
+				parts = append(parts, partFrom(field, written.kind, text))
 			}
 		})
 	case "mcp_tool", "function", "other":
 		_ = eachString(tool.Input, func(text string) {
 			if isSQL.MatchString(text) {
-				parts = append(parts, Part{field, "sql", text})
+				parts = append(parts, partFrom(field, "sql", text))
 			}
 		})
 	}
@@ -146,11 +142,11 @@ func codeIn(field string, command shell.Command) []Part {
 	}
 	for i, word := range command.Words[1:] {
 		if slices.Contains(flags, command.Words[i].Text) || kind == "sql" && isSQL.MatchString(word.Text) {
-			parts = append(parts, Part{field, kind, word.Text})
+			parts = append(parts, partFrom(field, kind, word.Text))
 		}
 	}
 	if command.Input != nil {
-		parts = append(parts, Part{field, kind, command.Input.Text})
+		parts = append(parts, partFrom(field, kind, command.Input.Text))
 	}
 	return parts
 }
@@ -165,7 +161,7 @@ func textIn(content []byte, effects []contracts.Effect, known []string) []Part {
 	if text == "" {
 		return nil
 	}
-	return []Part{{"/result/value", "text", text}}
+	return []Part{partFrom("/result/value", "text", text)}
 }
 
 // fromServer puts the effects that the server found in code into the spelling
