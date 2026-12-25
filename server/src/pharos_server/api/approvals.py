@@ -1,6 +1,7 @@
 """Ask for an approval, look at requests, and decide. The rules are in ../approvals.py."""
 
 import asyncio
+import json
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Path, Query, Request
@@ -62,13 +63,23 @@ async def ask_for_approval(
     except approvals.ApprovalIdTakenError:
         raise HTTPException(409, "Another request has this ID.") from None
     # The transaction is over here. When it could not be stored, nobody hears `used`.
-    return {
+    answer = {
         "approval_id": row["approval_id"],
         "status": row["status"],
         "approvers": row["approvers"],
         "url": f"{outside.dashboard_url}/approvals/{row['approval_id']}",
         "expires_at": write_time(row["expires_at"]),
     }
+    # The agent could put a server of its own in the place of this one. So the edge believes
+    # only what is signed, and only for the one request that it has just made.
+    bound = {
+        **answer,
+        "request_id": wanted.approval_id,
+        "action_hash": wanted.action_hash,
+        "device_id": device.device_id,
+    }
+    signed = outside.keys.sign_answer(json.dumps(bound, ensure_ascii=False).encode())
+    return {**answer, **json.loads(signed)}
 
 
 @router.get("/approvals")

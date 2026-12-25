@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -25,6 +26,7 @@ const (
 	maxHashedBytes = 64 << 20
 	maxWalked      = 5000 // files and folders in one folder
 	maxFileWords   = 2000 // different texts in one input that can name a file
+	maxFolders     = 16   // in which a part of one command can run
 	maxHashing     = 8    // actions at the same time. A stuck disk holds one of them
 )
 
@@ -37,7 +39,7 @@ var hashing = make(chan struct{}, maxHashing)
 var (
 	errHashTime    = errors.New("its files could not be read in time")
 	errHashSize    = errors.New("it reads too many files, or too much")
-	errHashPattern = errors.New("it names files with a pattern")
+	errHashPattern = errors.New("it names files with a pattern or a variable")
 	errHashFile    = errors.New("a file is missing, or is no plain file that can be read")
 	errHashChanged = errors.New("a file changed while it was read")
 	errHashOwn     = errors.New("it reads the folder of Pharos")
@@ -92,8 +94,8 @@ type hasher struct {
 }
 
 func (h *hasher) action(tool contracts.Tool, effects []contracts.Effect) error {
-	words, err := fileWords(tool)
-	if err != nil {
+	found := naming{seen: map[string]int{}}
+	if err := found.read(tool); err != nil {
 		return err
 	}
 	reads := readPlaces(effects)
@@ -108,81 +110,252 @@ func (h *hasher) action(tool contracts.Tool, effects []contracts.Effect) error {
 			changed[place] = true
 		}
 	}
-	// The analyser says nothing about a plain file that it only sees as an argument,
-	// such as the settings in "tool -c x.yaml" or a module in "node -r ./x.js".
-	cwd := folderOf(tool)
-	for _, word := range words {
-		if h.ctx.Err() != nil {
-			return errHashTime
+	folders, err := h.foldersOf(folderOf(tool), found.folders)
+	if err != nil {
+		return err
+	}
+	// The analyser says nothing about a file that it only sees as an argument, such
+	// as the settings in "tool -c x.yaml" or a module in "node -r ./x.js". Nobody
+	// knows in which folder each command runs, so every one of them counts.
+	for _, word := range found.words {
+		for _, folder := range folders {
+			if err := h.word(word, folder, changed); err != nil {
+				return err
+			}
 		}
-		place, err := paths.Clean(word, cwd)
-		if err != nil || slices.ContainsFunc(place.Both(), func(form string) bool { return changed[form] }) {
+	}
+	return nil
+}
+
+// foldersOf returns the folders in which a part of the command can run.
+func (h *hasher) foldersOf(cwd string, targets []string) ([]string, error) {
+	folders := []string{cwd}
+	for _, target := range targets {
+		for _, folder := range slices.Clone(folders) {
+			place, err := paths.Clean(target, folder)
+			if err != nil || !isLocal(place.Resolved) || slices.Contains(folders, place.Resolved) {
+				continue
+			}
+			if info, err := os.Lstat(place.Resolved); err != nil || !info.IsDir() {
+				continue
+			}
+			if folders = append(folders, place.Resolved); len(folders) > maxFolders {
+				return nil, errHashSize
+			}
+		}
+	}
+	return folders, nil
+}
+
+// word adds the file or the folder that a word can name.
+func (h *hasher) word(word fileWord, folder string, changed map[string]bool) error {
+	if h.ctx.Err() != nil {
+		return errHashTime
+	}
+	if runtime.GOOS == "windows" && namesStream(word.text, folder) {
+		return errHashFile
+	}
+	names := []string{word.text}
+	if runtime.GOOS == "windows" && !strings.Contains(word.text[strings.LastIndexAny(word.text, `/\`)+1:], ".") {
+		for _, ending := range []string{".bat", ".cmd", ".com", ".exe", ".ps1"} { // cmd finds "deploy" like this
+			names = append(names, word.text+ending)
+		}
+	}
+	for _, name := range names {
+		place, err := paths.Clean(name, folder)
+		if err != nil || !isLocal(place.Resolved) || slices.ContainsFunc(place.Both(), func(form string) bool { return changed[form] }) {
 			continue
 		}
-		file := place.Resolved
-		if !isLocal(file) {
+		info, err := os.Lstat(place.Resolved)
+		if err != nil || !info.Mode().IsRegular() && (!info.IsDir() || !word.folder) {
 			continue
 		}
-		if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() {
-			continue
-		}
-		if err := h.place(file); err != nil {
+		if err := h.place(place.Resolved); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// fileWords returns the texts of an input that can be the name of a file. What a
-// tool for files writes is no such text.
-func fileWords(tool contracts.Tool) ([]string, error) {
-	var found []string
-	seen := map[string]bool{}
-	add := func(word string) {
-		word = strings.TrimPrefix(word, "file://")
-		if word != "" && len(word) <= maxInputPath && !seen[word] {
-			seen[word] = true
-			found = append(found, word)
-		}
+// namesStream finds "a.py:x". On Windows this is another text behind the same file,
+// and the fixed spelling of a path does not show it.
+func namesStream(word, folder string) bool {
+	start := 0
+	if len(word) > 2 && word[1] == ':' {
+		start = 2 // the letter of a disk
 	}
+	name, _, ok := strings.Cut(word[start:], ":")
+	if !ok || name == "" {
+		return false
+	}
+	place, err := paths.Clean(word[:start]+name, folder)
+	if err != nil || !isLocal(place.Resolved) {
+		return false
+	}
+	_, err = os.Lstat(place.Resolved)
+	return err == nil
+}
+
+// fileWord is a text in an input that can be the name of a file.
+type fileWord struct {
+	text   string
+	folder bool // a folder with this name counts as well, with everything in it
+}
+
+// naming collects the texts of an input that can name a file.
+type naming struct {
+	words   []fileWord
+	seen    map[string]int // the place in words
+	folders []string       // where a part of the command goes first
+}
+
+func (n *naming) add(text string, folder bool) {
+	text = strings.TrimPrefix(text, "file://")
+	if text == "" || len(text) > maxInputPath {
+		return
+	}
+	at, known := n.seen[text]
+	if !known {
+		at = len(n.words)
+		n.seen[text], n.words = at, append(n.words, fileWord{text: text})
+	}
+	n.words[at].folder = n.words[at].folder || folder
+}
+
+// addArgument also looks behind "--data=", "@" and "-F".
+func (n *naming) addArgument(text string, folder bool) {
+	if len(text) == 2 && text[0] == '/' {
+		folder = false // the option of "cmd /c", and not the whole disk
+	}
+	n.add(text, folder)
+	if _, after, ok := strings.Cut(text, "="); ok {
+		n.add(strings.Trim(after, `"'`), folder)
+		n.add(strings.TrimPrefix(after, "@"), folder)
+	}
+	if _, after, ok := strings.Cut(text, "@"); ok {
+		n.add(after, folder)
+	}
+	if strings.HasPrefix(text, "-") && len(text) > 2 {
+		n.add(text[2:], folder)
+	}
+}
+
+var (
+	// These go to a folder, for the commands after them.
+	goers = []string{"cd", "chdir", "pushd", "set-location", "push-location", "sl"}
+	// These options do it for one command. "-c" is something else than "-C".
+	goOptions = []string{"--prefix", "--cwd", "--chdir", "-workingdirectory"}
+	// These name a folder that a command goes to, or whose files it uses.
+	folderOptions = []string{"--directory", "--dir", "--project-directory"}
+	// What stands in the arguments of these is a command again.
+	runners = []string{"bash", "sh", "zsh", "dash", "ksh", "cmd", "powershell", "pwsh", "eval", "xargs", "wsl", "busybox"}
+)
+
+// read fills in what a tool can name. What a tool for files writes is no name.
+func (n *naming) read(tool contracts.Tool) error {
 	switch tool.Kind {
 	case "file_write":
-		return nil, nil
+		return nil
 	case "shell":
-		text, read := readable(tool.Input), shell.Bash
-		if name := strings.ToLower(tool.Name); name == "powershell" || name == "pwsh" {
-			read = shell.PowerShell
-		}
-		commands, _ := read(text) // nobody can read some commands. Then the plain words have to do
-		for _, command := range commands {
-			words := command.Words
-			for _, redirect := range command.Redirects {
-				words = append(slices.Clone(words), redirect.Target)
-			}
-			for _, word := range words {
-				if word.Glob && strings.Trim(word.Text, "[?") != "" && !strings.Contains(word.Text, "://") {
-					return nil, errHashPattern
-				}
-				add(word.Text)
-			}
-		}
-		// This also finds the names in a command inside a command.
-		for _, word := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune(" \t\r\n\"'`=;|&<>(),", r) }) {
-			add(word)
-			if _, after, ok := strings.Cut(word, "@"); ok { // --data=@file
-				add(after)
-			}
-			if strings.HasPrefix(word, "-") && len(word) > 2 { // -Ffile
-				add(word[2:])
-			}
+		if err := n.shell(tool); err != nil {
+			return err
 		}
 	default:
-		_ = eachString(tool.Input, add) // it was checked as strict JSON before
+		unplaced := false
+		_ = eachString(tool.Input, func(text string) { // it was checked as strict JSON before
+			n.add(text, true)
+			unplaced = unplaced || tool.Cwd == nil && namesFile(text)
+		})
+		if unplaced {
+			return errHashFile // nobody knows in which folder the tool looks for it
+		}
 	}
-	if len(found) > maxFileWords {
-		return nil, errHashSize
+	if len(n.words) > maxFileWords {
+		return errHashSize
 	}
-	return found, nil
+	return nil
+}
+
+var (
+	fileEnding = regexp.MustCompile(`\.([A-Za-z][A-Za-z0-9]{0,4}|7z)$`)
+	// These look like the name of a file and are none.
+	noFile = regexp.MustCompile(`(?i)^(application|audio|font|image|multipart|text|video)/|\.(ai|app|at|ch|co|com|de|dev|edu|eu|example|fr|gov|in|info|io|net|nl|org|test|uk|us)$`)
+)
+
+// namesFile says whether a text in the input of a function or of an MCP tool seems
+// to be the name of a file without its whole path. Such a tool has no known folder.
+func namesFile(text string) bool {
+	if len(text) > maxInputPath || strings.ContainsAny(text, "\r\n") || relative(text) == "" || noFile.MatchString(text) {
+		return false
+	}
+	return fileEnding.MatchString(text) || strings.ContainsAny(text, `/\`) && !strings.ContainsAny(text, " \t")
+}
+
+func goesTo(option string) bool {
+	return option == "-C" || slices.Contains(goOptions, strings.ToLower(option)) || slices.Contains(folderOptions, strings.ToLower(option))
+}
+
+func usesFolder(option string) bool { return slices.Contains(folderOptions, strings.ToLower(option)) }
+
+func (n *naming) shell(tool contracts.Tool) error {
+	text, read := readable(tool.Input), shell.Bash
+	name := strings.ToLower(tool.Name)
+	power := name == "powershell" || name == "pwsh"
+	if power {
+		read = shell.PowerShell
+	}
+	inside := false           // a command is in the arguments of another one
+	commands, _ := read(text) // nobody can read some commands. Then the plain words have to do
+	for _, command := range commands {
+		words := slices.Clone(command.Words)
+		for _, redirect := range command.Redirects {
+			words = append(words, redirect.Target)
+		}
+		program := ""
+		if len(words) > 0 {
+			program = strings.ToLower(words[0].Text[strings.LastIndexAny(words[0].Text, `/\`)+1:])
+			inside = inside || slices.Contains(runners, strings.TrimSuffix(program, ".exe"))
+		}
+		goes := slices.Contains(goers, program)
+		if goes && len(words) == 1 {
+			n.folders = append(n.folders, "~")
+		}
+		for i, word := range words {
+			if word.Glob && strings.Trim(word.Text, "[?") != "" && !strings.Contains(word.Text, "://") {
+				return errHashPattern
+			}
+			isPath := strings.ContainsAny(word.Text, `/\`) && !strings.Contains(word.Text, "://")
+			target := i > 0 && (goes && !strings.HasPrefix(word.Text, "-") || goesTo(words[i-1].Text))
+			if word.Dynamic && (isPath || target) || goes && word.Text == "-" {
+				return errHashPattern // nobody knows yet which file this is
+			}
+			if option, folder, ok := strings.Cut(word.Text, "="); ok && goesTo(option) {
+				n.folders = append(n.folders, folder)
+				n.add(folder, usesFolder(option))
+				continue
+			}
+			if target {
+				n.folders = append(n.folders, word.Text)
+				n.add(word.Text, usesFolder(words[i-1].Text))
+				continue
+			}
+			n.addArgument(word.Text, true)
+		}
+	}
+	// This also finds the names in a command inside a command.
+	plain := strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune(" \t\r\n\"'`=;|&<>(),", r) })
+	for i, word := range plain {
+		if power && len(word) > 2 && strings.HasPrefix("-stream", strings.ToLower(word)) {
+			return errHashFile // another text behind the same file
+		}
+		if i > 0 && (slices.Contains(goers, strings.ToLower(plain[i-1])) || goesTo(plain[i-1])) {
+			n.folders = append(n.folders, word)
+			n.add(word, inside && usesFolder(plain[i-1]))
+			continue
+		}
+		n.addArgument(word, inside)
+	}
+	return nil
 }
 
 // isLocal says whether a path in the fixed spelling is on a disk of this machine.

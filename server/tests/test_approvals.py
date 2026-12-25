@@ -17,7 +17,14 @@ from pharos_server import approvals
 from pharos_server.api import approvals as endpoints
 from pharos_server.api.app import _add_errors
 from pharos_server.api.callers import ADMIN, SECURITY
-from pharos_server.envelopes import BUNDLE, seal
+from pharos_server.envelopes import (
+    APPROVAL_ANSWER,
+    BUNDLE,
+    ServerKeys,
+    open_envelope,
+    raw_public,
+    seal,
+)
 from pharos_server.ids import new_id
 from pharos_server.settings import Settings, SettingsError, read_settings
 from pharos_server.signin import Device, NotSignedIn, Person, _client
@@ -206,6 +213,7 @@ def api():
         database=Database(),
         dashboard_url="https://pharos.example.com",
         decision_clients=frozenset({"pharos-dashboard"}),
+        keys=ServerKeys((SIGNER,), b"x" * 32),
     )
     app.state.services = outside
     app.include_router(endpoints.router, prefix="/api/v1")
@@ -254,6 +262,11 @@ def request(api, *values, **changes):
     return ask(api, "POST", person="device", json=body(*values, **changes))
 
 
+def plain(answer):
+    """Return the answer without its signature, which is another one each time."""
+    return {k: v for k, v in answer.items() if k not in ("payload", "payloadType", "signatures")}
+
+
 def decide(api, made, person="sam", decision="approved", reason=None):
     wanted = {"decision": decision, "reason": reason}
     return ask(api, "POST", f"/{made['approval_id']}/decision", person, json=wanted)
@@ -262,25 +275,40 @@ def decide(api, made, person="sam", decision="approved", reason=None):
 # What a device asks
 
 
+def test_the_answer_is_signed_for_one_request(api):
+    first = request(api).json()
+    wanted = body()
+    answer = ask(api, "POST", person="device", json=wanted).json()
+    envelope = open_envelope(json.dumps(answer).encode())
+    payload = json.loads(envelope.verify(APPROVAL_ANSWER, [raw_public(SIGNER)]))
+    names = ("approval_id", "status", "approvers", "url", "expires_at")
+    assert {name: payload[name] for name in names} == {name: answer[name] for name in names}
+    assert payload["approval_id"] == first["approval_id"]  # the older request counts
+    assert payload["request_id"] == wanted["approval"]["approval_id"] != first["approval_id"]
+    assert payload["action_hash"] == wanted["approval"]["action_hash"]
+    assert payload["device_id"] == DEVICE
+
+
 def test_ask_approve_and_use_once(api):
     first = request(api)
     assert first.status_code == 200
     made = first.json()
-    assert made == {
+    assert plain(made) == {
         "approval_id": made["approval_id"],
         "status": "pending",
         "approvers": ["security"],
         "url": f"https://pharos.example.com/approvals/{made['approval_id']}",
         "expires_at": "2026-12-26T10:00:00.000Z",  # the time of the server, and not of the device
     }
-    assert request(api).json() == made  # the same request, with the older ID
+    assert plain(request(api).json()) == plain(made)  # the same request, with the older ID
     assert request(api, "b").json()["approval_id"] != made["approval_id"]
     done = decide(api, made)
     assert done.status_code == 200
     assert (done.json()["status"], done.json()["may_decide"]) == ("approved", False)
     assert done.json()["expires_at"] == "2026-12-25T18:00:00.000Z"  # 8 hours after the yes
     used = request(api).json()
-    assert used == made | {"status": "used", "expires_at": "2026-12-25T18:00:00.000Z"}
+    until = "2026-12-25T18:00:00.000Z"
+    assert plain(used) == plain(made) | {"status": "used", "expires_at": until}
     again = request(api).json()
     assert again["status"] == "pending" and again["approval_id"] != made["approval_id"]
 
@@ -328,7 +356,7 @@ def test_the_limits(api, monkeypatch, name, most):
         assert request(api, "c").json()["status"] == "pending"
     assert request(api, "d").status_code == 429
     # What is there already still works.
-    assert request(api, "b").json() == waiting
+    assert plain(request(api, "b").json()) == plain(waiting)
     assert request(api, "a").json()["status"] == "used"
 
 

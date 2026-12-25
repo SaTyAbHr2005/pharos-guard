@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives.serialization import (
 BUNDLE = "application/vnd.pharos.bundle+json"
 ENROLLMENT = "application/vnd.pharos.enrollment+json"
 EVENT_BATCH = "application/vnd.pharos.event-batch+json"
+APPROVAL_ANSWER = "application/vnd.pharos.approval-answer+json"
 _MAX_SIGNATURES = 10
 
 
@@ -139,8 +140,15 @@ class ServerKeys:
 
     def sign_bundle(self, payload: bytes) -> bytes:
         """Put a bundle into an envelope. While a key is being replaced, both sign."""
+        return self._sign(BUNDLE, payload)
+
+    def sign_answer(self, payload: bytes) -> bytes:
+        """Sign what a device hears about a request for an approval."""
+        return self._sign(APPROVAL_ANSWER, payload)
+
+    def _sign(self, payload_type: str, payload: bytes) -> bytes:
         signers = [(hashlib.sha256(raw_public(key)).hexdigest()[:16], key) for key in self.signing]
-        return seal(BUNDLE, payload, signers)
+        return seal(payload_type, payload, signers)
 
     def fingerprint_key(self, tenant_id: str) -> bytes:
         """Return the key for the keyed hashes of one company. Nothing has to be stored."""

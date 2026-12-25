@@ -548,7 +548,9 @@ SHA-256 over this object, written as canonical JSON (RFC 8785):
 `files` holds every local file the action reads or runs, by its resolved path. A plain file that is only named as an argument counts as well, such as the settings in `tool -c x.yaml`. `declared` holds the effects and labels that a developer stated for a function, as `{ "effects", "labels" }`, each sorted and without repeats. Otherwise it is null.
 
 - A folder counts with every file in it. More than 2,000 files, more than 64 MiB together, or more than the edge can read in 0.7 seconds, cannot be approved. A `git push` reads the whole folder, so in a large project the person has to run it.
-- A file that does not exist, a path with a pattern such as `*.csv`, a device, and a link that leads to another place while it is read, cannot be approved.
+- A file that does not exist, a path with a pattern such as `*.csv` or with a variable, a device, and a link that leads to another place while it is read, cannot be approved. The same holds for another stream of a file on Windows, such as `a.py:x`.
+- When a command goes to another folder first, a name counts in every folder where the command can be. A folder that is named as an argument counts with everything in it.
+- A function and a tool of an MCP server do not say in which folder they look for a file. So an input with the name of a file, but not its whole path, cannot be approved.
 - **What a program loads by itself is not seen**, such as a module that a script imports. The approval page says so for each action that Pharos cannot read completely.
 
 Files are included so that a script cannot be changed between approval and use. If a file cannot be hashed, approval is not possible. The same holds for a whole number beyond 2^53 - 1 in the input: canonical JSON would round it, and two different actions could share one hash.
@@ -1100,6 +1102,8 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
 ### Approvals
 
 `POST /approvals` takes `{ "approval", "context" }`. `approval` is an Approval (section 9) with the status `pending`, no decisions and `used_at` null. `context` is `{ "agent", "tool", "effects", "labels", "message" }`: the name of the product, the tool as in an event, the effects as in a verdict (secrets replaced), the labels of the session, and the three parts of the English message. It holds no input and no content of files. The answer is `{ "approval_id", "status", "approvers", "url", "expires_at" }`. `approval_id` is the one that counts, which can be an older one.
+
+**The answer is signed**, like a bundle. Next to these fields it has `payload`, `payloadType` (`application/vnd.pharos.approval-answer+json`) and `signatures`. The payload holds the same fields and also `request_id`, `action_hash` and `device_id` of this request. The edge reads only the payload, and only when it is about the request that it has just made. So a server that an agent starts on the same computer cannot say `used`, and an old answer does not count again.
 
 - The server takes the company, the person and the device from the token of the device. When the request names others, the answer is 422.
 - `approval_request_hours` and `approval_use_hours` come from the newest bundle of the company, and are 24 and 8 without one. The server sets `requested_at` and `expires_at` itself.

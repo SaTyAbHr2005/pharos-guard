@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/envelope"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
 )
 
@@ -118,6 +119,15 @@ func TestAnswersToARequestForAnApproval(t *testing.T) {
 	}))
 	defer server.Close()
 	c, _ := client(t, server.URL)
+	public, signs, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, stranger, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.server.SigningKeys = []string{base64.StdEncoding.EncodeToString(public)}
 	request := ApprovalRequest{Approval: contracts.Approval{
 		SchemaVersion: contracts.Version, ApprovalID: id, Status: "pending", TenantID: "ten_local", RequestedBy: "usr_local",
 		SessionID: "ses_01MAH2YB1Q5B81W74ME4CZFSH0", ActionID: "act_01MAH2YB2WMTB8V4HKF3WM3TB9", ActionHash: "sha256:" + strings.Repeat("0", 64),
@@ -151,10 +161,29 @@ func TestAnswersToARequestForAnApproval(t *testing.T) {
 		"a turned text":          {"url", "https://pharos.example.com/\u202ea", false},
 		"a long page":            {"url", "https://pharos.example.com/" + strings.Repeat("a", 480), false},
 		"no time":                {"expires_at", "tomorrow", false},
+		"an old answer":          {"request_id", "apr_01MAH2YB6B9JZAATB9Z45T92ZZ", false},
+		"another action":         {"action_hash", "sha256:" + strings.Repeat("1", 64), false},
+		"another device":         {"device_id", "dev_z", false},
+		"another server":         {"stranger", true, false},
+		"no signature":           {"unsigned", true, false},
+		"a bundle":               {"bundle", true, false},
 	} {
-		answer := map[string]any{"approval_id": id, "status": "pending", "approvers": []string{"security"}, "url": "https://pharos.example.com/approvals/" + id, "expires_at": "2026-12-24T09:15:30.300Z"}
+		answer := map[string]any{"approval_id": id, "status": "pending", "approvers": []string{"security"}, "url": "https://pharos.example.com/approvals/" + id, "expires_at": "2026-12-24T09:15:30.300Z",
+			"request_id": id, "action_hash": request.Approval.ActionHash, "device_id": "dev_y"}
 		answer[test.field] = test.value
 		body, _ = json.Marshal(answer)
+		key, kind := signs, approvalAnswer
+		if test.field == "stranger" {
+			key = stranger
+		}
+		if test.field == "bundle" {
+			kind = "application/vnd.pharos.bundle+json"
+		}
+		if test.field != "unsigned" {
+			if body, err = envelope.Seal(kind, "", body, key); err != nil {
+				t.Fatal(err)
+			}
+		}
 		got, err := c.RequestApproval(t.Context(), request)
 		if (err == nil) != test.want || err != nil && got.Status != "" {
 			t.Errorf("%s: %+v, %v", name, got, err)

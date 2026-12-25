@@ -72,7 +72,9 @@ def send(device, content, token=None):
 def request(device, *values, **changes):
     answer = send(device, body(device, *values, **changes))
     assert answer.status_code == 200, answer.text
-    return answer.json()
+    # Without the signature, which is another one each time. test_edge.py has the edge.
+    signed = ("payload", "payloadType", "signatures")
+    return {name: value for name, value in answer.json().items() if name not in signed}
 
 
 def decide(person, made, decision="approved", reason=None):

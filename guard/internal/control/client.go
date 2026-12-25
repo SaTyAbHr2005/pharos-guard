@@ -101,6 +101,9 @@ func (c *Client) Bundle(ctx context.Context) ([]byte, error) {
 	return data, err
 }
 
+// approvalAnswer is what the envelope with an answer says about itself.
+const approvalAnswer = "application/vnd.pharos.approval-answer+json"
+
 // ApprovalRequest is what POST /approvals takes.
 type ApprovalRequest struct {
 	Approval contracts.Approval `json:"approval"`
@@ -142,11 +145,29 @@ func (c *Client) RequestApproval(ctx context.Context, request ApprovalRequest) (
 	if err != nil {
 		return ApprovalAnswer{}, err
 	}
-	var answer ApprovalAnswer
-	if err := json.Unmarshal(data, &answer); err != nil || !answer.valid() {
+	// The agent could put a server of its own in the place of the real one. So only
+	// what the server signed counts, and only for this request.
+	keys, err := envelope.Keys(c.server.SigningKeys)
+	if err != nil {
+		return ApprovalAnswer{}, err
+	}
+	payload, err := envelope.Open(approvalAnswer, data, keys)
+	if err != nil {
+		return ApprovalAnswer{}, err
+	}
+	var answer struct {
+		ApprovalAnswer
+		RequestID  string `json:"request_id"`
+		ActionHash string `json:"action_hash"`
+		DeviceID   string `json:"device_id"`
+	}
+	if err := json.Unmarshal(payload, &answer); err != nil || !answer.valid() {
 		return ApprovalAnswer{}, errors.New("the answer of the server cannot be read")
 	}
-	return answer, nil
+	if answer.RequestID != request.Approval.ApprovalID || answer.ActionHash != request.Approval.ActionHash || answer.DeviceID != c.server.DeviceID {
+		return ApprovalAnswer{}, errors.New("the answer of the server is about something else")
+	}
+	return answer.ApprovalAnswer, nil
 }
 
 // valid is strict, because the agent and the person get to see the answer.

@@ -120,6 +120,8 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-89 | An agent asks so often that the approvers stop reading | The same action is one request. At most 20 open ones and 200 in 24 hours for each person. A rejected action is not asked again within the time of the request | M19 |
 | T-90 | A text of an agent misleads the approver, in the dashboard or in a chat | The summary is made from the effects and never holds the input. Hidden signs become visible, and a text cannot make links or mentions. What a program loads by itself is not seen, and the page says so | M19 |
 | T-91 | Somebody takes over a Slack account, or connects the one of somebody else | The code comes from the dashboard and is typed in Slack, so both accounts are proven. It works once. **Who takes over a connected account can decide.** Deciding in Slack is off by default | M19 |
+| T-92 | An agent starts a program in the place of the server, which says that an action is approved | The answer is signed by the server and names the request, the action and the device. The edge believes nothing else | M19 |
+| T-93 | A yes for a harmless action counts for a harmful one, because a file was changed that the hash does not hold | Files are found by the effects and by every word of the command, in each folder where it can run. What nobody can know cannot be approved. **What a program loads by itself stays unseen**, such as the parts of a script or a `Makefile` | M19 |
 
 When a module adds a new way in, add a row here.
 
