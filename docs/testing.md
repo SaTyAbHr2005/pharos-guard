@@ -72,6 +72,7 @@ The last column says which module adds each command. A command exists only when 
 | Dashboard, its words and its sign-in | `npm test` in `dashboard/` | M10 |
 | Dashboard in a real browser, wide and 360 px, light and dark, with axe | While `dev.py serve` runs: `npm run build`, then `npm run browser` in `dashboard/`. It takes about 40 seconds. On Windows it uses the installed Edge | M10 |
 | Incidents, stops, evidence and alerts with the real services | `py -3.11 -m pytest server/tests/live/test_incidents.py server/tests/live/test_live_stops.py server/tests/live/test_live_evidence.py server/tests/live/test_live_alerts.py -m live`, with Docker | M20 |
+| How many incidents each task of the pretend company makes | `py -3.11 -m pytest tests/test_incidents.py -s` in `testbed/`. About 45 seconds. It needs Go | M20 |
 | From an attack to one incident, its evidence and the stop | `py -3.11 -m pytest server/tests/live/test_edge.py -m live -k incident_from`, with Docker and Go | M20 |
 | Every benchmark, compared with the published results | `py -3.11 scripts/measure.py`. About ten minutes. The [report](benchmarks/stage2.md) | M17 |
 | AgentDojo with a real server and all detectors | `py -3.11 scripts/dev.py up`, then `py -3.11 server/evals/agentdojo_with_server.py report.json`. About 20 minutes, with Docker | M17 |
