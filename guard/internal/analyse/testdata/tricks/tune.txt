@@ -616,3 +616,70 @@ P $env:X = 'a.txt'; Set-Content env:X src; rm $env:X
 => delete path:W/src
 P $env:X = 'a.txt'; function f { $env:X = 'src' }; f; rm $env:X
 => delete path:W/src
+# kind: local, global and read-only variables of Bash
+B x=ls; f() { declare -g x=rm; }; f; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; f() { typeset -g x=rm; }; f; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; f() { declare -gx x=rm; }; f; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; f() { local x=cat; declare -g x=rm; }; f; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; f() { local x=cat; declare -g x=rm; $x hr/pay.csv; }; f
+=> read path:W/hr/pay.csv
+B x=ls; g() { declare -g x=rm; }; f() { local x=cat; g; }; f; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; f() { declare $o x=rm; }; f; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; f() { declare +g x=cat; }; f; $x hr/pay.csv
+=> execute command:ls|read path:W/hr
+B x=ls; f() { x=rm; local x; }; f; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; f() { x=rm; local x=cat; x=ls; }; f; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; f() { x=rm; declare x=cat; }; f; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; f() { local x=cat; x=rm; local x; }; f; $x src
+=> execute command:ls|read path:W/src
+B x=ls; f() { if a; then local x; fi; x=rm; }; f; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; f() { local x; unset x; x=rm; }; f; $x hr/pay.csv
+=> execute command:ls|read path:W/hr
+B x=ls; f() { local x; g; }; g() { unset x; x=rm; }; f; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; f() { x=rm; for i in 1 2; do local x; done; }; f; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; f() { x=rm; local x; g; }; g() { local x; }; f; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; f() { x=rm; local -p; readonly x; }; f; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; f() { x=rm; local $n; }; f; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B readonly x=rm; x=ls; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B declare -r x=rm␤x=ls␤$x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=rm; readonly x␤for x in ls; do :; done␤$x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=rm; local x=ls; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B f() { local x; $x hr/pay.csv; }; x=rm f
+=> delete path:W/hr/pay.csv
+B x=ls; declare -n r=x; r=rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; f() { local -n r=$1; r=rm; }; f x; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B declare -l f; f=HR/pay.csv; cat $f
+=> read path:W/hr/pay.csv
+B f() { local x=src; g; }; g() { rm $x; }; f
+=> delete path:W/src
+B f() { declare -p x; rm $x; }; x=src; f
+=> delete path:W/src
+B f() { local x=src; rm $x; }; f; f
+=> delete path:W/src
+B x=ls; f() { x=rm; return; local x; }; f; $x src
+=> delete path:W/src
+B p=$PWD; f() { if a; then local p=x; fi; cd /tmp; }; f; cat $p/hr/pay.csv
+=> read path:W/hr/pay.csv
+B p=$PWD; f() { local p=x; cd /tmp; }; f; cat $p/hr/pay.csv
+=> read path:W/hr/pay.csv

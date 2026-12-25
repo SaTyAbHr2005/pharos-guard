@@ -210,6 +210,13 @@ func (e *env) define(name string, f *function) *env {
 }
 
 // forget drops every value, for commands that can set any variable.
+func (e *env) unset(name string) *env {
+	n := *e
+	n.vars = maps.Clone(e.vars)
+	delete(n.vars, name)
+	return &n
+}
+
 func (e *env) forget() *env {
 	n := *e
 	n.vars, n.args = nil, value{}

@@ -98,6 +98,7 @@ type source struct {
 	depth    int
 	dives    int
 	steps    int
+	fixed    map[string]bool // see fix
 	filled   int
 	assigned bool      // an assignment without a command was read
 	inner    []Command // commands found inside words, which run before the command that holds them
@@ -159,10 +160,22 @@ func (s *source) step() error {
 // assign sets a variable. Loops and functions remember it.
 func (s *source) assign(name string, v value) {
 	v = limited(v)
+	if s.fixed[name] {
+		v = value{}
+	}
 	s.env = s.env.set(name, v)
 	if s.watched > 0 {
 		s.events = append(s.events, event{name, v})
 	}
+}
+
+// fix is for a variable that does not take every value, such as a read-only
+// one. After the next change nothing is known about it.
+func (s *source) fix(name string) {
+	if s.fixed == nil {
+		s.fixed = map[string]bool{}
+	}
+	s.fixed[name] = true
 }
 
 // forget is for commands that can set any variable.
