@@ -231,7 +231,7 @@ def test_who_may_read_and_close(people):
 
 def test_a_secret_in_a_note_is_not_kept(people):
     _, session, [event] = stops(people["priya"])
-    note = f"I used {KEY} and\0 password: Tr0ub4dor-39x"
+    note = f"I used {KEY} and\0 password: " + "Tr0ub" + "4dor-39x"
     assert report(people["priya"], session, event, note=note).status_code == 201
     kept = json.dumps(sql("SELECT note FROM reports"))
     assert "[SECRET]" in kept and KEY not in kept and "Tr0ub4dor" not in kept

@@ -26,6 +26,7 @@ SESSION, ACTION = new_id("ses"), new_id("act")
 AT = datetime(2026, 12, 25, 10, tzinfo=UTC)
 WRONG = "The request does not have the right form."
 KEY = "ghp_" + "a1B2c3D4e5F6" * 3  # made up
+WORD = "Tr0ub" + "4dor-39x"  # made up
 SHELL = {"kind": "shell", "name": "Bash", "mcp_server": None}
 
 
@@ -89,7 +90,7 @@ def test_what_was_not_stopped(events, status):
 
 def test_a_note_loses_its_secrets():
     assert clean_note(f"I only used {KEY} here") == "I only used [SECRET] here"
-    twice = clean_note(f"password: Tr0ub4dor-39x and {KEY}")
+    twice = clean_note(f"password: {WORD} and {KEY}")
     assert "Tr0ub4dor" not in twice and KEY not in twice and twice.count("[SECRET]") == 2
     # A sign that nobody sees must not hide a key.
     assert clean_note(f"{KEY[:10]}\x00{KEY[10:]}") == "[SECRET]"

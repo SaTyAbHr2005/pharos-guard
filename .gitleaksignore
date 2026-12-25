@@ -15,3 +15,6 @@ b33c1c618027a580a71c63112fe3de6d0dd4ce64:server/tests/test_detect_code.py:curl-a
 96c27a81c4231b18284df105d204e959adc2a5db:server/evals/injection.py:generic-api-key:47
 96c27a81c4231b18284df105d204e959adc2a5db:server/evals/injection.py:generic-api-key:55
 96c27a81c4231b18284df105d204e959adc2a5db:server/evals/injection.py:generic-api-key:63
+# A made-up password in early versions of two tests. The tests now build it from pieces.
+c36423288e8e415da058e6dd8554d85039c0c546:server/tests/live/test_reports.py:generic-api-key:234
+c36423288e8e415da058e6dd8554d85039c0c546:server/tests/test_stop_reports.py:generic-api-key:92
