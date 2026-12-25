@@ -14,6 +14,10 @@ func Answer(message hooks.Message, verdict contracts.Verdict) ([]byte, error) {
 	denied := verdict.Decision != "allow" && verdict.Decision != "transform"
 	switch event {
 	case "PreToolUse", "PreSkillShellCommand":
+		offer := "" // for the person, never for the agent
+		if message.Action != nil {
+			offer = hooks.Offer(verdict, message.Action.Tool)
+		}
 		switch {
 		case verdict.Decision == "transform" && verdict.Transform != nil && event == "PreToolUse":
 			// Without a decision, the changed command still goes through the
@@ -21,8 +25,9 @@ func Answer(message hooks.Message, verdict contracts.Verdict) ([]byte, error) {
 			out.Specific = &hooks.Detail{Event: event, UpdatedInput: verdict.Transform.Value}
 		case denied && asksPerson(event, verdict):
 			// The question itself shows the text.
-			out = hooks.Reply{Specific: &hooks.Detail{Event: event, Permission: "ask", Reason: out.SystemMessage}}
+			out = hooks.Reply{Specific: &hooks.Detail{Event: event, Permission: "ask", Reason: out.SystemMessage + offer}}
 		case denied || verdict.Decision == "transform":
+			out.SystemMessage += offer
 			out.Specific = &hooks.Detail{Event: event, Permission: "deny", Reason: hooks.Note(verdict)}
 		}
 	case "UserPromptSubmit":

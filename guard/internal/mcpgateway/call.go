@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json/jsontext"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -82,7 +83,12 @@ func (s *Session) call(ctx context.Context, server *upstream, tool string, reque
 	case before.Decision == "transform" && before.Transform != nil && before.Transform.Target == "tool_input":
 		input = before.Transform.Value
 	case before.Decision != "allow":
-		return refusal(before)
+		result := refusal(before)
+		if offer := strings.TrimPrefix(hooks.Offer(before, action.Tool), "\n\n"); offer != "" {
+			// Marked for the person. An agent that ignores the mark finds no order in it.
+			result.Content = append(result.Content, &mcp.TextContent{Text: offer, Annotations: &mcp.Annotations{Audience: []mcp.Role{"user"}}})
+		}
+		return result
 	}
 
 	start := time.Now()

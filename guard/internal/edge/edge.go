@@ -318,7 +318,7 @@ func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) 
 			clear(e.checked) // old calls that never came back
 		}
 		input := action.Tool.Input
-		if transform != nil {
+		if verdict.Decision == "transform" { // with a deny it is only an offer
 			input = transform.Value
 		}
 		e.checked[action.ActionID] = readable(input)
@@ -378,8 +378,9 @@ func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.E
 		return answer
 	}
 	first := ask(*action.Tool, effects, findings)
+	with.asked, with.toItsSubject = nil, false // they are about the first version
 	if first.Decision != "transform" {
-		return first, nil
+		return first, e.offered(now, action, first, effects, findings, with, ask)
 	}
 	// A policy asks for a cleaned version. Clean it and decide again.
 	refused := first
@@ -395,7 +396,6 @@ func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.E
 		return refused, nil
 	}
 	again := append(effectsOf(now.analyser, action.Agent.Connector, tool), with.effects...)
-	with.asked, with.toItsSubject = nil, false // they were about the first version
 	second := ask(tool, e.withSources(now, action.Agent, tool, again), nil)
 	switch second.Decision {
 	case "deny":

@@ -23,6 +23,7 @@ func Answer(message hooks.Message, verdict contracts.Verdict) ([]byte, error) {
 			if out.SystemMessage != "" {
 				reason += " " + out.SystemMessage
 			}
+			out.SystemMessage += hooks.Offer(verdict, message.Action.Tool) // only for the person
 			out.Specific = &hooks.Detail{Event: message.Event, Permission: "deny", Reason: reason}
 			break
 		}

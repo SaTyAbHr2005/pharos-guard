@@ -356,3 +356,47 @@ func TestAnswers(t *testing.T) {
 		}
 	}
 }
+
+// A deny can hold a cleaned version. The person sees it, the agent does not get
+// it, and it never becomes the input.
+func TestAnOfferIsOnlyShown(t *testing.T) {
+	note := "Company policy."
+	verdict := contracts.Verdict{
+		Decision: "deny", Message: &contracts.Message{What: "What.", Why: "Why.", Next: "Next."}, AgentNote: &note,
+		Transform: &contracts.Transform{Target: "tool_input", Value: jsontext.Value(`{"command": "echo [SECRET]", "timeout": 5}`)},
+	}
+	answer := func(event, kind string) string {
+		got, err := Answer(hooks.Message{Event: event, Action: &contracts.Action{Tool: &contracts.Tool{Kind: kind}}}, verdict)
+		if err != nil || strings.Contains(string(got), "updatedInput") {
+			t.Errorf("%s: %s, %v", event, got, err)
+		}
+		return string(got)
+	}
+	want := `{"systemMessage":"What. Why. Next.\n\nCleaned version:\necho [SECRET]","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Company policy."}}`
+	if got := answer("PreToolUse", "shell"); got != want {
+		t.Errorf("got %s", got)
+	}
+	if got := answer("PreSkillShellCommand", "shell"); got != strings.Replace(want, "PreToolUse", "PreSkillShellCommand", 1) {
+		t.Errorf("a skill: got %s", got)
+	}
+	if got := answer("PreToolUse", "mcp_tool"); !strings.Contains(got, `Cleaned version:\n{\"command\":\"echo [SECRET]\",\"timeout\":5}"`) {
+		t.Errorf("another tool: got %s", got)
+	}
+	verdict.Approval = &contracts.VerdictApproval{Approvers: []string{"self"}}
+	if got := answer("PreToolUse", "shell"); got != `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"What. Why. Next.\n\nCleaned version:\necho [SECRET]"}}` {
+		t.Errorf("a question: got %s", got)
+	}
+	verdict.Approval = nil
+	for name, command := range map[string]string{
+		"too long": strings.Repeat("x", 8001), "an escape sign": "echo \x1b[2J", "text that runs backwards": "echo \u202e", "nothing": "",
+	} {
+		value, err := json.Marshal(map[string]string{"command": command})
+		if err != nil {
+			t.Fatal(err)
+		}
+		verdict.Transform.Value = value
+		if got := answer("PreToolUse", "shell"); strings.Contains(got, "Cleaned version") {
+			t.Errorf("%s: it was shown", name)
+		}
+	}
+}

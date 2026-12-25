@@ -56,3 +56,37 @@ def test_what_cannot_be_put_back_stops_the_call(strict):
             save(value)
         assert "hunter2" not in str(error.value)
     assert ran == []
+
+
+def test_a_stopped_function_offers_a_cleaned_version(machine):
+    guard, ran = machine.guard(), []
+
+    @guard.tool(effects=["send_external"])
+    def send(to, body):
+        ran.append(body)
+
+    with guard.session(), pytest.raises(PharosBlocked) as stopped:
+        send("someone@example.net", body=f"use {PASSWORD}")
+    assert ran == []
+    assert stopped.value.cleaned == {"to": "someone@example.net", "body": "use password=[SECRET]"}
+    assert "SECRET" not in str(stopped.value) + stopped.value.agent_note
+
+
+def test_no_offer_after_private_data_or_when_it_is_too_long(machine):
+    guard, ran = machine.guard(), []
+
+    @guard.tool(effects=["read"], labels=["personal_data"])
+    def find():
+        return "x"
+
+    @guard.tool(effects=["send_external"])
+    def send(body):
+        ran.append(body)
+
+    with guard.session(), pytest.raises(PharosBlocked) as stopped:
+        find()
+        send(PASSWORD)
+    assert stopped.value.cleaned is None
+    with guard.session(), pytest.raises(PharosBlocked) as stopped:
+        send(PASSWORD + " and" * 3000)
+    assert stopped.value.cleaned is None and ran == []

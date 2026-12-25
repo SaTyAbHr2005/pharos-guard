@@ -265,8 +265,14 @@ class _ToolCall:
                     "next": stopped.message.next,
                     "yes": self._yes,
                 }
+                if stopped.cleaned is not None:
+                    self._question["cleaned"] = stopped.cleaned
         except PharosBlocked as stopped:
-            return self._says(f"{stopped.agent_note} {stopped.message}")
+            answer = self._says(f"{stopped.agent_note} {stopped.message}")
+            if stopped.cleaned is not None:
+                # A model never gets the artifact. The program can show it to the person.
+                answer.artifact = {"cleaned": stopped.cleaned}
+            return answer
         if cleaned is not None:
             self._arguments = cleaned
             self._tool = {**self._tool, "input": cleaned}

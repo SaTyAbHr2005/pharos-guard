@@ -136,6 +136,7 @@ A hook answers on stdout with exit code 0. Exit code 2 blocks, and stderr become
 | `transform` | `updatedInput` with the **complete** new input, and no decision. The permission rules are then checked on the new input | Tested in every mode |
 | `deny`, approver `self` | `permissionDecision` is `ask`. The question reaches the person, also in `bypassPermissions`. Where nobody can answer, Claude Code refuses | Tested, not in `dontAsk` and `plan` |
 | `deny` | `permissionDecision` is `deny`. `permissionDecisionReason` goes to the agent, `systemMessage` goes to the person | Tested in every mode and in a sub-agent |
+| `deny` with a cleaned version | The same. The cleaned version stands below the text for the person, never in the reason for the agent | Not tested in a real session |
 
 ```json
 {
@@ -302,6 +303,7 @@ Codex accepts extra spaces around these lines, so the reader accepts them too. A
 | `transform` | `updatedInput` together with `permissionDecision` set to `allow`. Codex refuses any other form. **This `allow` grants nothing:** Codex's own question still comes, with the changed command | Tested |
 | `deny`, approver `self` | Deny. **Never send `ask`: Codex marks the hook as failed and lets the tool run** | Tested |
 | `deny` | The same `hookSpecificOutput` as for Claude Code. The reason must not be empty. It holds the text for the person as well, because not every kind of session shows `systemMessage` | Tested |
+| `deny` with a cleaned version | The same. The cleaned version is only in `systemMessage` | Not tested in a real session |
 
 - To block a prompt, send `decision` as `block` with a `reason` (Tested).
 - After a tool ran, `decision` as `block` replaces the result with the reason (Tested). A partial rewrite of a result is not supported.
@@ -421,7 +423,7 @@ OpenAI's own page says to treat hooks as a guardrail and not as a complete bound
 
 **Calls**
 
-- A refused call never reaches the server. The agent gets `isError` with the `agent_note` and the text for the person.
+- A refused call never reaches the server. The agent gets `isError` with the `agent_note` and the text for the person. A cleaned version is a second text with the MCP mark `audience: ["user"]`. Which agents follow this mark was not checked, so an agent may read it. If it then sends the cleaned version, Pharos checks that like every call.
 - Only the name and the arguments go to the server. The agent's token, its `_meta` and its name stay here.
 - The answer of a server, also an error, is checked before the agent sees it. Secrets are replaced (policy `result.no_secrets`). An answer that cannot be checked, for example because it is larger than 1 MiB, is held back.
 - Pictures, sound and other binary data pass, but nobody looks into them. Binary data that is really text, such as an SVG picture or a settings file, is checked and cleaned like a text.

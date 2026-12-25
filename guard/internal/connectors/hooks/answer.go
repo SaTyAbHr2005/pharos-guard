@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
@@ -57,6 +58,37 @@ func Cleaned(transform *contracts.Transform) (string, bool) {
 	return content.Text, true
 }
 
+// Offer returns what stands below the message about a stopped tool call: the
+// cleaned version, when there is one. It is only for the person. The agent wrote
+// this text, so one with signs that could hide or move something is left out.
+func Offer(verdict contracts.Verdict, tool *contracts.Tool) string {
+	if verdict.Transform == nil || verdict.Transform.Target != "tool_input" {
+		return ""
+	}
+	value := verdict.Transform.Value.Clone()
+	if value.Compact() != nil {
+		return ""
+	}
+	text := string(value)
+	if tool != nil && tool.Kind == "shell" {
+		var input struct {
+			Command string `json:"command"`
+		}
+		if json.Unmarshal(value, &input) != nil || input.Command == "" {
+			return ""
+		}
+		text = strings.ReplaceAll(input.Command, "\r\n", "\n")
+	}
+	if utf8.RuneCountInString(text) > maxCleaned || strings.ContainsFunc(text, func(r rune) bool {
+		return r != '\n' && r != '\t' && unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
+	}) {
+		return ""
+	}
+	return below(text)
+}
+
+func below(text string) string { return "\n\nCleaned version:\n" + text }
+
 // Print returns the reply as JSON, or nothing when it says nothing.
 func (r Reply) Print() ([]byte, error) {
 	if r == (Reply{}) {
@@ -69,7 +101,7 @@ func (r Reply) Print() ([]byte, error) {
 func BlockPrompt(verdict contracts.Verdict) Reply {
 	reply := Reply{Decision: "block", Reason: Sentence(verdict.Message)}
 	if text, ok := Cleaned(verdict.Transform); ok {
-		reply.Reason += "\n\nCleaned version:\n" + text
+		reply.Reason += below(text)
 	}
 	return reply
 }

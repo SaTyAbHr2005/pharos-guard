@@ -808,3 +808,33 @@ func newWebServer(t *testing.T, kind string, wrap ...func(http.Handler) http.Han
 	t.Cleanup(func() { web.CloseClientConnections(); web.Close() })
 	return web
 }
+
+// A deny with a cleaned version stays a deny. The server gets neither of the two.
+func TestAnOfferNeverRuns(t *testing.T) {
+	t.Parallel()
+	s := newSetup(t)
+	s.options.Config.Servers["notes"] = s.localServer(t, "notes")
+	s.files.Policies = append(s.files.Policies, contracts.Policy{ID: "test.block", Mode: "enforce", Cedar: `@id("test.block") @title("x") @on_deny("block") @what("Stopped.") @why("b") @next("c")
+forbid (principal, action == Pharos::Action::"write", resource) when { context.labels.contains("secret") };`})
+	service, err := edge.New(s.files, s.store, filepath.Join(t.TempDir(), "pharos-edge"), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.options.Decide = service.Decide
+	client := agent(t, NewSession(s.options), modern)
+	result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "notes__write", Arguments: map[string]string{"text": "marker password=hunter2-in"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.IsError || len(result.Content) != 2 {
+		t.Fatalf("got %+v", result)
+	}
+	first, offer := result.Content[0].(*mcp.TextContent), result.Content[1].(*mcp.TextContent)
+	if strings.Contains(first.Text, "SECRET") || offer.Text != "Cleaned version:\n"+`{"text":"marker password=[SECRET]"}` ||
+		offer.Annotations == nil || !slices.Equal(offer.Annotations.Audience, []mcp.Role{"user"}) {
+		t.Errorf("got %q and %+v", first.Text, offer)
+	}
+	if log := s.logOf("notes"); strings.Contains(log, "marker") || !strings.Contains(log, "started") {
+		t.Error("the server got the call, or the log proves nothing")
+	}
+}

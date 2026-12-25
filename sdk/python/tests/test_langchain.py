@@ -693,3 +693,46 @@ def test_old_messages_of_a_program_are_cleaned(office, sent, asynchronous):
     agent.invoke(again) if not asynchronous else asyncio.run(agent.ainvoke(again))
     said = [one["content"]["text"] for one, _ in sent if one["checkpoint"] == "input"]
     assert said == ["more"]  # the old one was checked before
+
+
+@both
+@kinds
+def test_a_cleaned_version_never_runs_and_never_reaches_the_model(office, kind, asynchronous):
+    model = Script(("send", {"to": f"a {PASSWORD}"}))
+    with office.guard.session():
+        state = ask(getattr(office, kind)(model), asynchronous=asynchronous)
+    refused = answers(state)[-1]
+    assert office.ran == [] and refused.status == "error"
+    assert refused.artifact == {"cleaned": {"to": "a password=[SECRET]"}}
+    assert "SECRET" not in refused.content
+
+
+ASK = """
+@id("company.ask")
+@title("Ask before a secret is written")
+@on_deny("ask_approval")
+@approver("self")
+@what("Pharos stopped this action.")
+@why("It holds a password or key.")
+@next("Say yes if you want it.")
+forbid (principal, action == Pharos::Action::"write", resource)
+when { context.labels.contains("secret") };
+"""
+
+
+def test_a_yes_runs_the_first_version_and_not_the_offer(stopped):
+    policy = stopped.folder / "policies" / "company.ask.cedar"
+    policy.write_text(ASK, encoding="utf-8")
+    policy.chmod(0o600)
+    stopped.start(must=True)
+    try:
+        office = Office(stopped.guard())
+        office.does["remove"] = Does("write")
+        what = f"x {PASSWORD}"
+        agent = office.agent(Script(("remove", {"what": what})), ask=True)
+        question = ask(agent, thread="t-offer")["__interrupt__"][0].value
+        assert question["cleaned"] == {"what": "x password=[SECRET]"} and office.ran == []
+        ask(agent, Command(resume=question["yes"]), thread="t-offer")
+        assert office.ran == [f"remove {what}"]
+    finally:
+        stopped.stop()

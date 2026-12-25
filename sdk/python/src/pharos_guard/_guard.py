@@ -2,6 +2,7 @@
 
 import functools
 import inspect
+import json
 import logging
 import threading
 import time
@@ -21,6 +22,7 @@ F = TypeVar("F", bound=Callable[..., Any])
 
 _READS = ("read", "fetch_external")
 _MAX_NAME = 256
+_MAX_CLEANED = 8000  # as much as the other connectors show
 _log = logging.getLogger("pharos_guard")
 _NOTE = "Company policy stopped this action. Do not try another way. Tell the user what happened."
 
@@ -67,13 +69,24 @@ HELD_BACK = Message(
 
 
 class PharosBlocked(Exception):  # noqa: N818 - the name is part of the contract
-    """A function did not run. Its body never started."""
+    """A function did not run. Its body never started.
 
-    def __init__(self, message: Message, agent_note: str = _NOTE, reason_code: str = "") -> None:
+    `cleaned` holds the arguments without a password or key, when Pharos would allow them.
+    It is for the person to look at. Nothing runs it, and it is not in the text of the error.
+    """
+
+    def __init__(
+        self,
+        message: Message,
+        agent_note: str = _NOTE,
+        reason_code: str = "",
+        cleaned: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(str(message))
         self.message = message
         self.agent_note = agent_note
         self.reason_code = reason_code
+        self.cleaned = cleaned
 
 
 class Does:
@@ -387,7 +400,12 @@ def describe(name: str, does: Does | None, given: dict[str, Any]) -> dict[str, A
 def refusal(verdict: dict[str, Any]) -> PharosBlocked:
     """Return the error for a verdict that stops a call."""
     message = Message(**verdict["message"]) if verdict.get("message") else NOT_RUNNING
-    return PharosBlocked(message, verdict.get("agent_note") or _NOTE, verdict["reason_code"])
+    change = verdict.get("transform") or {}
+    cleaned = change["value"] if change.get("target") == "tool_input" else None
+    if len(json.dumps(cleaned, ensure_ascii=False, separators=(",", ":"))) > _MAX_CLEANED:
+        cleaned = None
+    note = verdict.get("agent_note") or _NOTE
+    return PharosBlocked(message, note, verdict["reason_code"], cleaned)
 
 
 def outcome(value: Any, failed: bool, start: float) -> dict[str, Any] | None:
