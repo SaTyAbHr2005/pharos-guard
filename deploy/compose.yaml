@@ -144,6 +144,9 @@ services:
     # On Linux, only the person who made the key file can read it.
     user: ${PHAROS_USER:-10001}
     secrets: ["server_keys"]
+    # Two detector processes. Each needs about 140 MB with its language model, and may
+    # use 512 MB more for one question. With less, the system could end the API.
+    mem_limit: 1536m
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:47615/health/ready', timeout=4)"]
       interval: 3s

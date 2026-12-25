@@ -426,3 +426,36 @@ func TestPoliciesKnowEveryEffect(t *testing.T) {
 		t.Errorf("contract: %v\npolicies: %v", want, have)
 	}
 }
+
+func TestRecentEffectsCount(t *testing.T) {
+	e := builtIn(t)
+	for name, c := range map[string]struct {
+		recent  map[string]int64
+		effects int
+		want    string
+	}{
+		"nothing before":           {nil, 1, "allow"},
+		"exactly the limit":        {map[string]int64{"delete": 19}, 1, "allow"},
+		"one more":                 {map[string]int64{"delete": 20}, 1, "deny"},
+		"together with this one":   {map[string]int64{"delete": 15}, 6, "deny"},
+		"other effects":            {map[string]int64{"write": 500}, 1, "allow"},
+		"a number that is not one": {map[string]int64{"delete": -500}, 21, "deny"},
+	} {
+		var effects []contracts.Effect
+		for range c.effects {
+			effects = append(effects, effect("delete"))
+		}
+		q := ask(effects...)
+		q.Recent = c.recent
+		got := e.Decide(q)
+		if got.Decision != c.want || c.want == "deny" && !slices.Equal(got.PolicyIDs, []string{"limit.many_deletes"}) {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	read := effect("read")
+	q := ask(read)
+	q.Recent = map[string]int64{"delete": 100}
+	if got := e.Decide(q); got.Decision != "allow" {
+		t.Errorf("reading after many deletes: %+v", got)
+	}
+}

@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	_ "modernc.org/sqlite" // the driver named "sqlite"
 
@@ -21,7 +24,8 @@ import (
 )
 
 const (
-	schemaVersion    = 1
+	schemaVersion    = 2
+	sealVersion      = 1 // of the encrypted events. It stays, so that old ones can be read
 	keySize          = 32
 	defaultMaxEvents = 100_000
 	defaultMaxBytes  = 256 << 20
@@ -61,6 +65,28 @@ CREATE TABLE events (
 CREATE INDEX events_to_drop ON events (tenant_id, droppable, device_sequence, size);
 PRAGMA user_version = 1;`
 
+// second came with version 2. The path of a mark is encrypted, because the name
+// of a private file can be private too. The name of its row is a keyed hash.
+const second = `
+CREATE TABLE marks (
+	tenant_id TEXT    NOT NULL REFERENCES state (tenant_id),
+	name      BLOB    NOT NULL,
+	path      BLOB    NOT NULL,
+	labels    INTEGER NOT NULL CHECK (labels BETWEEN 1 AND 15),
+	until     INTEGER NOT NULL,
+	PRIMARY KEY (tenant_id, name)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE effects (
+	tenant_id  TEXT    NOT NULL REFERENCES state (tenant_id),
+	session_id TEXT    NOT NULL,
+	at         INTEGER NOT NULL,
+	type       TEXT    NOT NULL,
+	count      INTEGER NOT NULL
+) STRICT;
+CREATE INDEX effects_by_session ON effects (tenant_id, session_id, at);
+CREATE INDEX effects_by_time ON effects (tenant_id, at);
+PRAGMA user_version = 2;`
+
 var (
 	errNew         = errors.New("store: the database holds nothing for this company yet. Start Pharos again first")
 	errOtherDevice = errors.New("store: the database belongs to another device. If it was enrolled just now, start Pharos again first")
@@ -94,6 +120,8 @@ type Store struct {
 	actor     contracts.Actor
 	maxEvents int64
 	maxBytes  int64
+	markKey   []byte
+	marks     marks
 }
 
 // Health is what the status command shows.
@@ -131,8 +159,11 @@ func Open(ctx context.Context, options Options) (*Store, error) {
 		return nil, fmt.Errorf("store: %w", err)
 	}
 
+	markKey := hmac.New(sha256.New, options.Key)
+	markKey.Write([]byte("pharos marks"))
 	s := &Store{
-		sealer: sealer, tenant: options.TenantID, device: options.DeviceID,
+		markKey: markKey.Sum(nil),
+		sealer:  sealer, tenant: options.TenantID, device: options.DeviceID,
 		maxEvents: int64(options.MaxEvents), maxBytes: defaultMaxBytes, from: options.From,
 		actor: contracts.Actor{UserID: ids.LocalUser, DeviceID: options.DeviceID, Groups: []string{}, IdentitySource: "os_user"},
 	}
@@ -157,6 +188,9 @@ func Open(ctx context.Context, options Options) (*Store, error) {
 		return nil, errors.Join(err, s.Close())
 	}
 	if err := s.verify(ctx); err != nil {
+		return nil, errors.Join(err, s.Close())
+	}
+	if err := s.loadMarks(ctx); err != nil {
 		return nil, errors.Join(err, s.Close())
 	}
 	return s, nil
@@ -258,6 +292,11 @@ func (s *Store) prepare(ctx context.Context) error {
 			return fmt.Errorf("store: the tables cannot be made: %w", err)
 		}
 	}
+	if version < 2 {
+		if _, err := tx.ExecContext(ctx, second); err != nil {
+			return fmt.Errorf("store: the tables cannot be brought up to date: %w", err)
+		}
+	}
 	added, err := tx.ExecContext(ctx,
 		"INSERT INTO state (tenant_id, device_id, key_check) VALUES (?, ?, ?) ON CONFLICT (tenant_id) DO NOTHING",
 		s.tenant, s.device, s.seal([]byte(keyCheck), 0, "key_check"))
@@ -268,9 +307,14 @@ func (s *Store) prepare(ctx context.Context) error {
 		// Sessions that are open while a device enrols must not forget what they read.
 		_, copyErr := tx.ExecContext(ctx, `INSERT INTO sessions (tenant_id, session_id, parent_session_id, labels)
 SELECT ?, session_id, parent_session_id, labels FROM sessions WHERE tenant_id = ?`, s.tenant, s.from)
-		if err = errors.Join(err, copyErr); err != nil {
+		_, marksErr := tx.ExecContext(ctx, `INSERT INTO marks (tenant_id, name, path, labels, until)
+SELECT ?, name, path, labels, until FROM marks WHERE tenant_id = ?`, s.tenant, s.from)
+		if err = errors.Join(err, copyErr, marksErr); err != nil {
 			return fmt.Errorf("store: the sessions cannot be taken over: %w", err)
 		}
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM marks WHERE tenant_id = ? AND until <= ?", s.tenant, time.Now().Unix()); err != nil {
+		return fmt.Errorf("store: old marks cannot be deleted: %w", err)
 	}
 	if s.from != "" {
 		if err := s.changeDevice(ctx, tx); err != nil {
@@ -321,8 +365,11 @@ func (s *Store) verify(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if version == 0 {
+	switch version {
+	case 0:
 		return errors.New("store: the database is empty")
+	case 1: // only when it is opened for reading
+		return errors.New("store: the database is from an older version. Start Pharos again first")
 	}
 	var device string
 	var check []byte
@@ -357,7 +404,7 @@ func readVersion(ctx context.Context, from querier) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("store: the database cannot be read: %w", err)
 	}
-	if version != schemaVersion && (version != 0 || objects != 0) {
+	if (version < 1 || version > schemaVersion) && (version != 0 || objects != 0) {
 		return 0, fmt.Errorf("store: the database has version %d, this program needs %d", version, schemaVersion)
 	}
 	return version, nil

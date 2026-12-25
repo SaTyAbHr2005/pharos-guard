@@ -1,4 +1,5 @@
-"""Move accepted events from the queue into the history, and keep the session list.
+"""Move accepted events from the queue into the history, keep the session list, and
+look for attacks in several steps.
 
 Run it with: python -m pharos_server.workers.store
 Everything here can happen twice without a difference, because a batch comes
@@ -18,6 +19,7 @@ from ..database import Database
 from ..history import History, HistoryError, HistoryRefused
 from ..queue import Batch, Delivery, Queue, QueueError
 from ..settings import read_settings
+from . import sequences
 
 _log = logging.getLogger("pharos.worker")
 _AT_ONCE = 40  # batches, so that all of them fit into the memory
@@ -50,6 +52,7 @@ class Worker:
 
     def __init__(self, database: Database, queue: Queue, history: History) -> None:
         self._database, self._queue, self._history = database, queue, history
+        self._rules = sequences.read_rules()
 
     async def run(self, stop: asyncio.Event) -> None:
         """Work until stop is set."""
@@ -71,6 +74,7 @@ class Worker:
         try:
             await self._history.add([one.batch for one in deliveries])
             await self._summarize([one.batch for one in deliveries])
+            await sequences.check(self._database, self._rules, [one.batch for one in deliveries])
         except (HistoryRefused, asyncpg.DataError) as problem:
             return await self._one_by_one(deliveries, problem)
         except (HistoryError, asyncpg.PostgresError, asyncpg.InterfaceError, OSError) as problem:

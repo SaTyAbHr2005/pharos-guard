@@ -31,6 +31,21 @@ namespace Pharos {
     "mcp_server"?: String,
   };
 
+  // How many effects of each type the session had in the last 10 minutes. The
+  // action that is asked about counts as well.
+  type RecentEffects = {
+    "read": Long,
+    "fetch_external": Long,
+    "write": Long,
+    "delete": Long,
+    "execute": Long,
+    "send_external": Long,
+    "install_package": Long,
+    "change_permissions": Long,
+    "change_persistence": Long,
+    "spend": Long,
+  };
+
   type EffectContext = {
     "labels": Set<String>,
     "finding_categories": Set<String>,
@@ -38,6 +53,7 @@ namespace Pharos {
     "connector": String,
     "agent_product": String,
     "certainty": String,
+    "recent": RecentEffects,
     "tool_kind": String,
     "tool_name": String,
     "mcp_server"?: String,

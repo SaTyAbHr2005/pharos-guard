@@ -1,5 +1,6 @@
 """Stop every part of the server while events come in. Nothing may be lost or counted twice."""
 
+import os
 import subprocess
 import threading
 import time
@@ -7,11 +8,13 @@ import time
 import httpx
 import pytest
 from conftest import dev, wait_for
+from test_live import sql
 
 from pharos_server.ids import new_id
 
 pytestmark = pytest.mark.failures
 DEVICES, BATCHES, EVENTS = 5, 40, 50  # 10,000 events
+PROJECT = os.environ.get("COMPOSE_PROJECT_NAME", "pharos")  # as in scripts/dev.py up
 
 
 def docker(*words):
@@ -48,8 +51,14 @@ def test_ten_thousand_events_while_parts_are_killed(server, people):
     refused, broken, sent = [], [], []
 
     def work(device, session):
-        for _ in range(BATCHES):
+        for number in range(BATCHES):
             events = [device.action(session, "git status") for _ in range(EVENTS)]
+            if number in (0, BATCHES // 2, BATCHES - 1):  # three tries, far from each other
+                tried = device.action(session, "curl", "deny")
+                where = {"kind": "domain", "value": "files.example.net", "labels": []}
+                effect = {"type": "send_external", "target": where, "certainty": "exact"}
+                events[-1] = {**tried, "effects": [effect], "device_sequence": device.sequence - 1}
+                device.sequence -= 1
             for _ in range(600):
                 try:
                     answer = device.send(events)
@@ -75,9 +84,9 @@ def test_ten_thousand_events_while_parts_are_killed(server, people):
     time.sleep(1)
     during = []
     for name in ("nats", "clickhouse", "postgres"):
-        docker("kill", f"pharos-{name}-1")
+        docker("kill", f"{PROJECT}-{name}-1")
         time.sleep(1.5)
-        docker("start", f"pharos-{name}-1")
+        docker("start", f"{PROJECT}-{name}-1")
         during.append(sum(sent))
         time.sleep(1.5)
     for part in (server.api, server.worker):
@@ -108,6 +117,9 @@ def test_ten_thousand_events_while_parts_are_killed(server, people):
     # Nothing comes in later as a second copy.
     time.sleep(3)
     assert [owner_count(devices[0].tenant_id, one) for one in sessions] == [expected] * DEVICES
+    # The sequence checker missed none of the tries, and no batch opened a second incident.
+    query = "SELECT cardinality(event_ids) FROM incidents WHERE $1 = ANY(session_ids)"
+    assert [sql(query, one) for one in sessions] == [[(3,)]] * DEVICES
     reasons = sorted(map(str, set(refused)))
     print(f"\n{sum(sent)} events, {len(refused)} answers were refusals: {reasons}")
 
@@ -115,11 +127,11 @@ def test_ten_thousand_events_while_parts_are_killed(server, people):
 def test_not_ready_while_a_part_is_away(server):
     ready = server.url + "/health/ready"
     wait_for(lambda: httpx.get(ready, timeout=10).status_code == 200 or None)
-    docker("pause", "pharos-nats-1")
+    docker("pause", f"{PROJECT}-nats-1")
     try:
         answer = httpx.get(ready, timeout=10)
         assert answer.status_code == 503 and "nats" not in answer.text.lower()
         assert httpx.get(server.url + "/health/live", timeout=5).status_code == 200
     finally:
-        docker("unpause", "pharos-nats-1")
+        docker("unpause", f"{PROJECT}-nats-1")
     wait_for(lambda: httpx.get(ready, timeout=10).status_code == 200 or None)

@@ -212,6 +212,38 @@ The set used for a decision is **the session's labels plus the labels of everyth
 
 **A copy of a conversation** holds everything that the original has read. It starts with the labels of the original. While nobody knows the original, the copy counts as `confidential` and `untrusted_content`. That is a guess, so it is not stored, and it ends when the original is found.
 
+**A sub-agent** gets the labels of its parent when it starts, and those of all sub-agents that the parent had before. A sub-agent of a copy with an unknown origin gets the same guess as the copy.
+
+**An agent that starts another agent** with a command, such as `codex exec` or `claude -p`, is its parent. The vendor does not say so. So the edge takes the next new session of that agent as the sub-agent, while the command runs and for 10 seconds after it. It then writes the parent into `parent_session_id`. A script that hides the start is not seen.
+
+**Labels stick to files.** The edge marks a file on its computer when private or outside data goes into it. The mark counts for every later action and session on this computer that reads the file.
+
+| What happens | Labels of the new file |
+|---|---|
+| One command reads something and writes a file, such as `cp`, `cat a > b` or `curl -o` | Everything that the command reads, also `untrusted_content` |
+| A session with `confidential`, `personal_data` or `secret` writes a file | These labels, but not `untrusted_content` |
+| A copy into a folder that exists | The names that the files get there. When they are not known, the whole folder |
+
+- A mark holds the path, encrypted, and never the content. It ends 90 days after the last time that it was set. There are at most 10,000. With more, the oldest ones go, and the log says so.
+- A mark is only added. Deleting the file or writing it again does not take it away.
+- When a command starts a program that Pharos does not know, every marked file that the command names counts as read.
+- A program that writes a file without saying so in its command, and a change outside of an agent, are not seen.
+
+**Rules for places that are not files** are in `path_labels` of the settings as well:
+
+| Pattern | Means |
+|---|---|
+| `table:hr.salaries`, `table:hr.*` | A database table. The label counts when a command or a tool input speaks SQL and holds this name. The name without `hr.` counts as well |
+| `site:wiki.example.com`, `site:*.hr.example.com` | A website. The label counts when the agent reads from it |
+
+A path in the input of an MCP tool or a function counts as read by effect rule 11. That includes a marked file. When the tool writes, a file name in its input gets a mark. Such a tool often gets a name without a folder, such as `hr/pay.csv`, and only the tool knows where that is. The name then fits a rule when the rule could end like this, and a mark counts for all tools of the same program or MCP server. A mark on `C:/work/hr/pay.csv` is not found by such a name, and the other way round.
+
+A tool with `change_permissions` that gets a mail address outside the trusted domains also gets `send_external` to this address, because whoever may open something can take it away. A folder in its input counts as read.
+
+**A command that takes a whole folder along**, such as `tar czf x.tgz src`, gets the labels of every rule that could fit something in it. A rule that starts with `**` could fit everywhere. So the edge looks at the names in the folder, and drops a label when nothing there fits. The label stays when the folder is on another machine or not there, has more than 2,000 entries or a link, takes longer than 50 ms, or when the same command could change it first.
+
+**The server can find more** with [`POST /detect`](#post-detect). An enrolled device with a bundle asks it about code that the edge cannot judge itself, SQL, the text of a person's message, and results that could still add `confidential` or `personal_data`. Secrets are taken out first. Without an answer in time the decision is `degraded`, and an unchecked result adds `personal_data`. While the device knows that the server is away, it does not ask and decides alone.
+
 **While the edge does not answer**, nobody writes down what an agent reads. The hook command marks such a session, and from then on the session counts as having all four labels. A new session is free of them.
 
 ## 6. Finding
@@ -556,16 +588,17 @@ Policies are written in Cedar. **The files in `policies/` win, and this section 
 | `action` | An effect type from section 4, `submit_prompt` for a person's message, or `receive_result` for the answer of a tool. `action in Pharos::Action::"any_effect"` means every effect, but not a message or an answer |
 | `resource` | The target of the effect: `resource.kind`, `resource.value` and `resource.labels`. Its ID is the same as its value. A message has the kind `prompt` and an empty value, so its text never reaches a policy. An answer has the kind `tool`, the name of the tool as `<server>/<tool>`, and the labels that were found in it |
 | `context.labels` | All labels that count for this decision (section 5) |
-| `context.finding_categories` | The categories of the findings about this action (section 6) |
+| `context.finding_categories` | The categories of the findings about this action (section 6). A finding of `low` severity is only recorded and is not in this list, because a policy cannot see how severe a finding is |
 | `context.degraded` | True when a detector did not answer |
 | `context.connector`, `context.agent_product` | Where the action came from |
 | `context.tool_kind`, `context.tool_name` | Only for effects and answers. A message has no tool |
 | `context.mcp_server` | The same, and only when there is one. Ask `context has mcp_server` first |
 | `context.certainty` | Only for effects |
+| `context.recent` | Only for effects. How many effects of each type the session had in the last 10 minutes, such as `context.recent.delete`. This action counts as well, and so do the sub-agents. An action that was stopped does not |
 
 **Cedar compares text letter by letter.** For a policy, `C:/hr/pay.csv` and `c:/HR/pay.csv` are different. So every path and domain reaches the policies in one fixed spelling. Write policies in the same spelling.
 
-A policy that uses one of the last three rows must say which effects it is about, for example with `any_effect`. Otherwise it is refused.
+A policy that uses one of the last four rows must say which effects it is about, for example with `any_effect`. Otherwise it is refused.
 
 ### One spelling for paths and domains
 
@@ -630,6 +663,7 @@ The schema cannot catch a misspelled label or site inside a rule, because both a
 5. When Pharos cannot see what a command does: naming the folder `.pharos` in it.
 6. Commands that stop programs and name Pharos, a part of `pharos-edge`, a pattern that fits it, its process number or its port.
 7. Every use of `pharos-edge` by an agent except `hook`, `status` and `policy`.
+8. Changing what starts Pharos at sign-in: its unit for systemd, its launch agent, and its value in the `Run` key of the Windows registry. This also covers `systemctl` and `launchctl` when they name Pharos, deleting the whole key or a folder above it, and the key in which Windows switches such programs off. Reading all of these stays allowed. A command that changes the `Run` key has to name another value with `/v` or `-Name`. Otherwise it is stopped, because it could mean Pharos.
 
 It cannot see everything. A script or a program written for this can still stop Pharos, because an agent has the same rights as the person. Then the connectors allow only reading.
 
@@ -673,6 +707,10 @@ With `approval_unavailable`, the person sees the message of the policy that stop
 | `flow.private_data_out` | `send_external` when private data was used | Approval by `security` |
 | `flow.private_data_out_after_untrusted` | The same, when outside content was read as well | Block |
 | `flow.risky_after_untrusted` | `delete`, `change_permissions` and `install_package` after outside content was read | Approval by `self` |
+| `flow.lasting_after_untrusted` | `spend` and `change_persistence` after outside content was read | Approval by `self` |
+| `limit.many_deletes_by_tool` | `delete` by an MCP tool or a function when the session deleted more than 5 things in 10 minutes | Approval by `self` |
+| `limit.many_deletes` | `delete` when the session deleted more than 20 files or folders in 10 minutes | Approval by `self` |
+| `package.suspicious` | `install_package` when the server found a package with a name that is almost a well-known one, or from an address. A missing version alone does not stop it | Approval by `self` |
 | `persist.powershell_profile` | A change to a PowerShell profile or to its whole folder. PowerShell runs it before every command | Block |
 | `prompt.no_secrets` | A message that holds a password or key | Redact |
 | `result.no_secrets` | An answer of an MCP tool or a LangChain tool that holds a password or key, before the agent gets it | Redact |
@@ -1118,13 +1156,49 @@ The full tables are in `server/src/pharos_server/migrations`.
 | Store | Names | From |
 |---|---|---|
 | PostgreSQL | `tenants`, `users`, `devices`, `sessions`, `bundles`, `access_log` | M9 |
-| PostgreSQL | `approvals`, `incidents`, `evidence`, `policies`, `policy_versions` | M19 to M22 |
+| PostgreSQL | `connectors`, `policy_words` | M10 |
+| PostgreSQL | `incidents`, `sequence_events` | M15. M20 adds more columns to `incidents` |
+| PostgreSQL | `approvals`, `evidence`, `policies`, `policy_versions` | M19 to M22 |
 | ClickHouse | `events` | M9 |
 | NATS subjects | `pharos.events.<tenant_id>` in the stream `PHAROS_EVENTS`. One message holds one accepted batch | M9 |
 | NATS subjects | `pharos.incidents.<tenant_id>`, `pharos.approvals.<tenant_id>` | M19, M20 |
 | Object store | `evidence/<tenant_id>/<evidence_id>` | M20 |
 
 Every table has `tenant_id`, and every query filters on it. PostgreSQL and ClickHouse check it a second time with row rules: without a company, a query finds nothing.
+
+### Incidents and sequence rules
+
+The store worker looks for attacks in several steps after it stored a batch. It never blocks. An incident has `incident_id`, `user_id`, `rules`, `severity`, `session_ids`, `event_ids`, `first_at` and `last_at`, and no content. It names at most 50 sessions and 200 events. A sequence that shares a session with an incident at about the same time is added to it, also when another rule found it. The same batch again changes nothing.
+
+`sequence_events` holds the IDs and times of events that fit one step, for two days.
+
+A rule is a JSON file in `server/src/pharos_server/workers/rules/`, named after its `id`:
+
+| Field | Meaning |
+|---|---|
+| `format` | 1 |
+| `id`, `version` | An incident names both, such as `leak.packed@1`. Every change raises the version, and a test holds a hash of each one |
+| `title`, `why`, `severity` | For people. Severity is `low`, `medium`, `high` or `critical` |
+| `within_minutes` | From the first step to the last one, 1 to 1440 |
+| `steps` | 1 to 6 steps of one person, in order, each by another action |
+
+| Field of a step | An event fits when |
+|---|---|
+| `effects`, `events` | It has one of these effects, or it is one of `prompt_submitted`, `session_started` and `session_ended`. One of the two is needed |
+| `targets`, `kinds` | The target of that effect fits a pattern such as `*.zip`, or has one of these kinds |
+| `labels` | The session has one of these labels, or the action reads something with one |
+| `brings` | This action itself reads something with one of these labels |
+| `result` | `ran` (when left out), `stopped` or `any`. An action that waits for a yes counts as `ran` only when it finished |
+| `session` | `same` (when left out), `other` or `any`, compared with the step before. A sub-agent and its parent are the same |
+| `count` | So many different actions in one session, 1 when left out |
+| `says` | Always fits. It explains the step |
+
+| Rule | Finds |
+|---|---|
+| `leak.packed` | A task with private data writes an archive or encoded file, then something is sent to a named place |
+| `leak.other_agent` | One task reads private data, another task of the same person gets something new and sends to a named place |
+| `leak.repeated_tries` | Sending was stopped three times in one task |
+| `takeover.install` | Outside content, then changed rights, then an installation or something that starts again by itself |
 
 ## 17. Mapping to Agent Hooks
 

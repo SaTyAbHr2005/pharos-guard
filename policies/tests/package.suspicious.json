@@ -1,0 +1,53 @@
+[
+  {
+    "name": "A misspelled package needs a yes from the person",
+    "given": {
+      "finding_categories": ["package_risk"],
+      "effects": [
+        {
+          "type": "install_package",
+          "target": { "kind": "package", "value": "reqeusts", "labels": [] },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "approvers": ["self"],
+      "policy_ids": ["package.suspicious"]
+    }
+  },
+  {
+    "name": "Another package may be installed",
+    "given": {
+      "effects": [
+        {
+          "type": "install_package",
+          "target": { "kind": "package", "value": "requests", "labels": [] },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "allow",
+      "policy_ids": ["base.allow"]
+    }
+  },
+  {
+    "name": "The finding alone does not stop another action",
+    "given": {
+      "finding_categories": ["package_risk"],
+      "effects": [
+        {
+          "type": "read",
+          "target": { "kind": "path", "value": "C:/work/requirements.txt", "labels": [] },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "allow",
+      "policy_ids": ["base.allow"]
+    }
+  }
+]

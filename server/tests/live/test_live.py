@@ -296,6 +296,14 @@ def attempts(company, device, session):
         "POST /api/v1/event-batches": lambda p: device.send(
             [device.action(session, "forged")], token=p.enroll().token(iss=f"{company}/{device.id}")
         ),
+        "POST /api/v1/detect": lambda p: httpx.post(
+            p.server.url + "/api/v1/detect",
+            json={"schema_version": "0.6", "parts": []},
+            headers={
+                "Authorization": f"Bearer {p.enroll().token(iss=f'{company}/{device.id}')}",
+            },
+            timeout=20,
+        ),
         "GET /api/v1/me": lambda p: p.get("/api/v1/me"),
         "GET /api/v1/overview": lambda p: p.get("/api/v1/overview"),
         "GET /api/v1/agents": lambda p: p.get("/api/v1/agents"),
@@ -382,7 +390,7 @@ def test_the_databases_separate_companies_by_themselves(server, people):
     device.send([device.action(session)])
     story(people["priya"], session, 1)
     api = dev.environment("api")
-    tables = ["tenants", "users", "devices", "sessions", "bundles"]
+    tables = ["tenants", "users", "devices", "sessions", "bundles", "incidents", "sequence_events"]
 
     async def ask():
         connection = await asyncpg.connect(api["PHAROS_DATABASE_URL"])
@@ -398,6 +406,8 @@ def test_the_databases_separate_companies_by_themselves(server, people):
             for command in (
                 "SELECT * FROM access_log",
                 "DELETE FROM users",
+                "DELETE FROM incidents",
+                "UPDATE incidents SET user_id = 'x'",
                 "UPDATE bundles SET envelope = 'x'",
                 "UPDATE devices SET revoked_at = NULL",
                 "INSERT INTO tenants VALUES ('ten_x', 'x', 'x', 'x', 'x')",

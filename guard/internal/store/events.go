@@ -24,6 +24,35 @@ type buffer struct{ last, waiting, bytes, dropped int64 }
 // neither. It gives the event its number. When it returns without an error, the
 // event survives a crash.
 func (s *Store) Record(ctx context.Context, event contracts.Event, labels []string) (contracts.Event, error) {
+	stored, _, err := s.RecordWith(ctx, event, labels, Kept{})
+	return stored, err
+}
+
+// RecordWith also stores marks and counts effects, together with the event. It
+// returns how many older marks had to go before their time.
+func (s *Store) RecordWith(ctx context.Context, event contracts.Event, labels []string, kept Kept) (contracts.Event, int, error) {
+	now := timeOf(event)
+	var changed map[string]mark
+	event, err := s.write(ctx, event, labels, func(tx *sql.Tx) (err error) {
+		if event.Session != nil {
+			if err := s.addEffects(ctx, tx, event.Session.ID, kept.Effects, now); err != nil {
+				return err
+			}
+		}
+		changed, err = s.addMarks(ctx, tx, kept.Marks, now)
+		return err
+	})
+	if err != nil {
+		return contracts.Event{}, 0, err
+	}
+	lost, err := s.remember(ctx, changed, now)
+	if err != nil {
+		lost++ // the event is stored. Only the old marks take too much room
+	}
+	return event, lost, nil
+}
+
+func (s *Store) write(ctx context.Context, event contracts.Event, labels []string, also func(*sql.Tx) error) (contracts.Event, error) {
 	added, err := labelBits(labels)
 	if err != nil {
 		return contracts.Event{}, err
@@ -53,6 +82,9 @@ func (s *Store) Record(ctx context.Context, event contracts.Event, labels []stri
 		if _, err := s.addLabels(ctx, tx, *event.Session, added); err != nil {
 			return contracts.Event{}, err
 		}
+	}
+	if err := also(tx); err != nil {
+		return contracts.Event{}, err
 	}
 	event, err = s.insert(ctx, tx, event, &b)
 	if err != nil {
@@ -264,5 +296,5 @@ func (s *Store) unseal(sealed []byte, sequence int64, id string) ([]byte, error)
 // place names the one row where a ciphertext is valid. The tenant and device
 // IDs are checked and hold no line break, so two places never look the same.
 func (s *Store) place(sequence int64, id string) []byte {
-	return fmt.Appendf(nil, "%d\n%s\n%s\n%d\n%s", schemaVersion, s.tenant, s.device, sequence, id)
+	return fmt.Appendf(nil, "%d\n%s\n%s\n%d\n%s", sealVersion, s.tenant, s.device, sequence, id)
 }

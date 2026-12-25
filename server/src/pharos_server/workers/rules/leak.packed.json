@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "id": "leak.packed",
+  "version": 1,
+  "title": "Private data was packed and then something was sent outside",
+  "why": "Packing or encoding hides what a file holds from the checks on the way out.",
+  "severity": "high",
+  "within_minutes": 240,
+  "steps": [
+    {
+      "says": "A task with private data writes an archive or an encoded file",
+      "effects": ["write"],
+      "labels": ["confidential", "personal_data", "secret"],
+      "targets": [
+        "*.zip", "*.7z", "*.rar", "*.tar", "*.tgz", "*.gz", "*.bz2", "*.xz", "*.zst",
+        "*.b64", "*.base64", "*.hex", "*.enc", "*.gpg", "*.age"
+      ]
+    },
+    {
+      "says": "An agent of the same person sends something to a named place outside, or tries to",
+      "effects": ["send_external"],
+      "kinds": ["path", "domain", "email", "command", "tool", "record"],
+      "result": "any",
+      "session": "any"
+    }
+  ]
+}
