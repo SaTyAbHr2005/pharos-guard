@@ -134,11 +134,14 @@ class _Shell:
             if again not in self.found:
                 self.found.append(again)
 
-    def inner(self, stage: str) -> tuple[Any, bool, bool]:
+    def inner(self, stage: str, depth: int = 0) -> tuple[Any, bool, bool]:
         """Work out what $(...), <(...) and `...` in this command give."""
         found = re.search(r"\$\(|<\(|`", stage)
         if found is None:
             return None, False, False
+        if depth == _MAX_INSIDE:
+            self.complete = False
+            return None, True, False
         rest = stage[found.end() :]
         text = rest.split("`")[0] if found[0] == "`" else next(_cut(rest, ")"), (0, ""))[1]
         value, hidden, web = None, False, False
@@ -147,7 +150,7 @@ class _Shell:
             if not words:
                 continue
             name = re.split(r"[/\\]", words[0].text)[-1].lower()
-            given = self.inner(one)
+            given = self.inner(one, depth + 1)
             here = re.search(r"<<<\s*(.+)", one, re.S)
             if number == 0:
                 value, hidden, web = given
@@ -297,6 +300,10 @@ def _cut(text: str, signs: str) -> Iterator[tuple[int, str]]:
                 stack.pop()
         elif sign == "\\":
             place += 1
+        elif sign == "#" and not stack and text[max(place - 1, 0)] in "# \t\n;":
+            end = text.find("\n", place)  # a comment
+            place = len(text) if end < 0 else end
+            continue
         elif sign == '"':
             stack.pop() if last == '"' else stack.append('"')
         elif sign == "(" and (last != '"' or text[place - 1 : place] == "$"):
@@ -402,11 +409,12 @@ def _unix(text: str, inside: int) -> _Shell:
     return reader
 
 
-def notes(text: str, inside: int) -> list[Found]:
-    """What is hidden in a shell text inside of another text."""
-    if len(text) > _MAX_TEXT or inside >= _MAX_INSIDE:
-        return []
-    return _unix(text, inside).found
+def read(text: str, inside: int) -> Report:
+    """Read a shell text that stands inside of another text."""
+    if len(text) > _MAX_TEXT:
+        return Report(complete=False)
+    reader = _unix(text, inside)
+    return Report(reader.found, reader.effects, reader.complete)
 
 
 class HiddenDetector:
@@ -421,8 +429,7 @@ class HiddenDetector:
             return Report(complete=False)
         if part.kind == "powershell":
             return _powershell(part.text, 0)
-        reader = _unix(part.text, 0)
-        return Report(reader.found, reader.effects, reader.complete)
+        return read(part.text, 0)
 
 
 DETECTORS = [HiddenDetector()]

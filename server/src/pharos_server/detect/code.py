@@ -1143,14 +1143,10 @@ class _Reader:
                 self.target(typ, kind, tuple(value[:100]) or (UNKNOWN,), node, certainty)
                 continue
             text = _path(value) if kind == "path" else value
-            if kind == "path" and isinstance(value, Ref) and value.name == "open()":
-                continue  # it was counted when it was opened
+            if kind == "path" and isinstance(value, Ref) and value.name.startswith(_OPEN):
+                continue  # it is only in memory, or was counted when it was opened
             if not isinstance(text, str):
-                if typ == "read" and isinstance(value, Unknown | Ref | int):
-                    # It can also be a text or something open, so this is a guess.
-                    self.add(typ, "unknown", "", "partial")
-                elif not (kind == "path" and isinstance(value, Ref)):
-                    self.add(typ, "unknown", "", "partial")
+                self.add(typ, "unknown", "", "partial")
                 continue
             if kind == "path" and "://" in text[:12]:
                 self.web("GET" if typ == "read" else "POST", (text,), typ != "read", node)
@@ -1400,7 +1396,15 @@ class _Reader:
         """Read a command for a shell. The edge has a real parser; this is the short way."""
         from . import hidden  # it reads Python in shell texts, and this shell texts in Python
 
-        for found in hidden.notes(text, self.inside + 1):
+        report = hidden.read(text, self.inside)
+        self.complete = self.complete and report.complete
+        for effect in report.effects:
+            target = effect["target"]
+            untrusted = "untrusted_content" in target["labels"]
+            self.add(
+                effect["type"], target["kind"], target["value"], effect["certainty"], untrusted
+            )
+        for found in report.found:
             self.note(found.category, found.severity, found.note, found.confidence, node)
         if depth > 3 or len(text) > 20_000:
             self.unreadable()
@@ -1832,6 +1836,7 @@ _SPECIAL = {
     },
 }  # fmt: skip
 _WITH_SCOPE = {"globals", "locals", "vars", "super", "eval", "exec", "compile"}
+_OPEN = ("open()", "io.", "sys.std", "tempfile.")
 _READS = {"read", "readline", "readlines", "decode", "strip", "splitlines"}
 _TEXTS = {
     "join", "format", "format_map", "replace", "strip", "lower", "upper", "title", "decode",
@@ -1982,6 +1987,7 @@ def analyse(text: str, inside: int = 0) -> Report:
     reader.program(text)
     if not reader.effects:
         # It works only with its own values, and every action has at least one effect.
+        reader.guessing = False
         reader.add("read", "record", "memory")
     return reader.report()
 

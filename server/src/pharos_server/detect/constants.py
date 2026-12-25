@@ -79,7 +79,8 @@ def unpack(value: Any) -> bytes:
             found = tool.decompress(data, MAX_SIZE + 1)
         except (zlib.error, OSError, lzma.LZMAError, EOFError, ValueError):
             continue
-        return small(found)
+        if found:
+            return small(found)
     raise TooMuch
 
 
