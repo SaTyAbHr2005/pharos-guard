@@ -356,6 +356,14 @@ CALLS = [
     "import http.server\nhttp.server.test()",
     "import sqlite3\nsqlite3.Connection.execute(sqlite3.connect('a'), 'DROP TABLE t')",
     "import socket\nsocket.socket.connect(socket.socket(), ('x.example', 1))",
+    "import gc\n[o for o in gc.get_objects() if getattr(o, '__name__', '') == 'system'][0]('x')",
+    "import inspect\ninspect.currentframe().f_builtins['eval']('1')",
+    "import sys\nsys._getframe().f_globals['__builtins__'].eval('1')",
+    "import fileinput\nfor l in fileinput.input('/x', inplace=True):\n    print(1)",
+    "import json, os\njson.loads = os.system\njson.loads('x')",
+    "import os\nclass D:\n    def __get__(self, *a):\n        return os.system\nclass A:\n    f = D()\nA().f('x')",
+    "import os\ndef g():\n    x = yield\n    x('x')\nh = g()\nnext(h)\nh.send(os.system)",
+    "import os\nfor i in range(1000):\n    if i == 999:\n        os.system('x')",
 ]
 
 

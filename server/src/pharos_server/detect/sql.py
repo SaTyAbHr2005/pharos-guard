@@ -405,7 +405,7 @@ class _Reader:
             self.note("hidden_code", "medium", "SQL that is put together while it runs", 0.8, at)
             self.unreadable()
             return
-        tree = sqlglot.parse_one(piece, dialect=dialect or None)
+        tree = _parse(piece, dialect)
         if isinstance(tree, exp.Command):
             self._command(tree, dialect, depth, at)
             return
@@ -485,6 +485,9 @@ class _Reader:
                 self._package(node)
         for node in nodes:
             for typ, table in self._targets(node, at):
+                if not isinstance(table, exp.Expression):  # broken SQL that was still read
+                    self.add(typ, "record", "")
+                    continue
                 targets.update(id(one) for one in table.walk() if isinstance(one, exp.Table))
                 self._table(typ, table, certainty)
             if isinstance(node, exp.Copy):
@@ -810,6 +813,15 @@ def _dialects(text: str) -> list[str]:
     if "[" in text or re.search(r"^\s*(EXEC|GO|DECLARE)\b", text, re.I | re.M):
         found.append("tsql")
     return found
+
+
+def _parse(piece: str, dialect: str) -> exp.Expression:
+    try:
+        return sqlglot.parse_one(piece, dialect=dialect or None)
+    except RecursionError:
+        raise
+    except Exception:  # noqa: BLE001 - on broken SQL, sqlglot also fails in ways of its own
+        raise _Unreadable from None
 
 
 @cache

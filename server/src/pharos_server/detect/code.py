@@ -180,7 +180,8 @@ _BUILTINS = set(
 )
 _ESCAPES = set(
     "__globals__ __builtins__ __subclasses__ __bases__ __mro__ __code__ __loader__ __spec__ "
-    "__getattribute__ __reduce__ __closure__".split()
+    "__getattribute__ __reduce__ __closure__ f_globals f_builtins f_locals gi_frame cr_frame "
+    "tb_frame".split()
 )
 _HOST = re.compile(r"\s*[A-Za-z][A-Za-z0-9+.-]*://([^/?#\\]*)([^\r\n]*)", re.S)
 _METADATA = re.compile(
@@ -598,13 +599,13 @@ class _Reader:
                 if value.made.places
                 else "."
             )
-            if value.name in ("glob.glob()", "glob.iglob()") and first is not None:
+            first = first if isinstance(first, str) else HOLE
+            if value.name in ("glob.glob()", "glob.iglob()"):
                 return re.sub(r"[*?\[].*", HOLE, first, flags=re.S)
             if value.name == "os.walk()":
-                folder = HOLE if first is None else first
-                return (folder, [HOLE], [HOLE])
+                return (first, [HOLE], [HOLE])
             if value.name == "os.scandir()":
-                return FilePath(f"{HOLE if first is None else first}/{HOLE}")
+                return FilePath(f"{first}/{HOLE}")
             if value.name == "os.listdir()":
                 return HOLE
         if isinstance(value, Method) and isinstance(value.owner, FilePath):
@@ -2218,6 +2219,16 @@ class _Reader:
         self.database(args, node)
         return (Ref(name + "()", args),)
 
+    def do_late(self, name: str, args: Args, node: Any) -> Values:
+        """gc.get_objects() gives every object, and so every function."""
+        self.chosen_late(node)
+        return (UNKNOWN,)
+
+    def do_in_place(self, name: str, args: Args, node: Any) -> Values | None:
+        if args.get(1, "inplace") not in (None, (False,)):
+            self.target("write", "path", args.get(0, "files") or (UNKNOWN,), node)
+        return None
+
     def do_same(self, name: str, args: Args, node: Any) -> Values:
         return args.get(0) or (UNKNOWN,)
 
@@ -2345,6 +2356,11 @@ _SPECIAL = {
             "polars.read_database_uri", "duckdb.execute", "duckdb.query",
         )
     },
+    "gc.get_objects": "late",
+    "gc.get_referrers": "late",
+    "gc.get_referents": "late",
+    "fileinput.input": "in_place",
+    "fileinput.FileInput": "in_place",
     "pydoc.locate": "resolve",
     "pkgutil.resolve_name": "resolve",
     "unittest.mock._importer": "resolve",

@@ -127,13 +127,14 @@ def test_effects(text, wanted):
         "SELECT * FROM t; this is no statement at all",
         "EXECUTE IMMEDIATE 'DROP ' || x",
         "EXEC (@sql)",
+        "GRANT DELETE, U, '', 'd')",
         "EXEC sp_executesql @sql",
         ".something new",
         "SELECT " + "(" * 100 + "1" + ")" * 100,
         "SELECT 1;" * 1001,
         "SELECT '" + "x" * 70_000 + "'",
     ],
-    ids=range(10),
+    ids=range(11),
 )
 def test_what_cannot_be_read_is_never_silent(text):
     report = analyse(text)
@@ -238,6 +239,10 @@ def test_huge_and_deep_texts_end(text):
 def test_the_detector():
     (one,) = DETECTORS
     assert one.look(Part("/x", "sql", "SELECT 1")).complete
+
+
+def test_broken_sql_that_is_still_read():
+    assert analyse("INSERT INTO FUNCTION# url('https://x.example/a') SELECT * FROM t").effects
 
 
 def test_the_parser_logs_no_content(caplog):

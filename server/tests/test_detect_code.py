@@ -39,6 +39,8 @@ def test_examples(example):
         # What is only partly known
         ("import os\nos.remove('hr/' + input())", {"delete hr/* partial"}),
         ("import os\nos.remove(input())", {"delete ? partial"}),
+        ("import os, glob\nfor f in glob.glob(input()):\n    os.remove(f)", {"read ? partial", "delete ? partial"}),
+        ("import os\nfor d, _, f in os.walk(input()):\n    os.rmdir(d)", {"read ? partial", "delete ? partial"}),
         ("import os\nos.remove('/' + input())", {"delete ? partial"}),
         (
             "import os\np = 'a' if input() else 'b'\nos.remove(p)",
