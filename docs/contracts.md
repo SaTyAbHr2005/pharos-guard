@@ -721,6 +721,7 @@ It cannot see everything. A script or a program written for this can still stop 
 | `policy_error` | Pharos stopped this action. | A company policy is broken, so Pharos cannot tell if this is allowed. | Ask the person who manages Pharos to fix the policy, then try again. |
 | `no_matching_policy` | Pharos stopped this action. | No company policy allows it. | Ask for approval, or ask the person who manages Pharos for a policy that allows it. |
 | `unreadable_action` | Pharos stopped this action. | It could not work out what the action would do. | Ask the agent to do it in simpler steps, or ask for approval. |
+| `approval_unavailable` | Pharos stopped this action. | It needed an approval, and nobody could be asked, or somebody said no. | Do it yourself, outside the agent, or ask the person who manages Pharos. |
 | `self_protection` | Pharos stopped this action. | It touches the files or the program of Pharos itself, and agents must not do that. | If you want to change Pharos, do it yourself, outside the agent. |
 | `degraded`, denied | Pharos stopped this action. | A part of Pharos is not working, so only reading is allowed right now. | Try again later, or ask the person who manages Pharos. |
 | `degraded`, allowed | Pharos let this action through with fewer checks. | A part of Pharos is not working right now. | If you see this again, tell the person who manages Pharos. |
@@ -736,7 +737,7 @@ It cannot see everything. A script or a program written for this can still stop 
 
 The last seven are not reason codes. The first three of them and the two about the answer of a tool have the reason `degraded`, the other two come with `allow`.
 
-With `approval_unavailable`, the person sees the message of the policy that stopped the action, but with another `next`: nobody can approve it here, so the message says what the person can do alone.
+The row `approval_unavailable` is only used in the dashboard, when it does not have the words of the policy. With `approval_unavailable`, the person sees the message of the policy that stopped the action, but with another `next`: nobody can approve it here, so the message says what the person can do alone.
 
 ### Words and languages
 
@@ -1105,9 +1106,9 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
 - At most 20 open requests and 200 new ones in 24 hours for each person, then 429. The edge then answers as if the server was away.
 - An expired request counts as expired from that moment on, also when no program has changed the row yet.
 
-`GET /approvals` has the filters `box` (`to_decide`, which is the default, `mine` or `decided`), `limit` (1 to 200, 50 when left out) and `cursor`. It answers `{ "approvals", "open", "next_cursor" }`, newest first. `open` is the number of requests that the caller can decide now. `to_decide` holds pending requests that the caller may decide, `mine` the own ones, and `decided` the ones that the caller decided.
+`GET /approvals` has the filters `box` (`to_decide`, which is the default, `mine` or `decided`), `limit` (0 to 200, 50 when left out) and `cursor`. With the limit 0 it only answers `open`, and nothing is written to `access_log`. It answers `{ "approvals", "open", "next_cursor" }`, newest first. `open` is the number of requests that the caller can decide now. `to_decide` holds pending requests that the caller may decide, `mine` the own ones, and `decided` the ones that the caller decided.
 
-`GET /approvals/{id}` answers one: `{ "approval_id", "status", "person": { "id", "name" }, "session_id", "action_id", "summary", "agent", "tool", "effects", "labels", "message", "policies", "approvers", "decisions", "requested_at", "expires_at", "used_at", "may_decide" }`. In the list, each has the same fields. `policies` is `[{ "id", "title" }]`. An entry of `decisions` has `{ "approver", "person": { "id", "name" }, "decision", "reason", "decided_at", "from" }`, and `from` is `dashboard` or `slack`. The hash is never shown. Everybody else gets the same 404 as for a request that does not exist.
+`GET /approvals/{id}` answers one: `{ "approval_id", "status", "person": { "id", "name" }, "session_id", "action_id", "summary", "agent", "tool", "effects", "labels", "message", "policies", "approvers", "decisions", "requested_at", "expires_at", "used_at", "use_hours", "may_decide" }`. `use_hours` says how long a yes will count. In the list, each has the same fields. `policies` is `[{ "id", "title" }]`. An entry of `decisions` has `{ "approver", "person": { "id", "name" }, "decision", "reason", "decided_at", "from" }`, and `from` is `dashboard` or `slack`. The hash is never shown. Everybody else gets the same 404 as for a request that does not exist.
 
 `POST /approvals/{id}/decision` takes `{ "decision", "reason" }`. `decision` is `approved` or `rejected`. `reason` may be null, has at most 500 characters, and passwords in it are replaced. It answers the request as above.
 

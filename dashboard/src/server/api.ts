@@ -132,6 +132,8 @@ export interface Approval {
   requested_at: string;
   expires_at: string;
   used_at: string | null;
+  /** How long a yes will count */
+  use_hours: number;
   may_decide: boolean;
 }
 
@@ -261,7 +263,7 @@ export const sendDecision = (id: string, decision: Decision, reason: string | nu
 export async function countWaiting(): Promise<number> {
   try {
     const found = await call<ApprovalList>("GET", "/approvals", {
-      query: { box: "to_decide", limit: 1 },
+      query: { box: "to_decide", limit: 0 },
       time: SHORT,
     });
     return found.ok ? found.value.open : 0;

@@ -9,6 +9,7 @@ const local = JSON.parse(
   readFileSync(new URL("../../deploy/local/dev.json", import.meta.url), "utf8"),
 );
 process.env.PHAROS_DASHBOARD_KEY = local.PHAROS_DASHBOARD_KEY;
+process.env.PHAROS_DASHBOARD_CLIENT_SECRET = local.PHAROS_DASHBOARD_CLIENT_SECRET;
 process.env.PHAROS_DASHBOARD_URL = "http://127.0.0.1:47618";
 process.env.PHAROS_API_URL = "http://127.0.0.1:47615";
 

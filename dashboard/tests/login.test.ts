@@ -20,6 +20,7 @@ const session: Session = {
 async function load() {
   vi.resetModules();
   vi.stubEnv("PHAROS_DASHBOARD_KEY", "ab".repeat(32));
+  vi.stubEnv("PHAROS_DASHBOARD_CLIENT_SECRET", "cd".repeat(16));
   vi.stubEnv("PHAROS_DASHBOARD_URL", "https://pharos.example.com");
   vi.stubEnv("PHAROS_API_URL", "https://api.example.com");
   return import("@/server/login");

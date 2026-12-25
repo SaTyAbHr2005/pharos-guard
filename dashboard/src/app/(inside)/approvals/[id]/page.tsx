@@ -12,7 +12,7 @@ import { NoAccess, Problem } from "@/ui/message";
 import { Sentence } from "@/ui/sentence";
 import { Sign } from "@/ui/signs";
 import { Effects, Target } from "@/ui/story-entry";
-import { agentName, effectWords, groupName, isId, labelName } from "@/words";
+import { agentName, count, effectWords, groupName, isId, labelName } from "@/words";
 import { Decide } from "./decide";
 import css from "./page.module.css";
 
@@ -110,7 +110,7 @@ export default async function ApprovalPage({ params }: PageProps<"/approvals/[id
           open={approval.may_decide}
           self={self}
           asker={plain(approval.person.name)}
-          question={<Question self={self} labels={approval.labels} />}
+          question={<Question self={self} labels={approval.labels} hours={approval.use_hours} />}
         >
           {closed}
         </Decide>
@@ -253,7 +253,8 @@ function Groups(given: { approval: Approval; own: boolean; zoneName: string }) {
 }
 
 /** What a yes means. */
-function Question({ self, labels }: { self: boolean; labels: string[] }): ReactNode {
+function Question(given: { self: boolean; labels: string[]; hours: number }): ReactNode {
+  const { self, labels, hours } = given;
   return (
     <>
       {self &&
@@ -265,8 +266,8 @@ function Question({ self, labels }: { self: boolean; labels: string[] }): ReactN
           <p>Only say yes if you asked for this.</p>
         ))}
       <p>
-        A yes allows exactly this action, once, and only for some hours. This page then says until
-        when. When the action or one of its files changes, the yes does not count.
+        A yes allows exactly this action, once, within {count(hours, "hour")} after the last yes.
+        When the action or one of its files changes, the yes does not count.
       </p>
     </>
   );

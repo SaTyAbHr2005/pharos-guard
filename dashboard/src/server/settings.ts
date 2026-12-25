@@ -9,6 +9,11 @@ export interface Settings {
   key: Uint8Array;
   /** The name of the dashboard at the login service of each company */
   clientId: string;
+  /**
+   * Its secret there. Without one, an agent could ask for a token in the name of the
+   * dashboard, in the browser of the person, and approve its own actions with it.
+   */
+  clientSecret: string;
 }
 
 let known: Settings | undefined;
@@ -23,7 +28,12 @@ export function read(values: Record<string, string | undefined>): Settings {
   if (!/^[0-9a-f]{64}$/.test(key)) {
     throw new Error("PHAROS_DASHBOARD_KEY needs 64 hexadecimal digits (32 random bytes)");
   }
+  const clientSecret = values.PHAROS_DASHBOARD_CLIENT_SECRET ?? "";
+  if (clientSecret.length < 16) {
+    throw new Error("PHAROS_DASHBOARD_CLIENT_SECRET needs the secret from the login service");
+  }
   return {
+    clientSecret,
     address: origin("PHAROS_DASHBOARD_URL", values.PHAROS_DASHBOARD_URL),
     api: origin("PHAROS_API_URL", values.PHAROS_API_URL),
     key: Uint8Array.from(Buffer.from(key, "hex")),

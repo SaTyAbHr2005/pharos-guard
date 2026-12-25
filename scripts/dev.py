@@ -48,6 +48,7 @@ PASSWORDS = (
     "PHAROS_DEV_PEOPLE_PASSWORD",
     "PHAROS_DECISION_TOKEN",
     "PHAROS_DASHBOARD_KEY",
+    "PHAROS_DASHBOARD_CLIENT_SECRET",
     "PHAROS_FINGERPRINT_SECRET",
 )
 
@@ -75,6 +76,7 @@ def environment(part: str) -> dict[str, str]:
     if part == "dashboard":
         return {
             "PHAROS_DASHBOARD_KEY": made["PHAROS_DASHBOARD_KEY"],
+            "PHAROS_DASHBOARD_CLIENT_SECRET": made["PHAROS_DASHBOARD_CLIENT_SECRET"],
             "PHAROS_DASHBOARD_URL": f"http://127.0.0.1:{DASHBOARD_PORT}",
             "PHAROS_API_URL": f"http://127.0.0.1:{API_PORT}",
             "NEXT_TELEMETRY_DISABLED": "1",

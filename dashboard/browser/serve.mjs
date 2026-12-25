@@ -19,6 +19,7 @@ const program = spawn(
       PHAROS_API_URL: api,
       PHAROS_DASHBOARD_URL: `http://127.0.0.1:${port}`,
       PHAROS_DASHBOARD_KEY: local.PHAROS_DASHBOARD_KEY,
+      PHAROS_DASHBOARD_CLIENT_SECRET: local.PHAROS_DASHBOARD_CLIENT_SECRET,
       NEXT_TELEMETRY_DISABLED: "1",
     },
   },

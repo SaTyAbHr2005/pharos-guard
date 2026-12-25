@@ -79,6 +79,7 @@ services:
       # container has to reach the login service under the same one.
       KC_HTTP_PORT: ${PHAROS_KEYCLOAK_PORT:-47613}
       PHAROS_DEV_PEOPLE_PASSWORD: ${PHAROS_DEV_PEOPLE_PASSWORD:?run scripts/dev.py}
+      PHAROS_DASHBOARD_CLIENT_SECRET: ${PHAROS_DASHBOARD_CLIENT_SECRET:?run scripts/dev.py}
       JAVA_OPTS_KC_HEAP: -Xms64m -Xmx512m
     ports:
       - "127.0.0.1:${PHAROS_KEYCLOAK_PORT:-47613}:${PHAROS_KEYCLOAK_PORT:-47613}"
@@ -184,6 +185,7 @@ services:
       PHAROS_API_URL: http://127.0.0.1:47615
       PHAROS_DASHBOARD_URL: http://127.0.0.1:47620
       PHAROS_DASHBOARD_KEY: ${PHAROS_DASHBOARD_KEY:?run scripts/dev.py}
+      PHAROS_DASHBOARD_CLIENT_SECRET: ${PHAROS_DASHBOARD_CLIENT_SECRET:?run scripts/dev.py}
     network_mode: "service:keycloak"
     read_only: true
     tmpfs: ["/tmp"]

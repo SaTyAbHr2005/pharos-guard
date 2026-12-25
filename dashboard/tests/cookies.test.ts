@@ -13,6 +13,7 @@ const session: Session = {
 async function load(address = "https://pharos.example.com") {
   vi.resetModules();
   vi.stubEnv("PHAROS_DASHBOARD_KEY", "ab".repeat(32));
+  vi.stubEnv("PHAROS_DASHBOARD_CLIENT_SECRET", "cd".repeat(16));
   vi.stubEnv("PHAROS_DASHBOARD_URL", address);
   vi.stubEnv("PHAROS_API_URL", "https://api.example.com");
   return import("@/server/cookies");
@@ -76,12 +77,15 @@ describe("settings", () => {
     const { read } = await import("@/server/settings");
     const good = {
       PHAROS_DASHBOARD_KEY: "0".repeat(64),
+      PHAROS_DASHBOARD_CLIENT_SECRET: "cd".repeat(16),
       PHAROS_DASHBOARD_URL: "https://pharos.example.com",
       PHAROS_API_URL: "http://api:47615",
     };
     expect(read(good).clientId).toBe("pharos-dashboard");
     for (const change of [
       { PHAROS_DASHBOARD_KEY: "" },
+      { PHAROS_DASHBOARD_CLIENT_SECRET: "" },
+      { PHAROS_DASHBOARD_CLIENT_SECRET: "short" },
       { PHAROS_DASHBOARD_KEY: "g".repeat(64) },
       { PHAROS_DASHBOARD_URL: "pharos.example.com" },
       { PHAROS_DASHBOARD_URL: "https://pharos.example.com/path" },

@@ -18,6 +18,7 @@ vi.mock("next/headers", () => ({
 }));
 
 process.env.PHAROS_DASHBOARD_KEY = "ab".repeat(32);
+process.env.PHAROS_DASHBOARD_CLIENT_SECRET = "cd".repeat(16);
 process.env.PHAROS_DASHBOARD_URL = "http://127.0.0.1:47618";
 process.env.PHAROS_API_URL = "http://127.0.0.1:47615";
 

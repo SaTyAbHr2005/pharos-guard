@@ -401,7 +401,7 @@ def test_what_is_shown(api):
     assert set(shown) == {
         *("approval_id", "status", "person", "session_id", "action_id", "summary", "agent"),
         *("tool", "effects", "labels", "message", "policies", "approvers", "decisions"),
-        *("requested_at", "expires_at", "used_at", "may_decide"),
+        *("requested_at", "expires_at", "used_at", "use_hours", "may_decide"),
     }
     assert shown["person"] == {"id": PRIYA, "name": "priya"}
     assert shown["policies"] == [
@@ -409,6 +409,9 @@ def test_what_is_shown(api):
         {"id": "own.rule", "title": "own.rule"},
     ]
     assert shown["may_decide"] is False and api.database.log == []
+    # The number in the navigation is asked for with each page. It shows no request.
+    count = ask(api, "GET", "?limit=0").json()
+    assert count == {"approvals": [], "open": 1, "next_cursor": None} and api.database.log == []
     done = decide(api, made, reason=f"the key was {KEY}\0").json()
     [one] = done["decisions"]
     assert one == {
@@ -527,7 +530,7 @@ def test_the_lists(api):
     page = ask(api, "GET", params={"limit": 1}).json()
     assert page["open"] == 2
     assert see("sam", "to_decide", cursor=page["next_cursor"]) == ([first], 2)
-    for wrong in ("box=x", "limit=0", "limit=201", "cursor=x", "cursor=%00"):
+    for wrong in ("box=x", "limit=-1", "limit=201", "cursor=x", "cursor=%00"):
         assert ask(api, "GET", f"?{wrong}").status_code == 422, wrong
 
 

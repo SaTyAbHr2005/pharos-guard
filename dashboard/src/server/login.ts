@@ -22,7 +22,9 @@ function service(issuer: string): Promise<openid.Configuration> {
   const before = known.get(issuer);
   if (before && Date.now() - before.at < KEEP) return before.config;
   const address = new URL(issuer);
-  const config = openid.discovery(address, settings().clientId, undefined, openid.None(), {
+  const { clientId, clientSecret } = settings();
+  const secret = openid.ClientSecretPost(clientSecret);
+  const config = openid.discovery(address, clientId, undefined, secret, {
     timeout: TIME,
     execute: isHere(address) ? [openid.allowInsecureRequests] : [],
   });

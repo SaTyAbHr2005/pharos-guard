@@ -77,7 +77,7 @@ async def list_approvals(
     outside: Services,
     box: approvals.Box = "to_decide",
     cursor: Annotated[str | None, Query(max_length=200)] = None,
-    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    limit: Annotated[int, Query(ge=0, le=200)] = 50,
 ) -> dict[str, Any]:
     """List the newest requests that this person made, may decide or decided."""
     last_at, _, last_id = list_cursor(cursor)

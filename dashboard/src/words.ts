@@ -178,6 +178,11 @@ export const REASONS: Record<string, { what: string; why: string; next: string }
     why: "It could not work out what the action would do.",
     next: "Ask the agent to do it in simpler steps, or ask for approval.",
   },
+  approval_unavailable: {
+    what: "Pharos stopped this action.",
+    why: "It needed an approval, and nobody could be asked, or somebody said no.",
+    next: "Do it yourself, outside the agent, or ask the person who manages Pharos.",
+  },
   self_protection: {
     what: "Pharos stopped this action.",
     why: "It touches the files or the program of Pharos itself, and agents must not do that.",

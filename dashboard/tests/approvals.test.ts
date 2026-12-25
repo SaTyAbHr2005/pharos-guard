@@ -23,6 +23,7 @@ vi.mock("next/headers", () => ({
 }));
 
 process.env.PHAROS_DASHBOARD_KEY = "ab".repeat(32);
+process.env.PHAROS_DASHBOARD_CLIENT_SECRET = "cd".repeat(16);
 process.env.PHAROS_DASHBOARD_URL = "http://127.0.0.1:47618";
 process.env.PHAROS_API_URL = "http://127.0.0.1:47615";
 
@@ -62,6 +63,7 @@ const request = (more: Partial<Approval> = {}): Approval => ({
   requested_at: "2026-12-25T09:00:00.000Z",
   expires_at: "2026-12-26T09:00:00.000Z",
   used_at: null,
+  use_hours: 8,
   may_decide: true,
   ...more,
 });
@@ -310,7 +312,7 @@ describe("the number in the navigation", () => {
   it("asks for as little as possible", async () => {
     answers(200, { approvals: [], open: 3, next_cursor: null });
     expect(await countWaiting()).toBe(3);
-    expect(asked().to).toBe("GET /api/v1/approvals?box=to_decide&limit=1");
+    expect(asked().to).toBe("GET /api/v1/approvals?box=to_decide&limit=0");
   });
 
   it("breaks no page", async () => {

@@ -286,6 +286,8 @@ async def listed(
 ) -> tuple[list[dict[str, Any]], int, tuple[datetime, str] | None]:
     """Return the newest requests, how many wait for this person, and the place of the next."""
     who = (person.tenant_id, person.user_id, groups_of(person))
+    if limit == 0:  # only the number, for the navigation of each page. Nobody sees a request
+        return [], await _waiting(connection, who), None
     rows = await connection.fetch(
         f"""{_SELECT} AND {_BOXES[box]}
             AND ($4::timestamptz IS NULL
@@ -295,16 +297,20 @@ async def listed(
         *after,
         limit + 1,
     )
-    waiting = await connection.fetchval(
-        f"""SELECT count(*) FROM approvals AS approval
-            WHERE approval.tenant_id = $1 AND {_IS_SHOWN} AND {_MAY_DECIDE}""",  # noqa: S608
-        *who,
-    )
+    waiting = await _waiting(connection, who)
     more, rows = len(rows) > limit, rows[:limit]
     if any(row["requested_by"] != person.user_id for row in rows):
         await _write_down(connection, person, "list_approvals")
     place = (rows[-1]["requested_at"], rows[-1]["approval_id"]) if more else None
     return await _write(connection, person.tenant_id, rows), waiting, place
+
+
+async def _waiting(connection: Any, who: tuple[str, str, list[str]]) -> int:
+    return await connection.fetchval(
+        f"""SELECT count(*) FROM approvals AS approval
+            WHERE approval.tenant_id = $1 AND {_IS_SHOWN} AND {_MAY_DECIDE}""",  # noqa: S608
+        *who,
+    )
 
 
 async def decide(
@@ -427,7 +433,10 @@ async def _write(connection: Any, tenant_id: str, rows: list[Any]) -> list[dict[
         sorted({one for row in rows for one in row["policy_ids"]}),
     )
     titles = {one["policy_id"]: one["title"] for one in words}
-    return [_request(row, decisions, titles) for row in rows]
+    hours = await _hours(connection, tenant_id)
+    return [
+        {**_request(row, decisions, titles), "use_hours": hours.approval_use_hours} for row in rows
+    ]
 
 
 def _request(row: Any, decisions: Iterable[Any], titles: dict[str, str]) -> dict[str, Any]:
