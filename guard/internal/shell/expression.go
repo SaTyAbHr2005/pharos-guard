@@ -1000,6 +1000,7 @@ var dateFormat = regexp.MustCompile(`^(?:y{2,4}|M{1,4}|d{1,4}|H{1,2}|h{1,2}|m{1,
 
 // builtin follows the commands that change what later text means.
 func (p *pwsh) builtin(name string, out Command, args []arg) (answer, error) {
+	name = name[strings.LastIndexByte(name, '\\')+1:] // Microsoft.PowerShell.Utility\Set-Variable
 	first, there := value{}, false
 	for i, one := range args {
 		if one.option != "" && !strings.HasPrefix("-name", strings.ToLower(one.option)) {
@@ -1012,9 +1013,12 @@ func (p *pwsh) builtin(name string, out Command, args []arg) (answer, error) {
 	}
 	switch name {
 	case "set-variable", "sv", "set", "new-variable", "nv", "clear-variable", "clv", "remove-variable", "rv":
+		if reaches(args) {
+			return answer{}, errVariable
+		}
 		w, known := first.single()
-		if !there || !known || w.Dynamic {
-			p.forget()
+		if !there || !known || w.Dynamic || strings.ContainsAny(w.Text, ":*?[") {
+			p.loseAll()
 			break
 		}
 		v := value{}
@@ -1028,11 +1032,11 @@ func (p *pwsh) builtin(name string, out Command, args []arg) (answer, error) {
 		p.moved = true
 		p.env = p.env.drop(inFolder)
 	case ".", "import-module", "ipmo", "set-alias", "sal", "new-alias", "nal", "set-item", "si":
-		p.forget()
+		p.loseAll()
 	case "invoke-expression", "iex":
 		w, known := first.single()
 		if len(args) != 1 || args[0].option != "" || !known || w.Dynamic || w.Glob || out.Redirects != nil || p.up.known() || p.up.from != nil {
-			p.forget()
+			p.loseAll()
 			break
 		}
 		if err := p.enter(); err != nil {

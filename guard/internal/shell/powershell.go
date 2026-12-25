@@ -37,6 +37,7 @@ type pwsh struct {
 	touched []*int // the tables that changed, in this order
 	doubts  int    // how often something changed that cannot be told
 	mixed   int    // how often a fresh value got a part that can be shared
+	lost    int    // how often any variable could change, also one of a caller
 }
 
 // answer is one statement: its commands, or a value that runs nothing by itself.
@@ -86,6 +87,7 @@ var (
 	// PowerShell also takes the short forms -e, -ec and -enc, which other programs use for other things.
 	encoded      = regexp.MustCompile(`(?i)^[-/]encoded[a-z]*$`)
 	encodedShort = regexp.MustCompile(`(?i)^[-/](?:e|ec|en|enc[a-z]*)$`)
+	pwshDrive    = regexp.MustCompile(`(?i)^(?:[a-z.]+\\[a-z]+::|variable:|env:|function:|alias:)`)
 	pwshName     = regexp.MustCompile(`(?i)(?:^|[/\\])(?:powershell|pwsh)(?:\.exe)?$`)
 	setsVariable = regexp.MustCompile(`(?i)^-(?:[a-z]*variable|ov|ev|wv|iv|pv)$`)
 )
@@ -830,7 +832,7 @@ func (p *pwsh) call(f *function, args []arg, item value, own bool) ([]Command, v
 		return nil, value{}, err
 	}
 	calls, before, mark, leaks, up := p.calls, p.env, len(p.events), p.leaks, p.up
-	touched, doubts, mixed, web := len(p.touched), p.doubts, p.mixed, false
+	touched, doubts, mixed, lost, web := len(p.touched), p.doubts, p.mixed, p.lost, false
 	p.calls, p.leaks = append(slices.Clip(calls), f), nil
 	p.watched++
 	f.called = true
@@ -865,6 +867,9 @@ func (p *pwsh) call(f *function, args []arg, item value, own bool) ([]Command, v
 		if p.doubts > doubts {
 			p.unsure()
 		}
+		if p.lost > lost {
+			p.forget()
+		}
 		if p.mixed > mixed {
 			p.putInside(value{})
 		}
@@ -880,11 +885,7 @@ func (p *pwsh) call(f *function, args []arg, item value, own bool) ([]Command, v
 	p.leave()
 	p.watched--
 	p.calls, p.up = calls, up
-	if !own {
-		p.leaks = append(leaks, p.leaks...)
-	} else {
-		p.leaks = leaks
-	}
+	p.leaks = append(leaks, p.leaks...) // the caller can be a function too
 	return out, v, err
 }
 
@@ -1044,9 +1045,13 @@ func (p *pwsh) set(m []string) ([]Command, error) {
 		v = cast(kind, v)
 	}
 	switch scope {
+	case "env": // the whole program has one
+		p.leaks = append(p.leaks, name)
 	case "script", "global": // it can be another variable than the one with the same name here
 		v = value{}
 		p.leaks = append(p.leaks, name)
+	case "private": // a function that is called from here sees another variable
+		v = value{}
 	}
 	if name != "null" {
 		p.assign(name, v)
@@ -1589,11 +1594,39 @@ func several(a, b value) value {
 // lose forgets the variable with this name, which a command set.
 func (p *pwsh) lose(name value) {
 	w, there := name.single()
-	if !there || w.Dynamic {
-		p.forget()
+	if !there || w.Dynamic || strings.ContainsAny(w.Text, ":*?[") { // global:x
+		p.loseAll()
 		return
 	}
 	p.assign(strings.ToLower(strings.TrimPrefix(w.Text, "+")), value{})
+}
+
+// loseAll is for commands that can set any variable, also for the caller.
+func (p *pwsh) loseAll() {
+	p.lost++
+	p.forget()
+}
+
+// reaches says whether the options of Set-Variable and its family name a
+// variable of somebody else, or make one that behaves in a special way: a
+// constant keeps its value, and AllScope is one variable for all functions.
+func reaches(args []arg) bool {
+	for i, one := range args {
+		option := strings.TrimSuffix(strings.ToLower(one.option), ":")
+		scope := strings.HasPrefix("-scope", option)
+		if len(option) < 2 || !scope && !strings.HasPrefix("-option", option) {
+			continue
+		}
+		if i+1 == len(args) {
+			return true
+		}
+		w, known := args[i+1].v.single()
+		text := strings.ToLower(w.Text)
+		if !known || w.Dynamic || w.Glob || scope && text != "local" && text != "0" || !scope && text != "none" {
+			return true
+		}
+	}
+	return false
 }
 
 // splat reads @name, which stands for arguments in a hash table or a list.
@@ -1720,6 +1753,9 @@ func (p *pwsh) redirect(out *Command, op []string) error {
 	}
 	if strings.EqualFold(w.raw, "$null") {
 		return nil
+	}
+	if pwshDrive.MatchString(w.Text) { // > variable:x sets $x
+		return errVariable
 	}
 	out.Redirects = append(out.Redirects, Redirect{Write: true, Append: op[2] == ">>", Target: w.Word})
 	if len(out.Redirects) > maxRedirects {
