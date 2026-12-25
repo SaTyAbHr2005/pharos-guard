@@ -67,6 +67,17 @@ def changed_cases(count: int) -> list[str]:
     return texts
 
 
+def repeated_pieces() -> list[str]:
+    """Return texts that could take long, and in which long values are given up."""
+    file = ROOT / "guard/internal/leaks/testdata/pieces.json"
+    pieces = json.loads(file.read_text("utf-8").replace("¦", ""))
+    return [
+        first + again * (size // len(again)) + "".join(last)
+        for first, again, *last in pieces
+        for size in (300, 6_000)
+    ]
+
+
 def program_code() -> list[str]:
     """Return the source of some packages."""
     texts = []
@@ -80,7 +91,7 @@ def program_code() -> list[str]:
 
 def main() -> int:
     """Compare both and print the count."""
-    texts = changed_cases(20_000) + program_code()
+    texts = changed_cases(20_000) + repeated_pieces() + program_code()
     answers = ask_edge(texts)
     other = 0
     for text, answer in zip(texts, answers, strict=True):

@@ -16,6 +16,7 @@ from .base import Found, Part, Report
 
 MAX_NAME = 128  # the end of a longer name decides
 MAX_HARMLESS = 256  # a longer value is never a placeholder
+MAX_REFUSED = 20  # so often a part of the text is read again
 MAX_FOUND = 1000
 
 _LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -273,10 +274,11 @@ def _quoted(text: str, opening: int, slashes: int) -> Value:
     start = opening + 1
     if text.startswith(mark * 2, start):
         start += 2  # triple quotes
-    line = text.find("\n", start)
-    stop = len(text) if line < 0 else line
-    at = text.find(mark, start, stop)
-    while at >= 0:
+    # The quote is looked for first. Looking for the end of the line from every quote would
+    # read a text without line ends again and again.
+    seen = start
+    while (at := text.find(mark, seen)) >= 0 and (line := text.find("\n", seen, at)) < 0:
+        seen = at + 1
         run = 0
         while at - run > start and text[at - run - 1] == "\\":
             run += 1
@@ -294,8 +296,9 @@ def _quoted(text: str, opening: int, slashes: int) -> Value:
                 if rest.end > at + 1:
                     end = rest.end - (text[rest.end - 1] == mark)
             return Value(start, end, True)
-        at = text.find(mark, at + 1, stop)
-    return Value(start, stop, True)
+    if at < 0:
+        line = text.find("\n", seen)
+    return Value(start, len(text) if line < 0 else line, True)
 
 
 _ORDINARY = re.compile(r"[^\x00-\x20\x7f\"'`\\,;&<]*")
@@ -316,9 +319,9 @@ def _bare(text: str, start: int) -> Value:
             if i + 1 == size or text[i + 1] not in _ALNUM:
                 break
             # A quote inside a word opens a part that can hold spaces.
-            line = text.find("\n", i + 1)
-            closing = text.find(c, i + 1, size if line < 0 else line)
-            i = i if closing < 0 else closing
+            closing = text.find(c, i + 1)
+            if closing >= 0 and text.find("\n", i + 1, closing) < 0:
+                i = closing
         elif c == "\\":
             if text.startswith(" ", i + 1):
                 i += 1
@@ -505,9 +508,11 @@ def _addresses(text: str) -> list[Span]:
         i = start = at + 3
         if at == 0 or text[at - 1] not in _ALNUM:
             continue
-        end = _ADDRESS.match(text, start).end()  # type: ignore[union-attr]
-        again = text.find("://", start, end)
-        i = end = end if again < 0 else again
+        # The next address ends this one. Without that limit, a://a://a:// is read again and
+        # again to its end.
+        again = text.find("://", start)
+        limit = len(text) if again < 0 else again
+        i = end = _ADDRESS.match(text, start, limit).end()  # type: ignore[union-attr]
         address = text[start:end]
         host = re.split("[/?#]", address, maxsplit=1)[0]
         colon = host.find(":")
@@ -531,6 +536,7 @@ def _named(text: str) -> list[Span]:
     """Find the value in NAME=value, NAME: value and NAME => value."""
     found: list[Span] = []
     cookies_read = i = 0
+    long = _Refused()
     while match := _SEPARATOR.search(text, i):
         sep = match.start()
         i = sep + 1
@@ -572,14 +578,36 @@ def _named(text: str) -> list[Span]:
         ):
             after += 1  # the default in ${NAME:-default}
         v = _value_at(text, after)
-        if after > sep + 1 and text[after - 1] == "=" and not v.quoted and v.start > after:
-            continue  # if token == x
-        if text[sep] == ":" and not v.quoted and text.startswith(" = ", v.end):
-            continue  # token: Token = x
-        if _is_secret(name, text, v):
-            found.append(Span(v.start, v.end, what))
-            i = max(i, v.end)
+        # if token == x
+        compared = after > sep + 1 and text[after - 1] == "=" and not v.quoted and v.start > after
+        # token: Token = x
+        typed = text[sep] == ":" and not v.quoted and text.startswith(" = ", v.end)
+        if (compared or typed or not _is_secret(name, text, v)) and not long.often(v):
+            continue
+        found.append(Span(v.start, v.end, what))
+        i = max(i, v.end)
     return found
+
+
+class _Refused:
+    """Count how often a long value was read and then not taken.
+
+    A name inside such a value reads the rest of it once more, so token=x_token=x_token and
+    so on would take the square of its length. After a few times, the whole value is hidden.
+    That is the safe side, and no ordinary text looks like this.
+    """
+
+    def __init__(self) -> None:
+        self.until = self.times = 0
+
+    def often(self, v: Value) -> bool:
+        if v.end - v.start <= MAX_HARMLESS:
+            return False
+        if v.start >= self.until:
+            self.times = 0
+        self.until = max(self.until, v.end)
+        self.times += 1
+        return self.times > MAX_REFUSED
 
 
 def _cookies(text: str, start: int) -> tuple[list[Span], int]:
@@ -661,6 +689,7 @@ def _options(text: str) -> list[Span]:
     """Find the value in --password value, curl -u and mysql -p."""
     found: list[Span] = []
     i = read = 0
+    long = _Refused()
     seen: set[str] = set()
     while match := _OPTION.search(text, i):
         start, end = match.span()
@@ -690,8 +719,8 @@ def _options(text: str) -> list[Span]:
                 continue
         v = _value_at(text, at)
         begin = _secret_in(text[v.start : v.end], v.quoted, glued, login)
-        if begin >= 0:
-            found.append(Span(v.start + begin, v.end, what))
+        if begin >= 0 or long.often(v):
+            found.append(Span(v.start + max(begin, 0), v.end, what))
             i = max(i, v.end)
     return found
 

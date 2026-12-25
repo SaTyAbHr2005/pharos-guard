@@ -9,6 +9,7 @@ import (
 const (
 	maxName     = 128 // the end of a longer name decides
 	maxHarmless = 256 // a longer value is never a placeholder
+	maxRefused  = 20  // so often a part of the text is read again
 )
 
 // keywords are the parts of a name that make its value a secret. The name is
