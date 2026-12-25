@@ -78,7 +78,9 @@ test.describe("sign-in @phone", () => {
       const problems = complaints(page);
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await page.goto("/sign-in?problem=company");
-      await expect(page.getByRole("main").getByText("There is no company with this ID")).toBeVisible();
+      await expect(
+        page.getByRole("main").getByText("There is no company with this ID"),
+      ).toBeVisible();
       await checkPage(page);
       expect(problems).toEqual([]);
     });
