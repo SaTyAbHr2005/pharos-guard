@@ -274,6 +274,9 @@ func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) 
 		return verdict, err
 	}
 	reply := e.seekApproval(ctx, now, action, *wanted) // nobody else waits for this
+	if reply.ApprovalID == "" && connectors[action.Agent.Connector].abilities.CanAskUser != "yes" {
+		one.seen.Findings = withoutOrders(one.seen.Findings)
+	}
 	now = e.rules.Load()
 	one.effects = effectsOf(now.analyser, action.Agent.Connector, *action.Tool)
 	verdict, _, err = e.settle(ctx, now, action, one, &reply)

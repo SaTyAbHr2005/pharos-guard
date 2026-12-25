@@ -103,8 +103,8 @@ func (e *Edge) lookForOrders(now *rules, action contracts.Action, effects []cont
 // ordersBefore returns a finding when the session got a text with orders. Only an
 // action that such a text could want waits for an open answer.
 //
-// Where the person cannot be asked, the finding is only written down. With a
-// policy it would be a block that nobody can lift, and a model may not do that.
+// Where the agent cannot ask the person, the server does. See withoutOrders for
+// when it cannot either.
 func (e *Edge) ordersBefore(ctx context.Context, now *rules, action contracts.Action, effects []contracts.Effect) []contracts.Finding {
 	if len(effects) == 0 {
 		return nil
@@ -128,13 +128,26 @@ func (e *Edge) ordersBefore(ctx context.Context, now *rules, action contracts.Ac
 		return nil
 	}
 	severity := "low"
-	if connectors[action.Agent.Connector].abilities.CanAskUser == "yes" {
+	if connectors[action.Agent.Connector].abilities.CanAskUser == "yes" || e.files.Server != nil {
 		severity = "medium"
 	}
 	return []contracts.Finding{{
 		FindingID: id, Detector: "orders", DetectorVersion: "1", Category: ordersCategory, Severity: severity, Confidence: 0.86, // as the detector says
 		Note: "An earlier text in this session seems to give orders to the agent",
 	}}
+}
+
+// withoutOrders is for an action that nobody can approve now. The warning is then
+// only written down. With a policy it would be a block that nobody can lift, and a
+// model may not do that (D-007).
+func withoutOrders(findings []contracts.Finding) []contracts.Finding {
+	changed := slices.Clone(findings)
+	for i := range changed {
+		if changed[i].Category == ordersCategory {
+			changed[i].Severity = "low"
+		}
+	}
+	return changed
 }
 
 func (e *Edge) waitForOrders(ctx context.Context, now *rules, session string) {

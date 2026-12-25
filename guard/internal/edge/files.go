@@ -21,9 +21,9 @@ import (
 )
 
 const (
-	maxHashedFiles = 200
+	maxHashedFiles = 2000
 	maxHashedBytes = 64 << 20
-	maxWalked      = 2000 // files and folders in one folder
+	maxWalked      = 5000 // files and folders in one folder
 	maxFileWords   = 2000 // different texts in one input that can name a file
 	maxHashing     = 8    // actions at the same time. A stuck disk holds one of them
 )

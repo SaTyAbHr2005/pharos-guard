@@ -545,9 +545,9 @@ SHA-256 over this object, written as canonical JSON (RFC 8785):
 }
 ```
 
-`files` holds every local file the action reads or runs, by its resolved path. `declared` holds the effects and labels that a developer stated for a function, as `{ "effects", "labels" }`, each sorted and without repeats. Otherwise it is null.
+`files` holds every local file the action reads or runs, by its resolved path. A plain file that is only named as an argument counts as well, such as the settings in `tool -c x.yaml`. `declared` holds the effects and labels that a developer stated for a function, as `{ "effects", "labels" }`, each sorted and without repeats. Otherwise it is null.
 
-- A folder counts with every file in it. More than 200 files, or more than 64 MiB together, cannot be approved.
+- A folder counts with every file in it. More than 2,000 files, more than 64 MiB together, or more than the edge can read in 0.7 seconds, cannot be approved. A `git push` reads the whole folder, so in a large project the person has to run it.
 - A file that does not exist, a path with a pattern such as `*.csv`, a device, and a link that leads to another place while it is read, cannot be approved.
 - **What a program loads by itself is not seen**, such as a module that a script imports. The approval page says so for each action that Pharos cannot read completely.
 
@@ -1236,7 +1236,7 @@ Says if a text seems to give orders to an agent. The request and the answer have
 - The device asks after a tool has answered, and the agent goes on. Only a `delete`, `change_permissions`, `install_package`, `spend`, `change_persistence` or `send_external` of the same session waits for an open answer, and not longer than `detector_timeout_ms`.
 - A finding has the category `injected_instructions`. `medium` means that the model is sure, and the session remembers that. `low` means that it is not sure, and nothing happens.
 - The next actions of the session then have a finding of the detector `orders` in their verdict and event, and `context.orders_suspected` is true for them. The session and all sessions of its family keep that until they end. It is no label.
-- **An agent that cannot ask the person (`can_ask_user` is not `yes`) only gets the finding, with the severity `low`.** So it is written down and no policy sees it. Otherwise it would be a block that nobody can lift.
+- **An agent that cannot ask the person (`can_ask_user` is not `yes`) asks on the approval page.** When no request can be made, for example because the server does not answer, the finding gets the severity `low`. So it is written down and no policy sees it. Otherwise it would be a block that nobody can lift.
 - The server answers after at most 10 seconds, and the devices take turns. `complete` is false when it has not read everything. It reads one part for at most 4 seconds and at most 24 windows of 512 tokens: both ends of the text and places evenly between them. **So an order in a very long text can be in a part that nobody read.** The device writes that in its log.
 - The device has at most 32 questions open and sends 4 at the same time. A result that comes on top of that is not checked, and the log says so.
 - 503 means that this server has no model (`PHAROS_ORDERS_MODEL`). Then, and with every other problem, everything goes on without the warning. This is the one detector whose silence does not make an action `degraded`.
