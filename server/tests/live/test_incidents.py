@@ -1,5 +1,7 @@
 """The sequence checker with the real services."""
 
+import secrets
+
 import pytest
 from conftest import now, wait_for
 from test_live import sql
@@ -21,10 +23,18 @@ PACK = effect("write", "path", f"C:/work/{MARKER}.zip")
 SEND = effect("send_external", "domain", "files.example.net")
 
 
+@pytest.fixture(autouse=True)
+def quiet_time():
+    """Go to a time of its own. The rules look at everything that one person did, and
+    the other tests use the same people."""
+    global quiet  # noqa: PLW0603
+    quiet = -3600 * (30 * 24 + secrets.randbelow(300 * 24))
+
+
 def step(device, session, *effects, seconds=0, decision="allow", added=(), labels=()):
     return {
         **device.action(session, MARKER, decision),
-        "occurred_at": now(seconds),
+        "occurred_at": now(quiet + seconds),
         "effects": list(effects),
         "labels": sorted({*labels, *added}),
         "labels_added": list(added),
