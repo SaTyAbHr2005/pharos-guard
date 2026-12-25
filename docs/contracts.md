@@ -232,7 +232,9 @@ The set used for a decision is **the session's labels plus the labels of everyth
 | `table:hr.salaries`, `table:hr.*` | A database table. The label counts when a command or a tool input speaks SQL and holds this name. The name without `hr.` counts as well |
 | `site:wiki.example.com`, `site:*.hr.example.com` | A website. The label counts when the agent reads from it |
 
-A path in the input of an MCP tool or a function counts as read when the tool reads, or when it sends something outside.
+A path in the input of an MCP tool or a function counts as read when the tool reads, or when it sends something outside. When such a tool states only `fetch_external`, its input can still carry data out. So it also gets `send_external` with certainty `partial` when an address in the input would get it by effect rule 3, or when another text in it is longer than 64 characters.
+
+**A command that takes a whole folder along**, such as `tar czf x.tgz src`, gets the labels of every rule that could fit something in it. A rule that starts with `**` could fit everywhere. So the edge looks at the names in the folder, and drops a label when nothing there fits. The label stays when the folder is on another machine or not there, has more than 2,000 entries or a link, takes longer than 50 ms, or when the same command could change it first.
 
 **The server can find more** with [`POST /detect`](#post-detect). An enrolled device with a bundle asks it about code that the edge cannot judge itself, SQL, the text of a person's message, and results that could still add `confidential` or `personal_data`. Secrets are taken out first. Without an answer in time the decision is `degraded`, and an unchecked result adds `personal_data`. While the device knows that the server is away, it does not ask and decides alone.
 

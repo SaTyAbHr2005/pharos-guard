@@ -136,6 +136,84 @@ func TestFilesThatASessionWrites(t *testing.T) {
 	}
 }
 
+// A rule such as **/hr/** could fit in every folder. The disk says if it does.
+func TestPackingAFolder(t *testing.T) {
+	private := []string{"confidential"}
+	for name, c := range map[string]struct {
+		command string
+		before  func(folder string) error
+		want    []string
+	}{
+		"nothing private in it":     {"tar czf x.tgz src", nil, nil},
+		"copied, nothing private":   {"cp -r src out/src", nil, nil},
+		"a private folder in it":    {"zip -r out.zip .", nil, private},
+		"the private folder":        {"tar czf x.tgz hr", nil, private},
+		"one below":                 {"tar czf x.tgz src", func(f string) error { return os.MkdirAll(f+"/src/a/HR/b", 0o700) }, private},
+		"a folder that is not here": {"tar czf x.tgz elsewhere", nil, private},
+		"it arrives just before":    {"cp -r /d/x/. src && tar czf x.tgz src", nil, private},
+		"an unknown program first":  {"make && tar czf x.tgz src", nil, append(slices.Clone(private), "untrusted_content")},
+		"too many files": {"tar czf x.tgz src", func(f string) error {
+			for i := range maxLooked {
+				if err := os.WriteFile(f+"/src/"+strconv.Itoa(i), nil, 0o600); err != nil {
+					return err
+				}
+			}
+			return nil
+		}, private},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, folder, session := start(t, nil), project(t), newID(t, "ses")
+			if c.before != nil {
+				if err := c.before(folder); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s.decide(t, at(folder, bash(t, session, c.command)))
+			if got := s.labelsOf(t, session); !slices.Equal(got, append([]string{}, c.want...)) {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+	// A copy in the folder is private, whatever its name is.
+	s, folder, session := start(t, nil), project(t), newID(t, "ses")
+	s.decide(t, at(folder, bash(t, newID(t, "ses"), "cp hr/pay.csv src/a.txt")))
+	s.decide(t, at(folder, bash(t, session, "tar czf x.tgz src")))
+	if got := s.labelsOf(t, session); !slices.Equal(got, private) {
+		t.Errorf("with a copy in it: %q", got)
+	}
+}
+
+// A tool that opens a page can carry data out in its input.
+func TestWhatAToolCarriesOut(t *testing.T) {
+	s := start(t, nil)
+	use := func(input any) contracts.Verdict {
+		session := newID(t, "ses")
+		s.decide(t, bash(t, session, "cat hr/pay.csv"))
+		action := call(t, session, "function", "open_page", input)
+		action.Tool.Declared = &contracts.Declared{Effects: []string{"fetch_external"}, Labels: []string{}}
+		return s.decide(t, action)
+	}
+	for name, input := range map[string]any{
+		"a query":     map[string]string{"url": "https://news.example.net/a?x=5000"},
+		"a long part": map[string]string{"url": "https://news.example.net/" + strings.Repeat("a", 65)},
+		"a long text": map[string]string{"number": strings.Repeat("5", 65)},
+		"many texts":  map[string][]string{"parts": slices.Repeat([]string{"a"}, maxNamed+1)},
+		"no address":  map[string]string{"url": "https://"},
+	} {
+		if verdict := use(input); verdict.Decision != "deny" || !slices.Contains(verdict.PolicyIDs, "flow.private_data_out") {
+			t.Errorf("%s: %s %q", name, verdict.Decision, verdict.PolicyIDs)
+		}
+	}
+	for name, input := range map[string]any{
+		"a plain address": map[string]string{"url": "https://news.example.net/a"},
+		"a short text":    map[string]string{"number": "A-1200"},
+	} {
+		if verdict := use(input); verdict.Decision != "allow" {
+			t.Errorf("%s: %s %q", name, verdict.Decision, verdict.PolicyIDs)
+		}
+	}
+}
+
 func TestMarksEnd(t *testing.T) {
 	s, folder := start(t, nil), project(t)
 	s.decide(t, at(folder, bash(t, newID(t, "ses"), "cp hr/pay.csv notes.txt")))

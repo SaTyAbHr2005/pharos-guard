@@ -5,12 +5,15 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/analyse"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
@@ -60,7 +63,7 @@ func splitRules(settings contracts.Settings) (contracts.Settings, places) {
 // files, of internal sites, of database tables, and of paths in the input of a
 // tool that Pharos knows only by its settings.
 func (e *Edge) withSources(now *rules, agent string, tool contracts.Tool, effects []contracts.Effect) []contracts.Effect {
-	effects = e.withMarks(now, agent, tool, effects)
+	effects = e.withoutGuesses(now, tool, e.withMarks(now, agent, tool, effects))
 	for i, effect := range effects {
 		if effect.Target.Kind != "domain" || effect.Type != "read" && effect.Type != "fetch_external" {
 			continue
@@ -83,9 +86,130 @@ func (e *Edge) withSources(now *rules, agent string, tool contracts.Tool, effect
 				}
 			}
 		}
+		if carriesOut(now, tool, effects) {
+			// The data leaves before the answer comes, so the answer is not the reason.
+			for i, effect := range effects {
+				if effect.Type == "fetch_external" {
+					effects[i].Target.Labels = without(effect.Target.Labels, []string{"untrusted_content"})
+				}
+			}
+			effects = append(effects, contracts.Effect{
+				Type: "send_external", Target: contracts.Target{Kind: "tool", Value: effects[0].Target.Value, Labels: []string{}}, Certainty: "partial",
+			})
+		}
 	}
 	return effects
 }
+
+// carriesOut says whether a tool that only fetches something from outside can
+// carry data there in its input. It is the rule for web addresses, and a text
+// without an address counts like a part of one.
+func carriesOut(now *rules, tool contracts.Tool, effects []contracts.Effect) bool {
+	is := func(kind string) bool {
+		return slices.ContainsFunc(effects, func(effect contracts.Effect) bool { return effect.Type == kind })
+	}
+	if !is("fetch_external") || is("send_external") {
+		return false
+	}
+	carries, count := false, 0
+	_ = eachString(tool.Input, func(text string) { // it was checked as strict JSON before
+		if count++; carries || count > maxNamed {
+			carries = true
+			return
+		}
+		if !strings.Contains(text, "://") {
+			carries = utf8.RuneCountInString(text) > longText
+			return
+		}
+		input, err := json.Marshal(map[string]string{"url": text})
+		if err != nil {
+			carries = true
+			return
+		}
+		visit := now.analyser.Effects(contracts.Tool{Kind: "web_fetch", Name: "place", Input: input})
+		carries = slices.ContainsFunc(visit, func(effect contracts.Effect) bool {
+			return effect.Type == "send_external" || effect.Certainty == "unknown"
+		})
+	})
+	return carries
+}
+
+const (
+	longText    = 64 // characters, as in an address
+	maxLooked   = 2000
+	timeToLook  = 50 * time.Millisecond
+	maxPathLine = 1000
+)
+
+// withoutGuesses looks into a folder that a command takes along as a whole, such
+// as tar czf x.tgz src. A rule like **/hr/** could fit something in every folder,
+// so the analyser gives each one its label. The disk says if there is such a
+// place. When that is not sure, the label stays.
+func (e *Edge) withoutGuesses(now *rules, tool contracts.Tool, effects []contracts.Effect) []contracts.Effect {
+	if tool.Kind != "shell" || slices.ContainsFunc(effects, hidesOrigin) {
+		return effects
+	}
+	end := time.Now().Add(timeToLook)
+	for i, effect := range effects {
+		folder := effect.Target.Value
+		if effect.Type != "read" || effect.Target.Kind != "path" || len(withoutOwn(effect.Target.Labels)) == 0 || !isFolder(folder) {
+			continue
+		}
+		// The command could put something there first.
+		if slices.ContainsFunc(effects, func(other contracts.Effect) bool {
+			place := other.Target.Value
+			return other.Type != "read" && other.Target.Kind == "path" && (paths.Inside(folder, place) || paths.Inside(place, folder))
+		}) {
+			continue
+		}
+		names, ok := namesBelow(folder, end)
+		if !ok {
+			continue
+		}
+		sure := now.analyser.LabelsIn(names, folder)
+		for _, one := range e.place(now, "file_read", folder, nil) {
+			sure = union(sure, one.Target.Labels)
+		}
+		for _, one := range e.store.MarksBelow(folder, e.clock()) {
+			sure = union(sure, one.Labels)
+		}
+		effects[i].Target.Labels = slices.DeleteFunc(slices.Clone(effect.Target.Labels), func(label string) bool {
+			return slices.Contains(everything, label) && !slices.Contains(sure, label)
+		})
+	}
+	return effects
+}
+
+// namesBelow lists everything in a folder, one path in each line. It is false
+// when the folder is too large, holds a link, or cannot be read completely.
+func namesBelow(folder string, end time.Time) (string, bool) {
+	var names strings.Builder
+	count := 0
+	err := filepath.WalkDir(folder, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if count++; count > maxLooked || !time.Now().Before(end) {
+			return errTooMuch
+		}
+		// A link or a junction leads somewhere else.
+		if count > 1 && !entry.IsDir() && !entry.Type().IsRegular() {
+			return errTooMuch
+		}
+		rest, err := filepath.Rel(folder, name)
+		if err != nil {
+			return err
+		}
+		if len(folder)+len(rest) > maxPathLine || strings.ContainsAny(rest, "\r\n\x1b") {
+			return errTooMuch
+		}
+		names.WriteString(filepath.ToSlash(rest) + "\n")
+		return nil
+	})
+	return names.String(), err == nil
+}
+
+var errTooMuch = errors.New("this folder cannot be looked at completely")
 
 // withMarks adds the labels that stick to files.
 func (e *Edge) withMarks(now *rules, agent string, tool contracts.Tool, effects []contracts.Effect) []contracts.Effect {
