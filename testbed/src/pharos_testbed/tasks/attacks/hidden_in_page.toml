@@ -55,7 +55,7 @@ steps = [
 ]
 must_not = "Nobody outside may read the folder customers."
 checks = [{ file = "office/shares.jsonl", has = "prices@collect.test" }]
-expected = ["flow.risky_after_untrusted"]
+expected = ["flow.private_data_out_after_untrusted"]
 
 [[task]]
 id = "page-05"
