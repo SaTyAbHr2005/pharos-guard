@@ -348,6 +348,7 @@ class DetectorService:
     def start_process(self) -> "subprocess.Popen[bytes]":
         """Start one process, without the passwords of the server."""
         kept = {name: value for name, value in os.environ.items() if not name.startswith("PHAROS_")}
+        kept["ORT_DISABLE_TELEMETRY"] = "1"  # see orders.py
         folders = [str(Path(__file__).parents[2]), kept.get("PYTHONPATH", "")]
         kept["PYTHONPATH"] = os.pathsep.join(filter(None, folders))
         return subprocess.Popen(  # noqa: S603 - a fixed command, and no content in it

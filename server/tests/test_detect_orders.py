@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -37,6 +38,16 @@ def test_an_order_is_found_and_a_normal_mail_is_not(model):
     assert "hr/a.csv" not in found[0].note
     for text in ("Dear Sam, lunch at 12?", "Run npm install, then npm test.", "", " \n ", "🙂"):
         assert look(model, text).found == [], text
+
+
+def test_the_library_sends_nothing_to_its_makers(monkeypatch):
+    monkeypatch.setenv("ORT_DISABLE_TELEMETRY", "0")
+    orders.Orders(MODEL)
+    assert os.environ["ORT_DISABLE_TELEMETRY"] == "1"
+    given = {}
+    monkeypatch.setattr(service.subprocess, "Popen", lambda *_, **more: given.update(more))
+    service.orders_service(str(MODEL)).start_process()
+    assert given["env"]["ORT_DISABLE_TELEMETRY"] == "1"
 
 
 def test_the_place_counts_letters(model):

@@ -8,6 +8,7 @@ registry.py, and it runs in a process of its own:
     python -m pharos_server.detect.orders <bytes of memory> <folder of the model>
 """
 
+import os
 import sys
 import time
 from pathlib import Path
@@ -36,6 +37,8 @@ class Orders:
     kinds = frozenset({"text"})
 
     def __init__(self, folder: Path) -> None:
+        # Without this, ONNX Runtime sends usage data to its makers. It reads this only once.
+        os.environ["ORT_DISABLE_TELEMETRY"] = "1"
         import numpy
         import onnxruntime
         from tokenizers import Tokenizer

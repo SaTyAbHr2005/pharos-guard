@@ -9,6 +9,7 @@ Nothing of it is part of the server. Torch is needed only for the model piguard.
 # ruff: noqa: E501 - fingerprints and addresses are long
 import hashlib
 import json
+import os
 import random
 import sys
 import time
@@ -17,6 +18,9 @@ from pathlib import Path
 
 import numpy as np
 from injection_texts import Text, part
+
+# Without this, ONNX Runtime sends usage data to its makers.
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
 HUB = "https://huggingface.co/"
 WINDOW, OVERLAP = 512, 64  # tokens
