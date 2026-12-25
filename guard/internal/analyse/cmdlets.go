@@ -105,6 +105,18 @@ func init() {
 	simple("register-scheduledtask set-scheduledtask enable-scheduledtask register-scheduledjob new-service set-service register-wmievent register-cimindicationevent register-objectevent",
 		func(r *reader, c call) { r.add("change_persistence", "command", c.name, exact) })
 	simple("iex invoke-expression invoke-command icm invoke-history ihy r set-alias sal new-alias nal import-alias ipal add-type start-job sajb invoke-wmimethod invoke-cimmethod", (*reader).closed)
+	simple("new-object", func(r *reader, c call) {
+		for i, w := range c.args {
+			if strings.HasPrefix(strings.ToLower(w.Text), "-t") {
+				continue
+			}
+			if i > 1 || w.Dynamic || !shell.OnlyData(w.Text) { // also -ComObject, which can start any program
+				break
+			}
+			return
+		}
+		r.closed(c)
+	})
 	simple("pop-location popd", func(r *reader, c call) { loseFolder(r, c) })
 }
 
@@ -305,6 +317,8 @@ func (r *reader) byRole(c call, kind cmdlet, g given) {
 				used = true
 				if name == "literalpath" {
 					w.Glob = false
+				} else if w.Quoted && !w.Dynamic { // quotes do not matter for a pattern here
+					w.Glob = w.Glob || strings.ContainsAny(w.Text, "*?[")
 				}
 				r.item(typ, w, sure(g.odd), below)
 			}
@@ -315,6 +329,9 @@ func (r *reader) byRole(c call, kind cmdlet, g given) {
 		if !used {
 			r.feed = filesIn([]shell.Word{plain(".")})
 		}
+	}
+	if c.name == "get-item" || c.name == "gi" {
+		r.feed = slices.Concat(g.named["path"], g.named["literalpath"])
 	}
 	switch {
 	case used || typ == "":
@@ -340,6 +357,8 @@ var (
 func (r *reader) item(typ string, w shell.Word, certainty string, below depth) {
 	place := provider.FindStringSubmatch(w.Text)
 	switch {
+	case w.From != nil:
+		r.path(typ, w, certainty, below)
 	case place == nil && !strings.Contains(w.Text, "::"):
 		r.path(typ, w, certainty, below)
 	case registryKey.MatchString(w.Text) && !w.Dynamic:
@@ -421,6 +440,7 @@ func copyItem(r *reader, c call, g given) {
 		r.item("write", target, sure(g.odd), to)
 		if c.name != "expand-archive" {
 			r.placed(target, sources)
+			r.copied(sources, target)
 		}
 	}
 }
@@ -436,7 +456,13 @@ func renameItem(r *reader, c call, g given) {
 		r.item("read", place, sure(g.odd), searched)
 		r.item("delete", place, sure(g.odd), searched)
 		folder := place.Text[:strings.LastIndexAny(place.Text, `/\`)+1]
-		r.item("write", shell.Word{Text: folder + name.Text, Dynamic: place.Dynamic || name.Dynamic}, sure(g.odd), alone)
+		if place.From != nil || strings.Contains(place.Text, inside) { // the new name lands next to a listed file
+			r.item("write", place, sure(g.odd), alone)
+			continue
+		}
+		one := shell.Word{Text: folder + name.Text, Dynamic: place.Dynamic || name.Dynamic, Glob: place.Glob || name.Glob}
+		r.item("write", one, sure(g.odd), alone)
+		r.copied([]shell.Word{place}, one)
 	}
 }
 

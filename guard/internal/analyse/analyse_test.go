@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 )
@@ -293,6 +294,27 @@ func TestLimits(t *testing.T) {
 	}
 }
 
+// A script that this command line writes is read when it runs, and it can run itself.
+func TestScriptsThatRunThemselves(t *testing.T) {
+	again := strings.Repeat("bash x.sh; ", 300)
+	for _, command := range []string{
+		"echo 'bash x.sh' > x.sh; bash x.sh",
+		"echo '" + again + "' > x.sh; bash x.sh",
+		"echo '" + again + "' > x.sh; " + again,
+		"echo 'echo b > x.sh; bash x.sh; bash x.sh' > x.sh; " + again,
+		"x=$(ls); " + strings.Repeat("cat $x; ", 350),
+	} {
+		start := time.Now()
+		got := run("Bash", command)
+		if took := time.Since(start); took > 2*time.Second {
+			t.Errorf("%.40s: %v", command, took)
+		}
+		if strings.Contains(command, "x.sh") && !stopped(got) {
+			t.Errorf("%.40s: got %.200s", command, got)
+		}
+	}
+}
+
 func TestLabelsAreNeverNil(t *testing.T) {
 	for _, command := range []string{"cat a", "$(", "ls | sh", "curl https://files.example.net"} {
 		for _, e := range New(contracts.Settings{}, Own{}).Effects(tool("shell", "Bash", work, map[string]any{"command": command})) {
@@ -312,6 +334,11 @@ func FuzzEffects(f *testing.F) {
 		f.Add(seed, "Bash", "shell")
 		f.Add(seed, "PowerShell", "shell")
 	}
+	for _, one := range tricks {
+		f.Add(one.command, map[string]string{"B": "Bash", "P": "PowerShell", "C": "pwsh"}[one.shell], "shell")
+	}
+	f.Add("echo 'a $1' > x.sh; bash x.sh; for f in $(find . -name '*.c'); do cp $f d/$(basename $f); done", "Bash", "shell")
+	f.Add("gci a | ? { $_.Length -gt 1 } | % { Copy-Item $_.FullName \"b\\$($_.Name)\" }; Set-Content x.ps1 'c'; .\\x.ps1", "PowerShell", "shell")
 	f.Add("https://files.example.net/%zz", "x", "web_fetch")
 	f.Add("**/{hr,[a}*", "Glob", "file_search")
 	f.Fuzz(func(t *testing.T, text, name, kind string) {

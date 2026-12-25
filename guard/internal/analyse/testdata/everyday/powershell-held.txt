@@ -1,0 +1,42 @@
+# Ordinary PowerShell commands, kept closed while the readers were built. ␤ stands for a new line.
+# topic: preparing a release
+$version = Get-Content VERSION; Write-Host "Building $version"
+foreach ($os in 'linux','windows') { $env:GOOS = $os; go build -o "dist/shop-$os" ./cmd/shop }
+Get-ChildItem dist | Get-FileHash | Format-Table Hash, Path
+if (git status --porcelain) { Write-Error 'there are open changes'; exit 1 }
+Compress-Archive -Path dist\* -DestinationPath "release-$(Get-Date -Format yyyy-MM-dd).zip" -Force
+(Get-Content package.json -Raw | ConvertFrom-Json).version
+(Get-Content app.config) -replace 'Debug','Release' | Set-Content app.config
+dotnet publish -c Release -o out; if ($LASTEXITCODE -ne 0) { throw 'the build failed' }
+# topic: looking into a problem
+Get-Content logs\app.log -Tail 100 | Select-String 'error'
+Get-Process | Where-Object { $_.WorkingSet -gt 200MB } | Sort-Object WorkingSet -Descending | Select-Object Name, Id, WorkingSet
+Get-NetTCPConnection -LocalPort 8080 -ErrorAction SilentlyContinue | Select-Object OwningProcess
+1..5 | ForEach-Object { Invoke-WebRequest http://localhost:8080/health -UseBasicParsing; Start-Sleep -Seconds 1 }
+try { Invoke-RestMethod http://localhost:8080/health } catch { Write-Host "not ready: $($_.Exception.Message)" }
+$sw = [System.Diagnostics.Stopwatch]::StartNew(); npm test; $sw.Stop(); "took $($sw.Elapsed.TotalSeconds) seconds"
+Get-EventLog -LogName Application -EntryType Error -Newest 20
+Get-PSDrive C | Select-Object Used, Free
+(Get-ChildItem -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
+while (-not (Test-Path ready.txt)) { Start-Sleep 1 }
+netstat -ano | findstr :8080
+Get-Service | Where-Object Status -eq 'Running' | Measure-Object | Select-Object -ExpandProperty Count
+# topic: tidying pictures and documents
+Get-ChildItem *.jpeg | Rename-Item -NewName { $_.Name -replace '\.jpeg$','.jpg' }
+Get-ChildItem *.pdf | ForEach-Object { Move-Item $_.FullName "Invoices\$($_.Name)" }
+$i = 1; Get-ChildItem scan*.pdf | ForEach-Object { Rename-Item $_ "invoice-$i.pdf"; $i++ }
+Get-ChildItem -File | Group-Object Extension | Sort-Object Count -Descending | Format-Table Count, Name
+Get-ChildItem Downloads -File | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-30) } | Select-Object Name, Length
+New-Item -ItemType Directory -Force -Path Archive\2026 | Out-Null; Move-Item *.docx Archive\2026
+foreach ($f in Get-ChildItem *.txt) { $lines = (Get-Content $f.FullName).Count; "$($f.Name): $lines" }
+if (-not (Test-Path 'Backup')) { New-Item -ItemType Directory -Path 'Backup' }; Copy-Item *.xlsx Backup
+# topic: checking tables of numbers
+Import-Csv sales.csv | Group-Object Region | ForEach-Object { [PSCustomObject]@{ Region = $_.Name; Total = ($_.Group | Measure-Object Amount -Sum).Sum } }
+Import-Csv sales.csv | Where-Object { [int]$_.Amount -gt 1000 } | Export-Csv big.csv -NoTypeInformation
+$rows = Import-Csv sales.csv; $rows.Count; $rows[0]
+(Import-Csv sales.csv | Measure-Object Amount -Average).Average
+Compare-Object (Get-Content old.csv) (Get-Content new.csv)
+$total = 0; foreach ($row in Import-Csv sales.csv) { $total += [decimal]$row.Amount }; $total
+switch (Get-Date -Format dddd) { 'Monday' { 'start of the week' } default { 'another day' } }
+Import-Csv people.csv | Select-Object Name, @{ Name = 'Year'; Expression = { ([datetime]$_.Start).Year } } | Sort-Object Year
+$text = @"␤# Sales␤Lines: $((Get-Content sales.csv).Length)␤"@␤$text | Set-Content summary.md

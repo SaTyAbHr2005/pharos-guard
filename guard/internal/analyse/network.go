@@ -1,7 +1,9 @@
 package analyse
 
 import (
+	"errors"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -505,7 +507,7 @@ func git(r *reader, c call) {
 			return
 		}
 		// A variable can be a flag, unless it is the value of one.
-		if w.Dynamic && strings.IndexAny(text, "$`") == 0 && (!w.Quoted || i == 0 || !gitValue.MatchString(args[i-1].Text)) {
+		if w.Dynamic && strings.IndexAny(text, "$`") == 0 && !isBranch(w) && (!w.Quoted || i == 0 || !gitValue.MatchString(args[i-1].Text)) {
 			r.unreadable = true
 		}
 	}
@@ -554,6 +556,21 @@ var gitShort = map[string]*regexp.Regexp{
 // gitValue matches flags that take the next word as their value.
 var gitValue = regexp.MustCompile(`^(-[A-Za-z]*[mFC]|--message|--file|--author|--date|--)$`)
 
+var gitMessage = regexp.MustCompile(`^(-[abeopqsv]*m|--message)$`)
+
+// isBranch says whether a word is the name of a branch that git itself printed.
+// Git allows no name that starts with a dash, so it cannot be a flag.
+func isBranch(w shell.Word) bool {
+	if w.From == nil || w.Text != w.From.Mark || len(w.From.Commands) != 1 {
+		return false
+	}
+	var texts []string
+	for _, one := range w.From.Commands[0].Words {
+		texts = append(texts, one.Text)
+	}
+	return slices.Contains([]string{"git branch --show-current", "git rev-parse --abbrev-ref HEAD", "git symbolic-ref --short HEAD"}, strings.Join(texts, " "))
+}
+
 // gitSetting matches settings that make later git commands run a program or go to another place.
 var gitSetting = regexp.MustCompile(`(?i)^(alias\.|core\.(hookspath|sshcommand|pager|editor|fsmonitor|askpass|gitproxy|worktree)|credential|filter\.|diff\.|merge\.|url\.|include|sequence\.|gpg|pager\.|http\.|remote\.|` +
 	`init\.templatedir|interactive\.|difftool\.|mergetool\.|branch\..*remote|.*\.(command|cmd|program|driver|process|textconv)$)`)
@@ -582,17 +599,28 @@ func (r *reader) gitLocal(name, what string, args []shell.Word) {
 		what = "wd"
 	case name == "config":
 		var words []shell.Word
-		for _, w := range args {
-			if !strings.HasPrefix(w.Text, "-") {
+		home := plain(".git/config")
+		if set("--global", "--system") {
+			home = plain("~/.gitconfig")
+		} else if set("--worktree") {
+			home = plain(".git/config.worktree")
+		}
+		for i := 0; i < len(args); i++ {
+			w := args[i]
+			if file, found := strings.CutPrefix(w.Text, "--file="); found {
+				w.Text = file
+				home = w
+			} else if (w.Text == "-f" || w.Text == "--file") && i+1 < len(args) {
+				i++
+				home = args[i]
+			} else if strings.HasPrefix(w.Text, "-f") && len(w.Text) > 2 {
+				home = after(w, 2)
+			} else if !strings.HasPrefix(w.Text, "-") {
 				words = append(words, w)
 			}
 		}
 		if set("--get", "--get-all", "--get-regexp", "--list", "-l") || len(words) <= 1 && !set("--unset", "--unset-all", "--edit", "-e", "--remove-section") {
 			what = "r"
-		}
-		home := plain(".git/config")
-		if set("--global", "--system") {
-			home = plain("~/.gitconfig")
 		}
 		if what == "r" {
 			r.path("read", home, exact, alone)
@@ -624,10 +652,14 @@ func (r *reader) gitLocal(name, what string, args []shell.Word) {
 		}
 		r.path(map[rune]string{'r': "read", 'w': "write", 'd': "delete"}[letter|0x20], plain(gitHere), exact, below)
 	}
-	if what == "r" || what == "R" {
+	// The others print text that others wrote, such as messages and the content of files.
+	if name == "ls-files" || name == "ls-tree" && set("--name-only") || (name == "diff" || name == "show" || name == "log") && set("--name-only") {
 		r.feed = filesIn([]shell.Word{plain(gitHere)})
 	}
 	for i, w := range args {
+		if i > 0 && (name == "commit" || name == "tag") && gitMessage.MatchString(args[i-1].Text) {
+			continue // a message can speak about a private file
+		}
 		if file, found := strings.CutPrefix(w.Text, "--output="); found {
 			w.Text = file
 			r.path("write", w, exact, alone)
@@ -762,12 +794,44 @@ func (r *reader) oneFolder() bool {
 	return len(slices.Compact(places)) == 1
 }
 
+// gitMover matches settings that send git to another place than the address in the project.
+var gitMover = regexp.MustCompile(`(?i)insteadof|\[\s*(?:include|remote|branch)|pushdefault|pushremote`)
+
+// gitMoves says whether the person's own settings of git, outside the project,
+// could lead a remote to another place. What cannot be read counts as yes.
+func gitMoves() bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return true
+	}
+	files := []string{filepath.Join(home, ".gitconfig"), filepath.Join(home, ".config", "git", "config")}
+	if folder := os.Getenv("XDG_CONFIG_HOME"); folder != "" {
+		files = append(files, filepath.Join(folder, "git", "config"))
+	}
+	for _, name := range files {
+		info, err := os.Stat(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil || !info.Mode().IsRegular() || info.Size() > maxGitConfig {
+			return true
+		}
+		if text, err := os.ReadFile(name); err != nil || gitMover.Match(text) {
+			return true
+		}
+	}
+	return false
+}
+
 // gitRemote looks up a remote name in the settings of the folder. It returns
 // nothing when it cannot be sure, so the caller reports an unknown place.
 func (r *reader) gitRemote(name string) []string {
 	cwd := r.cwds[0]
 	// Opening a network folder would itself contact another machine.
 	if r.gitChanged || strings.HasPrefix(cwd, "//") || strings.HasPrefix(cwd, `\\`) || drive.MatchString(cwd) != (runtime.GOOS == "windows") || !absolute(cwd) || !r.oneFolder() {
+		return nil
+	}
+	if gitMoves() {
 		return nil
 	}
 	folder := filepath.Join(filepath.FromSlash(cwd), ".git")

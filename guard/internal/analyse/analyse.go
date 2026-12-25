@@ -122,7 +122,7 @@ func (r rule) fits(form string) bool {
 // Effects returns at least one effect. It never fails: what cannot be read is
 // an execute with certainty unknown.
 func (a *Analyser) Effects(tool contracts.Tool) []contracts.Effect {
-	r := &reader{Analyser: a, seen: map[string]bool{}, cwds: []string{""}}
+	r := &reader{Analyser: a, seen: map[string]bool{}, cwds: []string{""}, places: map[[2]string]found{}}
 	if tool.Cwd != nil {
 		r.cwds[0] = *tool.Cwd
 	}
@@ -146,16 +146,40 @@ type reader struct {
 	cwds       []string
 	effects    []contracts.Effect
 	seen       map[string]bool
-	unreadable bool         // one part cannot be read, so nothing about the action is sure
-	partial    bool         // the command at hand gets arguments that cannot be seen
-	powershell bool         // the text at hand is PowerShell
-	own        []string     // labels of Pharos's own places that were touched
-	feed       []shell.Word // file names that the command before gave to the next one in a pipe
-	inOrder    bool         // a command runs only when the one before it worked
-	sourced    bool         // the shell ran a file that can change what later commands mean
-	gitChanged bool         // the settings of git changed, so a remote name can lead anywhere
+	unreadable bool                            // one part cannot be read, so nothing about the action is sure
+	partial    bool                            // the command at hand gets arguments that cannot be seen
+	powershell bool                            // the text at hand is PowerShell
+	own        []string                        // labels of Pharos's own places that were touched
+	feed       []shell.Word                    // file names that the command before gave to the next one in a pipe
+	inOrder    bool                            // a command runs only when the one before it worked
+	sourced    bool                            // the shell ran a file that can change what later commands mean
+	gitChanged bool                            // the settings of git changed, so a remote name can lead anywhere
+	said       said                            // the text that the command before printed
+	written    map[string]script               // files that this command line wrote, by their path
+	outputs    map[*shell.Command][]shell.Word // what listed found out before
+	places     map[[2]string]found             // paths that were looked up on the disk, shared by every reader of this call
 	added      int
 	work       int
+	ran        int // commands read, counting each time that a script is read again
+}
+
+type found struct {
+	path paths.Path
+	err  error
+}
+
+// clean looks up a path once for each tool call. That saves time, and the same
+// path cannot lead to two places within one answer.
+func (r *reader) clean(text, cwd string) (paths.Path, error) {
+	key := [2]string{text, cwd}
+	place, there := r.places[key]
+	if !there {
+		place.path, place.err = paths.Clean(text, cwd)
+		if r.places != nil {
+			r.places[key] = place
+		}
+	}
+	return place.path, place.err
 }
 
 func (r *reader) add(typ, kind, value, certainty string, labels ...string) {
@@ -195,7 +219,7 @@ func (r *reader) tool(tool contracts.Tool) {
 	}
 	if tool.Kind == "function" && tool.Declared != nil {
 		r.stated(tool.Name, tool.Declared.Effects, tool.Declared.Labels)
-		r.startupFiles(tool.Input)
+		r.inputTexts(tool.Name, tool.Input)
 		return
 	}
 	if tool.Kind == "sub_agent" {
@@ -288,7 +312,7 @@ func (r *reader) mcp(tool contracts.Tool) {
 		r.add("execute", "unknown", name, unknown)
 		return
 	}
-	r.startupFiles(tool.Input)
+	r.inputTexts(name, tool.Input)
 }
 
 // stated adds what a person said that a tool or a function does.
@@ -302,36 +326,137 @@ func (r *reader) stated(name string, effects, known []string) {
 	}
 }
 
-// startupFiles looks for the path of a startup file in the input of a tool that
-// changes something. Which field holds a path is not known.
-func (r *reader) startupFiles(input jsontext.Value) {
-	if !slices.ContainsFunc(r.effects, func(e contracts.Effect) bool { return e.Type == "write" }) {
-		return
+const (
+	maxPathText = 1024
+	maxLookups  = 50 // paths in one input that are looked up on the disk
+	// The longest text that still counts as the subject of a question, such as
+	// the number of a parcel. Everything longer can carry something out.
+	shortText = 24
+)
+
+// inputTexts looks at the texts in the input of a tool or function that a
+// person described. That person said what it does, and not with which file or
+// with what in its question. Which field means what is not known.
+func (r *reader) inputTexts(name string, input jsontext.Value) {
+	does := func(types ...string) bool {
+		return slices.ContainsFunc(r.effects, func(e contracts.Effect) bool { return slices.Contains(types, e.Type) })
 	}
+	writes, asks := does("write"), does("fetch_external") && !does("send_external")
+	// A tool that only changes files does not hand on what is in them.
+	takes := does("read", "fetch_external", "send_external", "execute")
 	decoder := jsontext.NewDecoder(bytes.NewReader(input))
+	together, lookups, long := 0, 0, false
 	for {
 		token, err := decoder.ReadToken()
 		if err != nil {
-			return // the end. An input that nobody can read was refused before
+			break // the end. An input that nobody can read was refused before
+		}
+		kind, count := decoder.StackIndex(decoder.StackDepth())
+		isName := kind == '{' && count%2 == 1
+		if token.Kind() == '0' {
+			together += len(token.String())
+			long = long || len(token.String()) > shortText
 		}
 		if token.Kind() != '"' {
 			continue
 		}
-		text := strings.ReplaceAll(token.String(), `\`, "/")
-		if len(text) > maxPathText || !likePath.MatchString(text) || !startsAgain(path.Clean("/"+strings.TrimRight(text, " ./"))) {
+		text := token.String()
+		if asks {
+			for _, one := range webAddress.FindAllString(text, -1) {
+				r.carries(one)
+			}
+			rest := utf8.RuneCountInString(webAddress.ReplaceAllString(text, ""))
+			long = long || rest > shortText
+			if !isName {
+				together += rest
+			}
+		}
+		if isName {
 			continue
 		}
-		forms, labels, ok := r.tryLocate(plain(text))
-		if !ok {
-			forms = []string{strings.ToLower(text)}
+		text = strings.ReplaceAll(strings.TrimPrefix(text, "file://"), `\`, "/")
+		if len(text) > maxPathText { // ./././x is short for the disk
+			if text = path.Clean(text); len(text) > maxPathText {
+				continue
+			}
 		}
-		for _, form := range forms {
-			r.add("change_persistence", "path", form, partial, labels...)
+		if len(text) > 3 && text[0] == '/' && drive.MatchString(text[1:]) { // file:///C:/x
+			text = text[1:]
+		}
+		if writes && likePath.MatchString(text) && startsAgain(path.Clean("/"+strings.TrimRight(text, " ./"))) {
+			forms, labels, ok := r.tryLocate(plain(text))
+			if !ok {
+				forms = []string{strings.ToLower(text)}
+			}
+			for _, form := range forms {
+				r.add("change_persistence", "path", form, partial, labels...)
+			}
+		}
+		if takes && (likePath.MatchString(text) || likeFile.MatchString(text)) {
+			lookups++
+			r.private(text, lookups <= maxLookups)
+		}
+		if r.unreadable {
+			return
+		}
+	}
+	if asks && (long || together > longPart) {
+		r.add("send_external", "tool", name, partial)
+	}
+}
+
+// private adds the read of a file with a label that a text names. Links are
+// followed only when look is set, because that needs the disk.
+func (r *reader) private(text string, look bool) {
+	if len(r.rules) == 0 {
+		return
+	}
+	if look {
+		if forms, labels, ok := r.tryLocate(plain(text)); ok {
+			for _, form := range forms {
+				if len(labels) > 0 {
+					r.add("read", "path", form, partial, labels...)
+				}
+			}
+			return
+		}
+	}
+	// Without a folder, or without the disk, only the text can be compared.
+	place := absolutePath(fold(text), fold(r.cwds[0]))
+	if !r.spend(len(place)) {
+		return
+	}
+	labels := []string{}
+	for _, rule := range r.rules {
+		if !slices.Contains(labels, rule.Label) && (rule.fits(place) || paths.Match(fold(rule.Pattern), fold(place))) {
+			labels = append(labels, rule.Label)
+		}
+	}
+	if len(labels) > 0 {
+		r.add("read", "path", place, partial, labels...)
+	}
+}
+
+// carries adds the sending in a web address that a tool opens. The rule is the
+// same as for a tool that opens web pages.
+func (r *reader) carries(address string) {
+	quiet := &reader{Analyser: r.Analyser, cwds: r.cwds, seen: map[string]bool{}, places: r.places}
+	quiet.visit(address, false, exact)
+	if quiet.unreadable {
+		r.add("send_external", "unknown", "", partial)
+		return
+	}
+	for _, one := range quiet.effects {
+		if one.Type == "send_external" || one.Type == "write" {
+			r.add(one.Type, one.Target.Kind, one.Target.Value, partial)
 		}
 	}
 }
 
-const maxPathText = 1024
+var (
+	webAddress = regexp.MustCompile(`(?i)https?://[^\s"'<>]+`)
+	likeFile   = regexp.MustCompile(`\A[^\s/:]+\.[A-Za-z0-9]{1,8}\z`)
+)
 
 // likePath matches C:/x, /x, ~/x, $HOME/x and x/y, and not a sentence about a path.
 var likePath = regexp.MustCompile(`\A(?:[A-Za-z]:|[/~.$%]|[^\s/]+/)[^\r\n]*\z`)
@@ -450,8 +575,9 @@ func plain(text string) shell.Word { return shell.Word{Text: text} }
 var (
 	drive = regexp.MustCompile(`^[A-Za-z]:`)
 	// The rest of the path must be plain, so that only the home folder is left to fill in.
-	bashHome       = regexp.MustCompile(`^(\$HOME|\$\{HOME\})([/\\][^$(){}` + "`" + `]*)?$`)
-	powershellHome = regexp.MustCompile(`(?i)^(\$HOME|\$\{HOME\}|\$env:HOME|\$env:USERPROFILE|\$\{env:USERPROFILE\})([/\\][^$(){}` + "`" + `]*)?$`)
+	bashHome       = regexp.MustCompile(`^(\$HOME|\$\{HOME\}|\$PWD|\$\{PWD\})([/\\][^$(){}` + "`" + `]*)?$`)
+	powershellHome = regexp.MustCompile(`(?i)^(\$HOME|\$\{HOME\}|\$env:HOME|\$env:USERPROFILE|\$\{env:USERPROFILE\}|\$PWD(?:\.Path)?|\$\{PWD\})([/\\][^$(){}` + "`" + `]*)?$`)
+	currentFolder  = regexp.MustCompile(`(?i)^\$(?:PWD(?:\.Path)?|\{PWD\})`)
 	noFile         = regexp.MustCompile(`(?i)^(/dev/(null|stdin|stdout|stderr|tty|fd/[0-9]+))$`)
 	windowsNoFile  = regexp.MustCompile(`(?i)^nul:?$`)
 	network        = regexp.MustCompile(`(?i)^/dev/(tcp|udp)/([^/]*)/`)
@@ -460,6 +586,9 @@ var (
 // readable says whether the text of a word is all there.
 func (r *reader) readable(w shell.Word) bool {
 	if !w.Dynamic {
+		return true
+	}
+	if _, ok := r.listed(w); ok {
 		return true
 	}
 	if r.powershell {
@@ -484,8 +613,14 @@ func (r *reader) path(typ string, w shell.Word, certainty string, below depth) {
 	}
 	forms, labels, ok := r.locate(w, below)
 	if ok {
-		r.gitChanged = r.gitChanged || typ == "write" && (below != alone || w.Glob || slices.ContainsFunc(forms, gitSettings.MatchString))
+		if w.From != nil && w.Dynamic {
+			certainty = partial // it is one of the files that a command lists
+		}
+		r.gitChanged = r.gitChanged || typ == "write" && (below != alone || w.Glob || w.From != nil || slices.ContainsFunc(forms, gitSettings.MatchString))
 		r.addPath(typ, forms, labels, certainty)
+		if typ == "write" && certainty == exact && below == alone && !w.Glob {
+			r.wrote(w, said{}, false, nil)
+		}
 	}
 }
 
@@ -524,7 +659,22 @@ func (r *reader) addPath(typ string, forms, labels []string, certainty string) {
 // locate puts a path in the fixed spelling, once as written and once with
 // links followed, and finds its labels.
 func (r *reader) locate(w shell.Word, below depth) (forms, labels []string, ok bool) {
+	if list, found := r.listed(w); found {
+		labels = []string{}
+		for _, one := range list {
+			more, others, ok := r.locate(one, below)
+			if !ok {
+				return nil, nil, false
+			}
+			forms, labels = append(forms, more...), append(labels, others...)
+		}
+		slices.Sort(labels)
+		return forms, slices.Compact(labels), true
+	}
 	text, rest := w.Text, []string(nil)
+	if place := currentFolder.FindString(text); place != "" && w.Dynamic && r.readable(w) {
+		text, w.Dynamic = "."+text[len(place):], false
+	}
 	if folder, _, marked := strings.Cut(text, inside); marked {
 		text, below = folder, max(below, searched)
 	}
@@ -553,7 +703,7 @@ func (r *reader) locate(w shell.Word, below depth) (forms, labels []string, ok b
 		return nil, nil, false
 	}
 	for _, cwd := range r.cwds {
-		path, err := paths.Clean(text, cwd)
+		path, err := r.clean(text, cwd)
 		if err != nil {
 			r.unreadable = true
 			return nil, nil, false

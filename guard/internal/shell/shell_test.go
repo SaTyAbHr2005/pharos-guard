@@ -8,14 +8,18 @@ import (
 
 type reader func(string) ([]Command, error)
 
-// show writes commands in a short form: one command per line, "| " before a piped one, [ ] around each word,
-// then the redirects and the input. d, g and q after a word stand for Dynamic, Glob and Quoted.
+// show writes commands in a short form: one command per line, "| " before a piped one and "|~ " before a loose
+// one, [ ] around each word, then the redirects and the input. d, f, g and q after a word stand for Dynamic,
+// From, Glob and Quoted.
 func show(commands []Command) string {
 	var b strings.Builder
 	word := func(w Word) {
 		b.WriteString("[" + w.Text + "]")
 		if w.Dynamic {
 			b.WriteString("d")
+		}
+		if w.From != nil {
+			b.WriteString("f")
 		}
 		if w.Glob {
 			b.WriteString("g")
@@ -28,7 +32,10 @@ func show(commands []Command) string {
 		if i > 0 {
 			b.WriteString("\n")
 		}
-		if c.Piped {
+		switch {
+		case c.Loose:
+			b.WriteString("|~ ")
+		case c.Piped:
 			b.WriteString("| ")
 		}
 		for _, w := range c.Words {
@@ -63,8 +70,9 @@ func runCases(t *testing.T, read reader, cases []readCase) {
 			if err != nil {
 				t.Fatalf("%q: %v", c.text, err)
 			}
-			if show(got) != c.want {
-				t.Errorf("%q\n got: %s\nwant: %s", c.text, show(got), c.want)
+			// The older cases do not say where an unknown word comes from.
+			if text := show(got); text != c.want && strings.ReplaceAll(text, "]df", "]d") != c.want {
+				t.Errorf("%q\n got: %s\nwant: %s", c.text, text, c.want)
 			}
 		})
 	}
@@ -175,19 +183,28 @@ func fuzz(f *testing.F, read reader, seeds []string) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, text string) {
+		began := time.Now()
 		commands, err := read(text)
+		if took := time.Since(began); took > 5*time.Second {
+			t.Fatalf("it took %v", took)
+		}
 		if err != nil {
 			if commands != nil {
 				t.Fatal("commands came with an error")
 			}
 			return
 		}
-		if len(commands) == 0 || len(commands) > maxCommands || commands[0].Piped {
+		if len(commands) == 0 || len(commands) > maxCommands || commands[0].Piped && !commands[0].Loose {
 			t.Fatalf("%d commands, or the first one is piped", len(commands))
 		}
 		for _, c := range commands {
 			if len(c.Words) == 0 || len(c.Words) > maxWords {
 				t.Fatalf("%d words", len(c.Words))
+			}
+			for _, w := range c.Words {
+				if strings.Contains(w.Text, cut) || w.From != nil && (!w.Dynamic || !strings.Contains(w.Text, w.From.Mark)) {
+					t.Fatalf("a wrong word: %+v", w)
+				}
 			}
 		}
 	})

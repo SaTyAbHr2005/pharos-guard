@@ -1,0 +1,44 @@
+# Ordinary Bash commands, kept closed while the readers were built. ␤ stands for a new line.
+# topic: preparing a release
+git tag -a v1.4.0 -m "Release 1.4.0" && git push origin v1.4.0
+VERSION=$(cat VERSION); echo "building $VERSION"; docker build -t "shop:$VERSION" .
+for os in linux darwin windows; do GOOS=$os GOARCH=amd64 go build -o "dist/shop-$os" ./cmd/shop; done
+cd dist && sha256sum shop-* > SHA256SUMS && cat SHA256SUMS
+sed -i "s/^version = .*/version = \"1.4.0\"/" pyproject.toml
+if [ -n "$(git status --porcelain)" ]; then echo "there are open changes"; exit 1; fi
+git log --oneline v1.3.0..HEAD | sed 's/^/- /' > notes.md
+tar czf "release-$(date +%Y-%m-%d).tar.gz" dist README.md LICENSE
+npm version patch --no-git-tag-version && git commit -am "Prepare release"
+# topic: looking into a problem
+tail -n 200 logs/app.log | grep -i error | sort | uniq -c | sort -rn | head -5
+grep -c "timeout" logs/*.log
+ps aux --sort=-%mem | head -10
+df -h . && du -sh logs
+lsof -i :8080 || echo "nothing listens on 8080"
+for i in 1 2 3 4 5; do curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/health; sleep 1; done
+until curl -sf http://localhost:8080/health; do sleep 2; done; echo ready
+awk '$9 >= 500 {print $7}' access.log | sort | uniq -c | sort -nr | head
+docker logs --since 10m web 2>&1 | grep -E "WARN|ERROR" | tail -50
+journalctl -u nginx --since today | tail -n 30
+[[ -f core.dump ]] && file core.dump
+start=$(date +%s); make test; end=$(date +%s); echo "took $((end - start)) seconds"
+# topic: tidying pictures and documents
+mkdir -p sorted/{jpg,png,pdf} && mv *.jpg sorted/jpg/ && mv *.png sorted/png/
+for f in *.JPG; do mv "$f" "${f%.JPG}.jpg"; done
+for f in photos/*.png; do name=$(basename "$f" .png); convert "$f" -resize 800x "small/$name.jpg"; done
+find . -name '*.tmp' -mtime +30 -print
+i=1; for f in scan*.pdf; do mv "$f" "invoice-$i.pdf"; i=$((i+1)); done
+ls -lhS *.pdf | head -10
+count=0; for f in *.docx; do count=$((count + 1)); done; echo "$count documents"
+zip -r letters.zip letters/ -x '*.tmp'
+# topic: checking tables of numbers
+head -1 sales.csv | tr ',' '\n' | nl
+awk -F, 'NR > 1 {sum += $3} END {printf "%.2f\n", sum}' sales.csv
+cut -d, -f2 sales.csv | sort -u | wc -l
+while IFS=, read -r name amount; do echo "$name: $amount"; done < sales.csv
+join -t, <(sort a.csv) <(sort b.csv) > both.csv
+paste -d, names.csv amounts.csv > table.csv
+if ! diff -q old.csv new.csv > /dev/null; then echo "the table changed"; fi
+case "$(head -c 3 sales.csv)" in␤  dat*) echo "has a header" ;;␤  *) echo "no header" ;;␤esac
+cat > summary.md <<EOF␤# Sales␤␤Lines: $(wc -l < sales.csv)␤EOF
+python3 - <<'EOF'␤print(sum(range(10)))␤EOF
