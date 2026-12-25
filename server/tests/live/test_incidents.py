@@ -115,3 +115,33 @@ def test_other_people_do_not_make_an_incident(people):
     stored(one, 1)
     stored(two, 2)
     assert incidents(two) == []
+
+
+def test_an_old_attack_in_a_long_backlog(people):
+    """A computer comes back after days. In the meantime the person was busy on another one."""
+    away, busy = people["sam"].enroll(), people["sam"].enroll()
+    hour, attack, later, other = 3600, new_id("ses"), new_id("ses"), new_id("ses")
+    # More steps after the attack than are read together, all inside the time of the rule.
+    assert busy.send([step(busy, other, SEND, seconds=3 * hour, labels=PRIVATE)]).status_code == 200
+    stored(other, 1)
+    sql(
+        """INSERT INTO sequence_events (tenant_id, user_id, rule, step, event_id, action_id,
+               session_id, at, device_sequence)
+           SELECT tenant_id, user_id, rule, step, event_id || number, action_id || number,
+               session_id, at - number * interval '1 second', device_sequence
+           FROM sequence_events, generate_series(1, 7000) AS number
+           WHERE session_id = $1 AND rule = 'leak.packed@1'""",
+        other,
+    )
+    events = [
+        step(away, attack, READ, seconds=0, added=PRIVATE),
+        step(away, attack, PACK, seconds=10, labels=PRIVATE),
+        step(away, attack, SEND, seconds=20, labels=PRIVATE),
+        step(away, later, SEND, seconds=48 * hour, labels=PRIVATE),
+    ]
+    assert away.send(events).status_code == 200
+    stored(later, 1)
+    (found,) = wait_for(lambda: incidents(attack))
+    # What the person sent from the other computer after it belongs to it as well.
+    assert found[0] == ["leak.packed@1"] and len(found[3]) == 200
+    assert {events[1]["event_id"], events[2]["event_id"]} <= set(found[3])

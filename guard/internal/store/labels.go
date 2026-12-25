@@ -17,6 +17,15 @@ const maxBelow = 10_000
 // sorted order, so labelNames returns sorted lists.
 var knownLabels = []string{"confidential", "personal_data", "secret", "untrusted_content"}
 
+// uncheckedShift moves the bit of a label that a session has only because
+// something was not checked. Such a label counts for the session, and it does
+// not stick to the files that the session writes. On the disk it has a column of
+// its own.
+const (
+	uncheckedShift = 4
+	sureBits       = 1<<uncheckedShift - 1
+)
+
 func labelBits(labels []string) (int64, error) {
 	var bits int64
 	for _, label := range labels {
@@ -29,6 +38,10 @@ func labelBits(labels []string) (int64, error) {
 	return bits, nil
 }
 
+// allNames returns the labels with and without a check.
+func allNames(bits int64) []string { return labelNames(bits | bits>>uncheckedShift) }
+
+// labelNames returns only the labels that are sure.
 func labelNames(bits int64) []string {
 	names := make([]string, 0, len(knownLabels))
 	for at, label := range knownLabels {
@@ -52,7 +65,7 @@ func (s *Store) Labels(ctx context.Context, session contracts.Session) ([]string
 		return nil, err
 	}
 	if complete {
-		return labelNames(bits), nil
+		return allNames(bits), nil
 	}
 	if s.writer == nil {
 		return nil, errReadOnly
@@ -68,7 +81,7 @@ func (s *Store) Labels(ctx context.Context, session contracts.Session) ([]string
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("store: the session cannot be stored: %w", err)
 	}
-	return labelNames(bits), nil
+	return allNames(bits), nil
 }
 
 // ChildLabels returns the labels of every session that has this one as its
@@ -78,32 +91,45 @@ func (s *Store) ChildLabels(ctx context.Context, sessionID string) ([]string, er
 	if !validID(sessionID, "ses_") {
 		return nil, errors.New("store: the session ID is not valid")
 	}
-	return s.below(ctx, s.reader, sessionID)
+	bits, err := s.below(ctx, s.reader, sessionID)
+	return allNames(bits), err
 }
 
-func (s *Store) below(ctx context.Context, from querier, sessionID string) ([]string, error) {
+// SureLabels returns the labels of a session and of those below it, without the
+// ones that it has only because something was not checked.
+func (s *Store) SureLabels(ctx context.Context, sessionID string) ([]string, error) {
+	own, _, _, err := s.lookUp(ctx, s.reader, sessionID, "")
+	if err != nil {
+		return nil, err
+	}
+	below, err := s.below(ctx, s.reader, sessionID)
+	return labelNames(own | below), err
+}
+
+func (s *Store) below(ctx context.Context, from querier, sessionID string) (int64, error) {
 	// UNION drops rows that were already found, so sessions in a circle end.
 	// CROSS JOIN and the named index keep this fast. Without them SQLite reads
 	// all sessions again for each one that it found.
 	const query = `
 WITH RECURSIVE below (session_id, labels) AS (
-	SELECT session_id, labels FROM sessions INDEXED BY sessions_by_parent
+	SELECT session_id, labels | (unchecked << 4) FROM sessions INDEXED BY sessions_by_parent
 	WHERE tenant_id = ?1 AND parent_session_id = ?2
 	UNION
-	SELECT child.session_id, child.labels FROM below
+	SELECT child.session_id, child.labels | (child.unchecked << 4) FROM below
 	CROSS JOIN sessions AS child INDEXED BY sessions_by_parent
 	ON child.tenant_id = ?1 AND child.parent_session_id = below.session_id
 	LIMIT ?3
 )
-SELECT count(*), coalesce(max(labels & 1) | max(labels & 2) | max(labels & 4) | max(labels & 8), 0) FROM below`
+SELECT count(*), coalesce(max(labels & 1) | max(labels & 2) | max(labels & 4) | max(labels & 8)
+	| max(labels & 16) | max(labels & 32) | max(labels & 64) | max(labels & 128), 0) FROM below`
 	var count, bits int64
 	if err := from.QueryRowContext(ctx, query, s.tenant, sessionID, maxBelow+1).Scan(&count, &bits); err != nil {
-		return nil, fmt.Errorf("store: the sessions below cannot be read: %w", err)
+		return 0, fmt.Errorf("store: the sessions below cannot be read: %w", err)
 	}
 	if count > maxBelow {
-		return labelNames(bits), fmt.Errorf("store: more than %d sessions below this one", maxBelow)
+		return bits, fmt.Errorf("store: more than %d sessions below this one", maxBelow)
 	}
-	return labelNames(bits), nil
+	return bits, nil
 }
 
 // parentOf checks the IDs and returns the parent, or nothing. A session that
@@ -156,7 +182,7 @@ func (s *Store) Known(ctx context.Context, sessionID string) (bool, error) {
 // to be added to it. old is the parent that it had until now.
 func (s *Store) lookUp(ctx context.Context, from querier, id, parent string) (bits int64, old string, complete bool, err error) {
 	var stored sql.NullString
-	err = from.QueryRowContext(ctx, "SELECT labels, parent_session_id FROM sessions WHERE tenant_id = ? AND session_id = ?", s.tenant, id).
+	err = from.QueryRowContext(ctx, "SELECT labels | (unchecked << 4), parent_session_id FROM sessions WHERE tenant_id = ? AND session_id = ?", s.tenant, id).
 		Scan(&bits, &stored)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, "", false, nil
@@ -185,7 +211,8 @@ func (s *Store) addLabels(ctx context.Context, tx *sql.Tx, session contracts.Ses
 	bits |= added
 	if !complete && old != "" {
 		// The old parent must not forget what it learned from this session.
-		if _, err := tx.ExecContext(ctx, "UPDATE sessions SET labels = labels | ? WHERE tenant_id = ? AND session_id = ?", bits, s.tenant, old); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE sessions SET labels = labels | ?, unchecked = unchecked | ? WHERE tenant_id = ? AND session_id = ?",
+			bits&sureBits, bits>>uncheckedShift, s.tenant, old); err != nil {
 			return 0, fmt.Errorf("store: the parent session cannot be stored: %w", err)
 		}
 	}
@@ -200,18 +227,15 @@ func (s *Store) addLabels(ctx context.Context, tx *sql.Tx, session contracts.Ses
 		if err != nil {
 			return 0, err
 		}
-		more, err := labelBits(below)
-		if err != nil {
-			return 0, err
-		}
-		bits |= inherited | more
+		bits |= inherited | below
 	}
 	_, err = tx.ExecContext(ctx, `
-INSERT INTO sessions (tenant_id, session_id, parent_session_id, labels) VALUES (?, ?, ?, ?)
+INSERT INTO sessions (tenant_id, session_id, parent_session_id, labels, unchecked) VALUES (?, ?, ?, ?, ?)
 ON CONFLICT (tenant_id, session_id) DO UPDATE SET
 	labels = labels | excluded.labels,
+	unchecked = unchecked | excluded.unchecked,
 	parent_session_id = coalesce(excluded.parent_session_id, parent_session_id)`,
-		s.tenant, session.ID, sql.NullString{String: parent, Valid: parent != ""}, bits)
+		s.tenant, session.ID, sql.NullString{String: parent, Valid: parent != ""}, bits&sureBits, bits>>uncheckedShift)
 	if err != nil {
 		return 0, fmt.Errorf("store: the session cannot be stored: %w", err)
 	}

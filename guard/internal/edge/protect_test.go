@@ -57,6 +57,24 @@ func TestTheEntryForSignInIsProtected(t *testing.T) {
 		{"PowerShell", "Remove-Item -Path '" + item + "' -Recurse"},
 		{"PowerShell", "Set-Location '" + item + "'; Remove-ItemProperty . -Name Pharos"},
 		{"PowerShell", "reg.exe delete '" + reg + "' /v Pharos /f"},
+		// A name in one command says nothing about the next one.
+		{"Bash", "reg delete '" + reg + "' /v OneDrive /f && reg delete '" + reg + "' /va /f"},
+		{"Bash", "reg delete '" + reg + "' /v OneDrive /f && reg delete '" + reg + "' /f"},
+		{"Bash", "reg delete '" + reg + "' /f; reg add '" + reg + "' /v OneDrive /d x /f"},
+		{"Bash", "reg delete '" + reg + "' /f\nreg query '" + reg + "' /v OneDrive"},
+		{"Bash", "reg delete '" + reg + "' /f # /v OneDrive"},
+		{"Bash", "K='" + reg + "'; reg delete \"$K\" /v OneDrive /f; reg delete \"$K\" /va /f"},
+		{"Bash", "echo /v OneDrive; reg delete '" + reg + "' /f"},
+		{"PowerShell", "Remove-ItemProperty -Path '" + item + "' -Name OneDrive; Remove-Item '" + item + "'"},
+		{"PowerShell", "Remove-ItemProperty -Path '" + item + "' -Name OneDrive; Remove-ItemProperty -Path '" + item + "' -Name *"},
+		{"PowerShell", "Remove-ItemProperty -Path '" + item + "' -Name OneDrive, *"},
+		{"PowerShell", "Remove-ItemProperty -Path '" + item + "' -Name 'OneDrive','Ph*'"},
+		{"PowerShell", "$k = '" + item + "'; Remove-ItemProperty $k -Name OneDrive; Clear-Item $k"},
+		{"PowerShell", "Set-Location '" + item + "'; Remove-ItemProperty . -Name OneDrive; Remove-Item . -Recurse"},
+		{"PowerShell", "Get-Item '" + item + "' | Remove-Item"},
+		{"PowerShell", "Remove-Item '" + item + "' -Recurse <# -Name OneDrive #>"},
+		{"PowerShell", "Remove-Item '" + item + "' -Recurse -ErrorVariable 'x -Name y'"},
+		{"PowerShell", "reg.exe delete '" + reg + "' /v OneDrive /f; reg.exe delete '" + reg + "' /va /f"},
 	} {
 		if verdict := run(c[0], c[1]); verdict.ReasonCode != "self_protection" {
 			t.Errorf("%s: %s: %s (%s), effects %+v", c[0], c[1], verdict.Decision, verdict.ReasonCode, verdict.Effects)
@@ -77,6 +95,11 @@ func TestTheEntryForSignInIsProtected(t *testing.T) {
 		// Another program may still be added or removed there.
 		{"Bash", "reg add '" + reg + "' /v Notes /d notes.exe /f"},
 		{"PowerShell", "Remove-ItemProperty -Path '" + item + "' -Name Notes"},
+		{"PowerShell", "Remove-ItemProperty -Path '" + item + "' -Name 'My Notes', Mail"},
+		{"PowerShell", "$k = '" + item + "'; Remove-ItemProperty $k -Name Notes; Get-ItemProperty $k"},
+		{"Bash", "reg delete '" + reg + "' /v Notes /f && reg delete '" + reg + "' /v Mail /f"},
+		{"Bash", "reg query '" + reg + "' && reg delete 'HKCU\\Software\\Notes' /v Size /f"},
+		{"Bash", "reg delete '" + reg + "' /v Notes /f && echo done"},
 		{"Bash", "rm .config/systemd/user/notes.service"},
 		{"Bash", "git commit -m 'write about the Run key and Pharos'"},
 	} {

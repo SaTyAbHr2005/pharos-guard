@@ -29,7 +29,7 @@ const (
 
 const (
 	maxTableWork = 5_000_000 // names compared with rules
-	maxNamed     = 100       // texts in the input of a tool that are read as paths
+	maxNamed     = 500       // texts in the input of a tool that are read as paths
 	maxEntries   = 1000      // of a folder that is copied
 	maxBelow     = 100       // marks inside a folder that are looked at one by one
 )
@@ -82,7 +82,7 @@ func (e *Edge) withSources(now *rules, agent contracts.Agent, tool contracts.Too
 		effects = append(effects, shared...)
 		if slices.ContainsFunc(effects, func(effect contracts.Effect) bool {
 			return effect.Type == "read" || effect.Type == "send_external" || hidesOrigin(effect)
-		}) {
+		}) || moves(effects) {
 			// A tool that gets the path of a private file reads this file.
 			for _, one := range e.named(now, agent, tool, len(shared) > 0) {
 				if len(withoutOwn(one.Target.Labels)) > 0 {
@@ -100,7 +100,28 @@ func (e *Edge) withSources(now *rules, agent contracts.Agent, tool contracts.Too
 			}
 		}
 	}
+	// That is only true for what is sent. A delete in the same action can come from
+	// the answer.
+	if slices.ContainsFunc(effects, func(effect contracts.Effect) bool { return slices.Contains(risky, effect.Type) }) {
+		for i, effect := range effects {
+			if effect.Type == "fetch_external" {
+				effects[i].Target.Labels = union(effect.Target.Labels, []string{"untrusted_content"})
+			}
+		}
+	}
 	return effects
+}
+
+// risky are the effects that need a yes after outside content.
+var risky = []string{"delete", "change_permissions", "install_package", "spend", "change_persistence"}
+
+// moves says whether a tool writes and deletes. It can move a file, and that
+// carries the content along like reading it.
+func moves(effects []contracts.Effect) bool {
+	has := func(kind string) bool {
+		return slices.ContainsFunc(effects, func(effect contracts.Effect) bool { return effect.Type == kind })
+	}
+	return has("write") && has("delete")
 }
 
 // markedIn returns a read for every marked file that a command names. The
@@ -121,6 +142,9 @@ func (e *Edge) markedIn(now *rules, tool contracts.Tool) []contracts.Effect {
 				found = append(found, one)
 			}
 		}
+	}
+	if len(words) > maxInputs {
+		found = append(found, e.anything(now, "a command with too many words", len(words)))
 	}
 	return found
 }
@@ -298,6 +322,7 @@ func (e *Edge) marksIn(now *rules, shown, folder string) []string {
 type name struct {
 	contracts.Effect        // reading it
 	mark             string // the place under which it is marked
+	file             bool   // it looks like a file and not like a word or a sentence
 }
 
 // named returns a read for every path in the input of a tool. With words, a
@@ -308,21 +333,41 @@ func (e *Edge) named(now *rules, agent contracts.Agent, tool contracts.Tool, wor
 	// The input was checked as strict JSON before, so this cannot fail half way.
 	_ = eachString(tool.Input, func(text string) {
 		text = strings.TrimPrefix(text, "file://")
-		if text == "" || len(text) > maxInputPath || strings.ContainsAny(text, "\r\n") || count == maxNamed {
+		if text == "" || len(text) > maxInputPath || strings.ContainsAny(text, "\r\n") {
 			return
 		}
-		count++
+		if count++; count > maxNamed {
+			return
+		}
+		ending := path.Ext(text)
+		file := strings.ContainsAny(text, `/\`) || len(ending) > 1 && !strings.ContainsAny(ending, " \t")
 		if rest := relative(text); tool.Cwd == nil && rest != "" {
-			found = append(found, e.unplaced(now, agent, tool, rest, words))
+			one := e.unplaced(now, agent, tool, rest, words)
+			one.file = file
+			found = append(found, one)
 			return
 		}
 		for _, one := range e.place(now, "file_read", text, tool.Cwd) {
 			if one.Target.Kind == "path" {
-				found = append(found, name{one, one.Target.Value})
+				found = append(found, name{one, one.Target.Value, file})
 			}
 		}
 	})
+	if count > maxNamed {
+		found = append(found, name{Effect: e.anything(now, "an input with too many texts", count)})
+	}
 	return found
+}
+
+// anything is for an input that is too long to look at every name. It counts as
+// reading every place that has a label.
+func (e *Edge) anything(now *rules, what string, count int) contracts.Effect {
+	e.log.Warn("not every name was looked at", "in", what, "count", count)
+	labels := e.store.AllLabels(e.clock())
+	for _, rule := range now.files.PathLabels {
+		labels = union(labels, []string{rule.Label})
+	}
+	return contracts.Effect{Type: "read", Target: contracts.Target{Kind: "record", Value: what, Labels: labels}, Certainty: "partial"}
 }
 
 var (
@@ -473,8 +518,23 @@ func (e *Edge) marksFor(now *rules, agent contracts.Agent, tool contracts.Tool, 
 	add := func(place string, labels, has []string) {
 		// A rule gives its label by itself.
 		byRule := without(has, e.store.LabelsAt(place, e.clock()))
-		if labels = without(labels, byRule); len(labels) > 0 && len(marks) < maxEntries {
+		if labels = without(labels, byRule); len(labels) > 0 {
 			marks = append(marks, store.Mark{Path: place, Labels: labels})
+		}
+	}
+	room := maxEntries // for names that are only on the disk. Those in the action have limits already
+	into := func(folder string, has []string, whole bool) {
+		inside, all := landing(folder, effects)
+		if len(inside) > room {
+			e.log.Warn("too many files were copied, so the whole folder is marked", "count", len(inside))
+			inside, all = nil, false
+		}
+		room -= len(inside)
+		for _, one := range inside {
+			add(one, copied, has)
+		}
+		if !all || whole && len(inside) == 0 {
+			add(folder, copied, has)
 		}
 	}
 	for _, effect := range effects {
@@ -487,13 +547,7 @@ func (e *Edge) marksFor(now *rules, agent contracts.Agent, tool contracts.Tool, 
 			if len(copied) == 0 {
 				continue // a new folder, or a tool that keeps its own files there
 			}
-			inside := landing(place, effects)
-			for _, one := range inside {
-				add(one, copied, has)
-			}
-			if len(inside) == 0 {
-				add(place, copied, has)
-			}
+			into(place, has, true)
 		case tool.Kind == "file_write" || ran || path.Ext(place) != "":
 			add(place, written, has)
 		default:
@@ -504,7 +558,10 @@ func (e *Edge) marksFor(now *rules, agent contracts.Agent, tool contracts.Tool, 
 	if (tool.Kind == "mcp_tool" || tool.Kind == "function") &&
 		slices.ContainsFunc(effects, func(effect contracts.Effect) bool { return effect.Type == "write" }) {
 		for _, one := range e.named(now, agent, tool, false) {
-			if path.Ext(one.mark) != "" && !strings.Contains(path.Base(one.mark), " ") && !isFolder(one.mark) {
+			switch {
+			case isFolder(one.mark):
+				into(one.mark, one.Target.Labels, false)
+			case one.file:
 				add(one.mark, written, one.Target.Labels)
 			}
 		}
@@ -512,8 +569,9 @@ func (e *Edge) marksFor(now *rules, agent contracts.Agent, tool contracts.Tool, 
 	return marks
 }
 
-// landing returns the names that copied files get in a folder.
-func landing(folder string, effects []contracts.Effect) []string {
+// landing returns the names that copied files get in a folder. It is false when
+// they cannot all be known. Then the whole folder gets the labels.
+func landing(folder string, effects []contracts.Effect) ([]string, bool) {
 	var found []string
 	add := func(name string) {
 		place := strings.TrimSuffix(folder, "/") + "/" + name
@@ -533,14 +591,14 @@ func landing(folder string, effects []contracts.Effect) []string {
 		// It is a copy of the folder, or of the files in it.
 		file, err := os.Open(source)
 		if err != nil {
-			return nil
+			return nil, false
 		}
 		names, err := file.Readdirnames(maxEntries)
 		if errors.Is(err, io.EOF) { // the folder is empty
 			err = nil
 		}
 		if closed := file.Close(); closed != nil || err != nil || len(names) == maxEntries {
-			return nil // then the whole folder gets the labels
+			return nil, false
 		}
 		for _, name := range names {
 			if spelled, err := paths.Clean(name, folder); err == nil {
@@ -548,7 +606,7 @@ func landing(folder string, effects []contracts.Effect) []string {
 			}
 		}
 	}
-	return found
+	return found, true
 }
 
 // isFolder never looks at another machine.
@@ -591,9 +649,14 @@ func (e *Edge) startsAgents(action contracts.Action, effects []contracts.Effect)
 			return effect.Type == "execute" && effect.Target.Value == name
 		})
 		one := starting{action.Session.ID, action.ActionID, connector, e.clock().Add(startTime)}
-		if runs && len(e.starting) < maxStarting {
-			e.starting = append(e.starting, one)
+		if !runs {
+			continue
 		}
+		if len(e.starting) >= maxStarting {
+			e.log.Warn("too many agents start at once, so the oldest start is forgotten", "count", len(e.starting))
+			e.starting = e.starting[1:]
+		}
+		e.starting = append(e.starting, one)
 	}
 }
 

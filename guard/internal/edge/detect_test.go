@@ -247,6 +247,63 @@ func TestTheServerDoesNotAnswer(t *testing.T) {
 	}
 }
 
+// One late answer must not put a label on files for 90 days. The session keeps it.
+func TestWhatNobodyCheckedDoesNotStick(t *testing.T) {
+	huge := strings.Repeat("ä", 300<<10)
+	for name, c := range map[string]struct {
+		seen   Seen
+		result string
+		sticks bool
+	}{
+		"no answer":              {Seen{}, "Dear Sam", false},
+		"a result over the size": {Seen{Complete: true}, huge, false},
+		"a result with personal data over the size": {
+			Seen{Complete: true, Findings: []contracts.Finding{found("personal_data", "/result/value")}}, huge, true,
+		},
+	} {
+		s, server := withServer(t, c.seen)
+		folder, session, parent := project(t), newID(t, "ses"), newID(t, "ses")
+		s.decide(t, at(folder, bash(t, parent, "ls")))
+		mine := func(action contracts.Action) contracts.Action {
+			action = at(folder, action)
+			action.Session.ParentSessionID = &parent
+			return action
+		}
+		read := mine(ran(t, bash(t, session, "cat notes.txt"), c.result))
+		s.decide(t, read)
+		// Later actions write, also in the parent and in a session that starts now.
+		child := newID(t, "ses")
+		next := at(folder, bash(t, child, "echo x > three.txt"))
+		next.Session.ParentSessionID = &parent
+		for _, action := range []contracts.Action{
+			mine(bash(t, session, "echo x > one.txt")), at(folder, bash(t, parent, "echo x > two.txt")), next,
+		} {
+			s.decide(t, action)
+			if got := s.labelsOf(t, action.Session.ID); action.Session.ID != parent && !slices.Contains(got, "personal_data") {
+				t.Errorf("%s: a session forgot the label: %q", name, got)
+			}
+		}
+		s.decide(t, ran(t, at(folder, bash(t, parent, "echo x > two.txt")), ""))
+		for _, file := range []string{"one.txt", "two.txt", "three.txt"} {
+			reader := newID(t, "ses")
+			s.decide(t, at(folder, bash(t, reader, "cat "+file)))
+			if got := slices.Contains(s.labelsOf(t, reader), "personal_data"); got != c.sticks {
+				t.Errorf("%s: the label is on %s: %v", name, file, got)
+			}
+		}
+
+		// Personal data that is really found later must still stick.
+		server.seen = Seen{Complete: true, Findings: []contracts.Finding{found("personal_data", "/result/value")}}
+		s.decide(t, mine(ran(t, bash(t, session, "cat notes.txt"), "Dear Sam")))
+		s.decide(t, mine(bash(t, session, "echo x > four.txt")))
+		reader := newID(t, "ses")
+		s.decide(t, at(folder, bash(t, reader, "cat four.txt")))
+		if !slices.Contains(s.labelsOf(t, reader), "personal_data") {
+			t.Errorf("%s: what was found later does not stick", name)
+		}
+	}
+}
+
 func TestHugeResults(t *testing.T) {
 	s, server := withServer(t, Seen{Complete: true})
 	session := newID(t, "ses")

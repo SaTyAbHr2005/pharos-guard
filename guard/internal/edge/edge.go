@@ -248,7 +248,7 @@ func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) 
 		more = nil // writing a program does not run it
 	}
 	effects = e.withSources(now, action.Agent, *action.Tool, append(effects, more...))
-	known, guessed, err := e.labels(ctx, action)
+	known, sure, guessed, err := e.labels(ctx, action)
 	recent, recentErr := e.store.RecentEffects(ctx, action.Session.ID, e.clock())
 	degraded = degraded || err != nil || recentErr != nil
 	answer, transform := e.answer(now, action, effects, findings, situation{union(known, guessed), recent, seen.Findings, more, degraded})
@@ -287,10 +287,11 @@ func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) 
 	}
 	var kept store.Kept
 	if mayRun {
-		kept = store.Kept{Marks: e.marksFor(now, action.Agent, *action.Tool, effects, union(known, labels), false), Effects: decision.Count(effects)}
+		kept = store.Kept{Marks: e.marksFor(now, action.Agent, *action.Tool, effects, union(sure, labels), false), Effects: decision.Count(effects)}
 		e.startsAgents(action, effects)
 	}
-	if err := e.record(ctx, event, union(known, labels), kept); err != nil {
+	kept.Unchecked = without(known, sure)
+	if err := e.record(ctx, event, union(sure, labels), kept); err != nil {
 		// An action without a record gets the stricter rule.
 		answer = decision.Stricter(answer, decision.RiskRule(effects, answer.Labels))
 		if answer.Decision != "transform" {
@@ -393,7 +394,7 @@ func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.E
 func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (contracts.Verdict, error) {
 	start := time.Now()
 	effects := effectsOf(now.analyser, action.Agent.Connector, *action.Tool)
-	var labels []string
+	var labels, unchecked []string
 	seen := Seen{Complete: true}
 	var findings []contracts.Finding
 	outcome := contracts.Outcome{Status: "unknown"}
@@ -403,7 +404,7 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 		// The result was too large to send, or the connector cannot see it. What
 		// the agent has read was not checked, so expect the worst.
 		if !holds && slices.ContainsFunc(effects, bringsContent) { // otherwise the agent never gets it
-			labels = union(labels, []string{"secret", "untrusted_content"})
+			unchecked = union(unchecked, []string{"secret", "untrusted_content"})
 		}
 	} else {
 		content = action.Result.Value
@@ -417,16 +418,16 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 		if findings, err = leaks.InJSON("/result/value", content); err != nil {
 			e.log.Error("the secret detector failed", "action_id", action.ActionID, "error", err)
 			if checked = false; !holds {
-				labels = union(labels, []string{"secret"}) // it was not checked, so expect the worst
+				unchecked = union(unchecked, []string{"secret"}) // it was not checked, so expect the worst
 			}
 		}
 		// The decision below reads the labels again. Here they only save a question.
-		if has, err := e.store.Labels(ctx, action.Session); err == nil {
+		if has, err := e.store.SureLabels(ctx, action.Session.ID); err == nil {
 			seen = e.ask(ctx, now, action, textIn(content, effects, has))
 		}
 		if !seen.Complete {
 			// The secrets were looked for here. Only the server knows the rest.
-			labels = union(labels, []string{"personal_data"})
+			unchecked = union(unchecked, []string{"personal_data"})
 		}
 	}
 	if !holds {
@@ -436,7 +437,7 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 	if showsFiles(*action.Tool) {
 		if err := eachString(content, func(text string) { shown.WriteString(text + "\n") }); err != nil {
 			e.log.Error("the result of a search cannot be read", "action_id", action.ActionID)
-			labels = union(labels, []string{"secret"})
+			unchecked = union(unchecked, []string{"secret"})
 		}
 		labels = union(labels, now.analyser.LabelsIn(shown.String(), folderOf(*action.Tool)))
 	}
@@ -452,7 +453,7 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 	if shown.Len() > 0 {
 		labels = union(labels, e.marksIn(now, shown.String(), folderOf(*action.Tool)))
 	}
-	known, guessed, err := e.labels(ctx, action)
+	known, sure, guessed, err := e.labels(ctx, action)
 	degraded := err != nil || !seen.Complete
 	event, err := e.event(action, "action_finished", content)
 	if err != nil {
@@ -465,7 +466,7 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 			found = slices.Concat(found, seen.Findings) // cleaning removes only secrets
 			return now.engine.Decide(decision.Question{
 				UserID: e.who.Load().UserID, Groups: e.who.Load().Groups, Connector: action.Agent.Connector, AgentProduct: action.Agent.Product,
-				Labels: union(union(known, guessed), labels), FindingCategories: categories(found), Degraded: degraded,
+				Labels: union(union(known, guessed), union(labels, unchecked)), FindingCategories: categories(found), Degraded: degraded,
 				Tool: eventTool(*action.Tool), Result: &decision.Result{Labels: labelsOf(found)},
 			})
 		})
@@ -479,7 +480,8 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 	}
 	findings = append(findings, seen.Findings...)
 	event.Effects, event.Findings, event.Outcome = redacted(effects), findings, &outcome
-	event.Labels, event.LabelsAdded = union(union(known, guessed), labels), without(labels, known)
+	all := union(labels, unchecked)
+	event.Labels, event.LabelsAdded = union(union(known, guessed), all), without(all, known)
 	answer.Labels = event.Labels
 	if checked, found := e.checked[action.ActionID]; found && checked != readable(action.Tool.Input) {
 		e.log.Warn("a command was changed after it was checked", "action_id", action.ActionID)
@@ -496,8 +498,9 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 		event.Verdict, event.Enforcement = eventVerdict(verdict, now), &enforcement
 	}
 	e.startEnded(action)
-	kept := store.Kept{Marks: e.marksFor(now, action.Agent, *action.Tool, effects, union(known, labels), true)}
-	if err := e.record(ctx, event, union(known, labels), kept); err != nil {
+	sure = union(sure, labels)
+	kept := store.Kept{Marks: e.marksFor(now, action.Agent, *action.Tool, effects, sure, true), Unchecked: without(union(known, unchecked), sure)}
+	if err := e.record(ctx, event, sure, kept); err != nil {
 		verdict.Degraded = true
 	}
 	return verdict, nil
@@ -545,8 +548,9 @@ func hasUnknownOrigin(action contracts.Action, effects []contracts.Effect) bool 
 // of its sub-agents, and those that could not be stored. The message that a
 // sub-agent is done can come early or get lost, so its labels count at once.
 // The guessed labels count as well, but only until the origin of a copied
-// conversation is known, so they are never stored.
-func (e *Edge) labels(ctx context.Context, action contracts.Action) (known, guessed []string, err error) {
+// conversation is known, so they are never stored. sure are the known ones
+// without those that are there only because something was not checked.
+func (e *Edge) labels(ctx context.Context, action contracts.Action) (known, sure, guessed []string, err error) {
 	session := action.Session
 	stored, err := e.store.Labels(ctx, session)
 	below, belowErr := e.store.ChildLabels(ctx, session.ID)
@@ -559,17 +563,26 @@ func (e *Edge) labels(ctx context.Context, action contracts.Action) (known, gues
 			e.missed[*id] = everything
 		}
 	}
-	labels := union(union(stored, below), e.missed[session.ID])
+	missed := e.missed[session.ID]
 	if session.ParentSessionID != nil {
-		labels = union(labels, e.missed[*session.ParentSessionID])
+		missed = union(missed, e.missed[*session.ParentSessionID])
 	}
-	if err = errors.Join(err, belowErr, originErr); err != nil {
+	known = union(union(stored, below), missed)
+	var sureErr error
+	if sure = known; len(known) > 0 { // most sessions have nothing to ask about
+		var checked []string
+		if checked, sureErr = e.store.SureLabels(ctx, session.ID); sureErr == nil {
+			sure = union(checked, missed)
+		}
+	}
+	if err = errors.Join(err, belowErr, originErr, sureErr); err != nil {
 		e.log.Error("the session labels cannot be read", "action_id", action.ActionID, "error", err)
 	}
-	return labels, guessed, err
+	return known, sure, guessed, err
 }
 
-// record stores an event. When that fails, it keeps the labels in memory.
+// record stores an event. labels are the ones that are sure. When that fails, it
+// keeps all labels in memory.
 func (e *Edge) record(ctx context.Context, event contracts.Event, labels []string, kept store.Kept) error {
 	session := event.Session
 	_, lost, err := e.store.RecordWith(ctx, event, labels, kept)
@@ -578,7 +591,7 @@ func (e *Edge) record(ctx context.Context, event contracts.Event, labels []strin
 	}
 	if err != nil {
 		e.log.Error("an event cannot be stored", "action_id", *event.ActionID, "error", err)
-		if len(labels) > 0 {
+		if labels = union(labels, kept.Unchecked); len(labels) > 0 {
 			e.missed[session.ID] = union(e.missed[session.ID], labels)
 			if session.ParentSessionID != nil {
 				e.missed[*session.ParentSessionID] = union(e.missed[*session.ParentSessionID], labels)

@@ -37,6 +37,8 @@ type Mark struct {
 type Kept struct {
 	Marks   []Mark
 	Effects map[string]int64 // how many of each type the action has
+	// Unchecked are labels that the session gets only because something was not checked.
+	Unchecked []string
 }
 
 type mark struct{ labels, until int64 }
@@ -68,6 +70,19 @@ func (s *Store) HasMarks() bool {
 	s.marks.RLock()
 	defer s.marks.RUnlock()
 	return len(s.marks.byPath) > 0
+}
+
+// AllLabels returns the labels of all marks together.
+func (s *Store) AllLabels(now time.Time) []string {
+	s.marks.RLock()
+	defer s.marks.RUnlock()
+	var bits int64
+	for _, one := range s.marks.byPath {
+		if one.until > now.Unix() {
+			bits |= one.labels
+		}
+	}
+	return labelNames(bits)
 }
 
 // MarksBelow returns the marks inside a folder, sorted by path.
@@ -227,19 +242,28 @@ func (s *Store) addEffects(ctx context.Context, tx *sql.Tx, session string, effe
 	return nil
 }
 
-// RecentEffects returns how many effects of each type a session and the
-// sessions below it had just now.
+// RecentEffects returns how many effects of each type a session had just now,
+// together with its whole family: the sessions above it, and everything below
+// the first of them. Otherwise each started agent would have a limit of its own.
 func (s *Store) RecentEffects(ctx context.Context, session string, now time.Time) (map[string]int64, error) {
 	rows, err := s.reader.QueryContext(ctx, `
-WITH RECURSIVE family (session_id) AS (
+WITH RECURSIVE line (session_id) AS (
 	SELECT ?2
+	UNION
+	SELECT one.parent_session_id FROM line JOIN sessions AS one ON one.tenant_id = ?1 AND one.session_id = line.session_id
+	WHERE one.parent_session_id IS NOT NULL
+	LIMIT ?4
+), family (session_id) AS (
+	SELECT session_id FROM line
 	UNION
 	SELECT child.session_id FROM family CROSS JOIN sessions AS child INDEXED BY sessions_by_parent
 	ON child.tenant_id = ?1 AND child.parent_session_id = family.session_id
 	LIMIT ?4
 )
+SELECT '', count(*) FROM family
+UNION ALL
 SELECT type, sum(count) FROM effects WHERE tenant_id = ?1 AND at > ?3 AND session_id IN (SELECT session_id FROM family) GROUP BY type`,
-		s.tenant, session, now.Add(-RecentTime).UnixMilli(), maxBelow)
+		s.tenant, session, now.Add(-RecentTime).UnixMilli(), maxBelow+1)
 	if err != nil {
 		return nil, fmt.Errorf("store: the effects cannot be counted: %w", err)
 	}
@@ -255,6 +279,11 @@ SELECT type, sum(count) FROM effects WHERE tenant_id = ?1 AND at > ?3 AND sessio
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("store: the effects cannot be counted: %w", err)
+	}
+	sessions := found[""]
+	delete(found, "")
+	if sessions > maxBelow {
+		return found, fmt.Errorf("store: more than %d sessions belong together", maxBelow)
 	}
 	return found, nil
 }

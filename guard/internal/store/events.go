@@ -33,7 +33,7 @@ func (s *Store) Record(ctx context.Context, event contracts.Event, labels []stri
 func (s *Store) RecordWith(ctx context.Context, event contracts.Event, labels []string, kept Kept) (contracts.Event, int, error) {
 	now := timeOf(event)
 	var changed map[string]mark
-	event, err := s.write(ctx, event, labels, func(tx *sql.Tx) (err error) {
+	event, err := s.write(ctx, event, labels, kept.Unchecked, func(tx *sql.Tx) (err error) {
 		if event.Session != nil {
 			if err := s.addEffects(ctx, tx, event.Session.ID, kept.Effects, now); err != nil {
 				return err
@@ -52,11 +52,16 @@ func (s *Store) RecordWith(ctx context.Context, event contracts.Event, labels []
 	return event, lost, nil
 }
 
-func (s *Store) write(ctx context.Context, event contracts.Event, labels []string, also func(*sql.Tx) error) (contracts.Event, error) {
+func (s *Store) write(ctx context.Context, event contracts.Event, labels, unchecked []string, also func(*sql.Tx) error) (contracts.Event, error) {
 	added, err := labelBits(labels)
 	if err != nil {
 		return contracts.Event{}, err
 	}
+	unsure, err := labelBits(unchecked)
+	if err != nil {
+		return contracts.Event{}, err
+	}
+	added |= unsure << uncheckedShift
 	if event.TenantID != s.tenant || event.Actor.DeviceID != s.device {
 		return contracts.Event{}, errors.New("store: the event belongs to another tenant or device")
 	}

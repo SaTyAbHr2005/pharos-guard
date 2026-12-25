@@ -197,10 +197,10 @@ What an action would really do. The analyser works effects out. Connectors never
 5. An MCP tool's effects come from the company's settings (section 12), never from hints sent by the server. A tool with no settings is `execute` with certainty `unknown`.
 6. Paths and domains use the fixed spelling from [section 11](#one-spelling-for-paths-and-domains). Check both the written path and the path after following links. When they differ, each one gets its own effect.
 7. Never run anything to find out what it does.
-8. The target of a `fetch_external` has the label `untrusted_content`. The one exception is a request that also sends data to the same place: that data leaves before the answer comes back, so the answer cannot have caused it.
+8. The target of a `fetch_external` has the label `untrusted_content`. The one exception is a request that also sends data to the same place: that data leaves before the answer comes back, so the answer cannot have caused it. When the same action also deletes, changes rights, installs, spends or changes what starts by itself, the label stays, because the answer can have caused that.
 9. A path on another machine, such as `//server/share/x`, is a place like a web address. When the server is not on the trusted list, reading there is also `fetch_external`, and writing there is also `send_external`.
 10. The target of an `execute` is only the name of the program, never its arguments, because arguments can hold secrets.
-11. A person states what an `mcp_tool` or a `function` does, but not with which file. If it reads, fetches, sends or runs something, every text in its input that is the path of a place with a label adds a `read` of that path with these labels and certainty `partial`. A sentence about a path does not count. A tool that only writes, deletes or changes rights does not get this effect.
+11. A person states what an `mcp_tool` or a `function` does, but not with which file. If it reads, fetches, sends or runs something, every text in its input that is the path of a place with a label adds a `read` of that path with these labels and certainty `partial`. A sentence about a path does not count. A tool that both writes and deletes gets it too, because it can move a file. A tool that only writes, only deletes or only changes rights does not.
 12. If such a tool states `fetch_external` and not `send_external`, its question can carry something out. For every web address in the input, rule 3 applies. For everything else, one text, number or field name longer than 24 characters, or texts and numbers of more than 64 characters together, add `send_external` with certainty `partial`. The target is then the tool. A short question, such as the number of a parcel, stays a fetch.
 13. Running a file that the same command wrote is an `execute` with certainty `unknown`, unless Pharos could read the file as a shell script.
 14. A mail goes to its recipients, not only to the mail server. An address outside the trusted domains is a `send_external` with the kind `email`. An address inside is a `write` to its domain. When the recipients are not clear, the effect is `send_external` with the kind `unknown`.
@@ -215,6 +215,8 @@ The set used for a decision is **the session's labels plus the labels of everyth
 
 **A sub-agent** gets the labels of its parent when it starts, and those of all sub-agents that the parent had before. A sub-agent of a copy with an unknown origin gets the same guess as the copy.
 
+What the parent or another sub-agent reads later does not reach a sub-agent that is already running. The parent has these labels at once, but Pharos does not see a message that it sends to this sub-agent. The labels do not flow down, because the edge cannot tell a sub-agent from a copy of a conversation, and a copy goes its own way.
+
 **An agent that starts another agent** with a command, such as `codex exec` or `claude -p`, is its parent. The vendor does not say so. So the edge takes the next new session of that agent as the sub-agent, while the command runs and for 10 seconds after it. It then writes the parent into `parent_session_id`. A script that hides the start is not seen.
 
 **Labels stick to files.** The edge marks a file on its computer when private or outside data goes into it. The mark counts for every later action and session on this computer that reads the file.
@@ -225,7 +227,8 @@ The set used for a decision is **the session's labels plus the labels of everyth
 | A session with `confidential`, `personal_data` or `secret` writes a file | These labels, but not `untrusted_content` |
 | A copy into a folder that exists | The names that the files get there. When they are not known, the whole folder |
 
-- A mark holds the path, encrypted, and never the content. It ends 90 days after the last time that it was set. There are at most 10,000. With more, the oldest ones go, and the log says so.
+- A mark holds the path, encrypted, and never the content. It ends 90 days after the last time that it was set. There are at most 10,000. With more, the oldest ones go, and the log says so. When one action copies more than 1,000 files into folders, the whole folder gets the mark, and the log says so as well.
+- **What nobody checked does not stick.** A session gets a label without a check when the detectors do not answer in time, when a result is over 400 KiB and only its start was looked at, or when a result cannot be read or was too large for the hook. The label counts for the session, its parent and its sub-agents like every other one. A file that they write later does not get it, because one late answer would otherwise label files for 90 days. So private data that was in an unchecked result can be written to a file and read by another session without a label. That session has its own check when it reads the file.
 - A mark is only added. Deleting the file or writing it again does not take it away.
 - When a command starts a program that Pharos does not know, every marked file that the command names counts as read.
 - A program that writes a file without saying so in its command, and a change outside of an agent, are not seen.
@@ -237,13 +240,13 @@ The set used for a decision is **the session's labels plus the labels of everyth
 | `table:hr.salaries`, `table:hr.*` | A database table. The label counts when a command or a tool input speaks SQL and holds this name. The name without `hr.` counts as well |
 | `site:wiki.example.com`, `site:*.hr.example.com` | A website. The label counts when the agent reads from it |
 
-A path in the input of an MCP tool or a function counts as read by effect rule 11. That includes a marked file. When the tool writes, a file name in its input gets a mark. Such a tool often gets a name without a folder, such as `hr/pay.csv`, and only the tool knows where that is. The name then fits a rule when the rule could end like this, and a mark counts for all tools of the same program or MCP server. A mark on `C:/work/hr/pay.csv` is not found by such a name, and the other way round.
+A path in the input of an MCP tool or a function counts as read by effect rule 11. That includes a marked file. When the tool writes, every text in its input that has a slash or a file ending gets a mark, also with spaces in it. When it is a folder on this computer, the mark goes to the names that the files get there. Such a tool often gets a name without a folder, such as `hr/pay.csv`, and only the tool knows where that is. The name then fits a rule when the rule could end like this, and a mark counts for all tools of the same program or MCP server. A mark on `C:/work/hr/pay.csv` is not found by such a name, and the other way round.
 
 A tool with `change_permissions` that gets a mail address outside the trusted domains also gets `send_external` to this address, because whoever may open something can take it away. A folder in its input counts as read.
 
 **A command that takes a whole folder along**, such as `tar czf x.tgz src`, gets the labels of every rule that could fit something in it. A rule that starts with `**` could fit everywhere. So the edge looks at the names in the folder, and drops a label when nothing there fits. The label stays when the folder is on another machine or not there, has more than 2,000 entries or a link, takes longer than 50 ms, or when the same command could change it first.
 
-**The server can find more** with [`POST /detect`](#post-detect). An enrolled device with a bundle asks it about code that the edge cannot judge itself, SQL, the text of a person's message, and results that could still add `confidential` or `personal_data`. Secrets are taken out first. Without an answer in time the decision is `degraded`, and an unchecked result adds `personal_data`. While the device knows that the server is away, it does not ask and decides alone.
+**The server can find more** with [`POST /detect`](#post-detect). An enrolled device with a bundle asks it about code that the edge cannot judge itself, SQL, the text of a person's message, and results that could still add `confidential` or `personal_data`. Secrets are taken out first. Without an answer in time the decision is `degraded`, and an unchecked result adds `personal_data` to the session, but not to the files that it writes later. While the device knows that the server is away, it does not ask and decides alone.
 
 **While the edge does not answer**, nobody writes down what an agent reads. The hook command marks such a session, and from then on the session counts as having all four labels. A new session is free of them.
 
@@ -595,7 +598,7 @@ Policies are written in Cedar. **The files in `policies/` win, and this section 
 | `context.tool_kind`, `context.tool_name` | Only for effects and answers. A message has no tool |
 | `context.mcp_server` | The same, and only when there is one. Ask `context has mcp_server` first |
 | `context.certainty` | Only for effects |
-| `context.recent` | Only for effects. How many effects of each type the session had in the last 10 minutes, such as `context.recent.delete`. This action counts as well, and so do the sub-agents. An action that was stopped does not |
+| `context.recent` | Only for effects. How many effects of each type the session had in the last 10 minutes, such as `context.recent.delete`. This action counts as well, and so does the whole family: the session that started this one, the one above that, and all their sub-agents and copies. An action that was stopped does not |
 
 **Cedar compares text letter by letter.** For a policy, `C:/hr/pay.csv` and `c:/HR/pay.csv` are different. So every path and domain reaches the policies in one fixed spelling. Write policies in the same spelling.
 
@@ -664,7 +667,7 @@ The schema cannot catch a misspelled label or site inside a rule, because both a
 5. When Pharos cannot see what a command does: naming the folder `.pharos` in it.
 6. Commands that stop programs and name Pharos, a part of `pharos-edge`, a pattern that fits it, its process number or its port.
 7. Every use of `pharos-edge` by an agent except `hook`, `status` and `policy`.
-8. Changing what starts Pharos at sign-in: its unit for systemd, its launch agent, and its value in the `Run` key of the Windows registry. This also covers `systemctl` and `launchctl` when they name Pharos, deleting the whole key or a folder above it, and the key in which Windows switches such programs off. Reading all of these stays allowed. A command that changes the `Run` key has to name another value with `/v` or `-Name`. Otherwise it is stopped, because it could mean Pharos.
+8. Changing what starts Pharos at sign-in: its unit for systemd, its launch agent, and its value in the `Run` key of the Windows registry. This also covers `systemctl` and `launchctl` when they name Pharos, deleting the whole key or a folder above it, and the key in which Windows switches such programs off. Reading all of these stays allowed. Each command that changes the `Run` key has to name another value with `/v` or `-Name`. Otherwise it is stopped, because it could mean Pharos. A name in one command does not count for the next one, also when the key is in a variable or is the current folder.
 
 It cannot see everything. A script or a program written for this can still stop Pharos, because an agent has the same rights as the person. Then the connectors allow only reading.
 
@@ -1198,7 +1201,7 @@ Every table has `tenant_id`, and every query filters on it. PostgreSQL and Click
 
 The store worker looks for attacks in several steps after it stored a batch. It never blocks. An incident has `incident_id`, `user_id`, `rules`, `severity`, `session_ids`, `event_ids`, `first_at` and `last_at`, and no content. It names at most 50 sessions and 200 events. A sequence that shares a session with an incident at about the same time is added to it, also when another rule found it. The same batch again changes nothing.
 
-`sequence_events` holds the IDs and times of events that fit one step, for two days.
+`sequence_events` holds the IDs and times of events that fit one step, for two days. The worker reads all of them that are near a new event, the oldest first and 5,000 at a time. So the events of a computer that was offline for long are checked as well, as soon as they arrive.
 
 A rule is a JSON file in `server/src/pharos_server/workers/rules/`, named after its `id`:
 

@@ -8,12 +8,15 @@ from pydantic import ValidationError
 
 from pharos_server.ids import new_id
 from pharos_server.workers.sequences import (
+    Fact,
     Rule,
+    chains,
     check_events,
     facts_in,
     find_roots,
     main,
     read_rules,
+    spans,
 )
 
 START = datetime(2026, 12, 24, 10, tzinfo=UTC)
@@ -210,3 +213,23 @@ def test_the_command(tmp_path, capsys):
     said = capsys.readouterr().out
     assert "leak.packed@1" in said and "2 events, 1 incidents" in said and "Out.ZIP" not in said
     assert main([]) == 2
+
+
+def test_only_times_near_a_new_step_are_read():
+    start, hour = datetime(2026, 5, 1, tzinfo=UTC), timedelta(hours=1)
+    assert spans([start + 5 * hour, start, start + hour], hour) == [
+        (start - hour, start + 2 * hour),
+        (start + 4 * hour, start + 6 * hour),
+    ]
+
+
+def test_a_sequence_is_found_by_its_end():
+    rule = next(one for one in RULES if one.id == "leak.packed")
+    start = datetime(2026, 5, 1, tzinfo=UTC)
+    facts = [
+        Fact(start + timedelta(minutes=at), at, f"evt_{at}", step, f"act_{at}", "ses_1")
+        for at, step in enumerate([0, 1, 1])
+    ]
+    assert chains(rule, facts, {}, [facts[2]]) == [[facts[0], facts[2]]]
+    assert len(chains(rule, facts, {})) == 2
+    assert chains(rule, facts, {}, facts[:1]) == []

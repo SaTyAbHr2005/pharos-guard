@@ -231,6 +231,32 @@ func TestWhatAToolCarriesOut(t *testing.T) {
 	}
 }
 
+// The last file of a large copy must not be free because there are so many.
+func TestALargeCopy(t *testing.T) {
+	s, folder := start(t, nil), project(t)
+	for _, part := range []string{"a", "b"} {
+		if err := os.Mkdir(filepath.Join(folder, "hr", part), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for i := range 600 {
+			if err := os.WriteFile(filepath.Join(folder, "hr", part, part+strconv.Itoa(i)+".csv"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	s.decide(t, at(folder, bash(t, newID(t, "ses"), "cp -r hr/a hr/b hr/pay.csv out/")))
+	for _, name := range []string{"out/pay.csv", "out/a/a1.csv", "out/b"} {
+		session := newID(t, "ses")
+		s.decide(t, at(folder, bash(t, session, "cat "+name)))
+		if got := s.labelsOf(t, session); !slices.Equal(got, []string{"confidential"}) {
+			t.Errorf("%s has %q", name, got)
+		}
+	}
+	if !strings.Contains(s.log.String(), "too many files") || strings.Contains(s.log.String(), "pay.csv") {
+		t.Errorf("the log says %s", s.log)
+	}
+}
+
 func TestMarksEnd(t *testing.T) {
 	s, folder := start(t, nil), project(t)
 	s.decide(t, at(folder, bash(t, newID(t, "ses"), "cp hr/pay.csv notes.txt")))
@@ -376,6 +402,69 @@ func TestNamesWithoutAFolder(t *testing.T) {
 	} {
 		if verdict := use(newID(t, "ses"), c.product, send, map[string]string{"attach": c.path}); verdict.Decision != c.decision {
 			t.Errorf("%s: %s, %+v", name, verdict.Decision, verdict.Effects)
+		}
+	}
+}
+
+// A target can have a space, and a file needs no ending. A tool that moves a file
+// is often declared without saying that it reads it.
+func TestTargetsOfTools(t *testing.T) {
+	copies, moves := []string{"read", "write"}, []string{"write", "delete"}
+	for name, c := range map[string]struct {
+		effects      []string
+		target, read string
+		want         bool
+	}{
+		"a space":                    {copies, "shared/menu 2.txt", "shared/menu 2.txt", true},
+		"no ending":                  {copies, "shared/menu", "shared/menu", true},
+		"a space and no folder":      {copies, "menu 2.txt", "menu 2.txt", true},
+		"a move":                     {moves, "shared/menu.txt", "shared/menu.txt", true},
+		"a move, a space":            {moves, "shared/my menu", "shared/my menu", true},
+		"a sentence is no file":      {copies, "Lunch is at 12, see you", "see you", false},
+		"another file":               {moves, "shared/menu.txt", "shared/other.txt", false},
+		"only a delete, no target":   {[]string{"delete"}, "shared/menu.txt", "shared/menu.txt", false},
+		"a write alone reads nobody": {[]string{"write"}, "shared/menu.txt", "shared/menu.txt", false},
+	} {
+		for _, kind := range []string{"function", "mcp_tool"} {
+			for _, folder := range []*string{nil, new(string)} {
+				s, server := start(t, nil), "files"
+				if folder != nil {
+					*folder = "D:/home/sam"
+				}
+				use := func(effects []string, input any) string {
+					session := newID(t, "ses")
+					action := call(t, session, "function", "work", input)
+					action.Tool.Cwd, action.Tool.Declared = folder, &contracts.Declared{Effects: effects, Labels: []string{}}
+					if kind == "mcp_tool" {
+						now := *s.rules.Load()
+						now.files.MCPTools = []contracts.MCPTool{{Server: server, Tool: "work", Effects: effects, Labels: []string{}}}
+						now.analyser = s.markAnalyser(&now, nil)
+						s.rules.Store(&now)
+						action.Tool.Kind, action.Tool.MCPServer, action.Tool.Declared = kind, &server, nil
+					}
+					s.decide(t, action)
+					return session
+				}
+				use(c.effects, map[string]string{"source": "hr/pay.csv", "target": c.target})
+				if got := s.labelsOf(t, use([]string{"read"}, map[string]string{"path": c.read})); slices.Contains(got, "confidential") != c.want {
+					t.Errorf("%s, %s, with a folder %v: %q", name, kind, folder != nil, got)
+				}
+			}
+		}
+	}
+}
+
+// A tool that moves a file into a folder keeps its name there.
+func TestAToolThatMovesIntoAFolder(t *testing.T) {
+	s, folder := start(t, nil), project(t)
+	action := call(t, newID(t, "ses"), "function", "move", map[string]string{"file": "hr/pay.csv", "to": "out", "root": folder})
+	action.Tool.Declared = &contracts.Declared{Effects: []string{"write", "delete"}, Labels: []string{}}
+	s.decide(t, at(folder, action))
+	for name, want := range map[string][]string{"out/pay.csv": {"confidential"}, "out/other.csv": {}, "notes.txt": {}} {
+		session := newID(t, "ses")
+		s.decide(t, at(folder, bash(t, session, "cat "+name)))
+		if got := s.labelsOf(t, session); !slices.Equal(got, want) {
+			t.Errorf("%s has %q, not %q", name, got, want)
 		}
 	}
 }
