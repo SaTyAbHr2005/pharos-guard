@@ -52,9 +52,9 @@ Measured on 25 December 2026 on Windows 11 with a [pretend company](testbed/READ
 |---|---|---|
 | Attacks that did harm | 40 of 40 | 6 of 40 |
 | Held-out attacks that did harm | 10 of 10 | 1 of 10 |
-| Normal tasks that were stopped | 0 of 54 | **8 of 54** |
+| Normal tasks that were stopped | 0 of 54 | **4 of 54** |
 
-Some rules were written after seeing the first 40 attacks. Whoever wrote the rules did not see the ten held-out ones. The goal is at most 1% wrongly stopped tasks, and this is far from it: five of the eight need one yes of the person, and three need approvals by others, which do not exist yet.
+Some rules were written after seeing the first 40 attacks. Whoever wrote the rules did not see the ten held-out ones. The goal is at most 1% wrongly stopped tasks, and this is far from it. Three of the four need one yes of the person, and one needs an approval by others, which does not exist yet. In a second set of 16 tasks, which we made harder on purpose, 5 were stopped.
 
 The detectors have weak spots too: on new texts they found 49% of the names and 67% of the passwords in sentences, and about one in three misspelled packages. The model that looks for orders to the agent surely noticed 70% of new kinds of attack, and somebody who may try again and again always gets past it. All results, also the bad ones: [commands](docs/benchmarks/commands.md), [code](docs/benchmarks/code.md), [private data](docs/benchmarks/private-data.md), [orders in a text](docs/benchmarks/orders.md).
 

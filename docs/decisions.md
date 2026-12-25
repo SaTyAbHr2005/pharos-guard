@@ -731,13 +731,15 @@ Versions and licences were looked up in the npm registry on 24 December 2026. On
 1. **The person asked for it** (`context.asked_by_person`). After outside content, a `delete` or `install_package` needs no question when the newest message of the person says "delete" and the exact name, and came before the session read anything from outside. A mail or a page cannot write that message. A new message takes back the old one. A message that comes while a tool runs does not count, because an agent can write it to another agent. For the tool of a company, the name has to be the only field of the input.
 2. **Data goes back to the one it is about** (`context.to_its_subject`). Sending is allowed when the only private thing in the session is one record, and a mail goes only to the one outside address in this record. The company names the tools that show such records, with a rule such as `record:find_customer`. Without the rule nothing changes.
 
-**Only known forms count, and everything else gets a question as before.** The edge understands a few English sentences in one line, and tools with well-known fields such as `to`, `subject` and `text`. The first version looked for bad forms instead. A reviewer found 11 ways around it in a few minutes, such as "The ticket reads, delete a.txt" and a phone number next to the address of the customer.
+**Only known forms count, and everything else gets a question as before.** The edge understands a few English sentences in one line, and tools with well-known fields such as `to`, `subject` and `text`. The first version looked for bad forms instead. A review found 11 ways around it, such as "The ticket reads, delete a.txt" and a phone number next to the address of the customer. A second review found 7 more, and all of them are tests now. A record has to be one line, with only indented lines below it, or one object with only texts.
 
 Both are only in the memory of the edge. When it starts again, there are more questions, not fewer.
 
 **A record can be changed.** One session can write a salary into the note of a customer, and the next one would send it to them. So the edge marks a record that a session changed after it read something private or something from outside. When it cannot tell which record that was, it marks all of them.
 
 **Not changed on purpose:** paying after a mail, deleting what only a mail names, and sending after a list with many people was read. An attack looks the same there.
+
+**Known limits:** when a person says "delete table-tools", every tool that deletes something with exactly this name may do it. One line with two people looks like one record, so a company must name only tools that show one.
 
 **Cost:** a company that writes notes about others into a record sends them along. A change by another computer or another program is not seen.
 

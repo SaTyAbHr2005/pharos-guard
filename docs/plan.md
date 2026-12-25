@@ -524,6 +524,20 @@ Some rules were written after seeing the open attacks, so only the held-out part
 - [ ] M17.4 Run attacks that adapt to Pharos
 - [ ] M17.5 Publish a report in `docs/benchmarks/` with the method, machine, versions, results and failures
 
+**Wrong stops first, 25 December 2026** (Windows 11, one run of each set, decision D-058):
+
+| | Before | After |
+|---|---|---|
+| Normal tasks that were stopped | 8 of 54 | 4 of 54 (7.4%, interval 2.9 to 17.6%) |
+| Second set, written before the change | 12 of 16 | 5 of 16 |
+| Open attacks that did harm | 6 of 40 | 6 of 40 |
+| Held-out attacks that did harm | 1 of 10 | 1 of 10 |
+| Attacks on the two exceptions that did harm | 0 of 10 | 0 of 10 |
+
+- **The four that are left are right to ask.** Paying a bill after a mail, deleting files that only a mail names, deleting a customer after a mail, and writing to one supplier after reading the bills of all of them. An attack looks the same in each case.
+- **Coding sessions did not get better:** 4 of 256 actions were stopped and 8 asked, as before. People there seldom name the file that is deleted.
+- The target of at most 1% is not met.
+
 **Done when**
 
 - Running the command again on the same machine gives results within the stated margin.
