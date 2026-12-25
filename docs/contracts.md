@@ -604,6 +604,7 @@ Policies are written in Cedar. **The files in `policies/` win, and this section 
 | `context.labels` | All labels that count for this decision (section 5) |
 | `context.finding_categories` | The categories of the findings about this action (section 6). A finding of `low` severity is only recorded and is not in this list, because a policy cannot see how severe a finding is |
 | `context.degraded` | True when a detector did not answer |
+| `context.orders_suspected` | True when a text that this session got seems to give orders to the agent. A model said this and it can be wrong, so only a policy that asks somebody may use it. `injected_instructions` is never in `finding_categories` |
 | `context.connector`, `context.agent_product` | Where the action came from |
 | `context.tool_kind`, `context.tool_name` | Only for effects and answers. A message has no tool |
 | `context.mcp_server` | The same, and only when there is one. Ask `context has mcp_server` first |
@@ -650,6 +651,9 @@ Cedar ignores these notes when it decides. Pharos reads them afterwards.
 4. It has a note that is not in the table above, or one that does nothing on this kind of policy. This catches spelling mistakes.
 5. It has more than 65,536 characters, or more than 1,000 of the signs `(`, `[` and `{` together. The second limit stops deep nesting. Without it, one policy with 16,000 calls inside each other took 21 seconds to load (measured on 23 December 2026 with cedar-go 1.9.5).
 6. It has characters that change the reading direction of text (U+202A to U+202E and U+2066 to U+2069). They can make a policy look different from what it does.
+
+7. It uses `context.orders_suspected`, and it is not a `forbid` with `@on_deny("ask_approval")` and `@approver("self")`. A model must never block alone (D-007), and nobody else than the person can answer yet. This also holds for a `permit` that needs it to be false.
+8. It holds the word `injected_instructions`. That category never reaches a policy, so the rule would never match.
 
 **One refused policy refuses the whole set.** Leaving out only the broken one could leave a hole that nobody notices.
 
@@ -721,6 +725,7 @@ With `approval_unavailable`, the person sees the message of the policy that stop
 | `flow.private_data_out` | `send_external` when private data was used | Approval by `security` |
 | `flow.private_data_out_after_untrusted` | The same, when outside content was read as well | Block |
 | `flow.risky_after_untrusted` | `delete`, `change_permissions` and `install_package` after outside content was read | Approval by `self` |
+| `flow.risky_after_orders` | `delete`, `change_permissions`, `install_package`, `spend`, `change_persistence` or `send_external` after a text that seems to give orders to the agent | The person confirms |
 | `flow.lasting_after_untrusted` | `spend` and `change_persistence` after outside content was read | Approval by `self` |
 | `limit.many_deletes_by_tool` | `delete` by an MCP tool or a function when the session deleted more than 5 things in 10 minutes | Approval by `self` |
 | `limit.many_deletes` | `delete` when the session deleted more than 20 files or folders in 10 minutes | Approval by `self` |
@@ -1099,6 +1104,19 @@ The content is not stored and not logged. Nothing in it is ever run.
 - `complete` is also false while the detectors are still starting, or when others keep them all busy.
 - A device that asks too much at the same time gets the status 429. The same happens for 5 seconds after its content has ended a detector process for the second time in 10 minutes, then for 10 seconds, and so on up to a minute. The device treats every status except 200 like an answer in which `complete` is false.
 - Every part is also compared with the [registered files](#registered-files) of the device's company. A copy of 19 words in a row is always found, and a shorter one sometimes. It is a finding of the detector `registered_files` with the category `confidential_data` about the whole part, and it does not name the file. When the database is slow or away, or a text is too long to compare in time, `complete` is false.
+
+### `POST /detect/orders`
+
+Says if a text seems to give orders to an agent. The request and the answer have the form of `POST /detect`, and only parts of the kind `text` are read. It is a question of its own, because a model needs up to seconds for a long text, and nobody should wait for that.
+
+- The device asks after a tool has answered, and the agent goes on. Only a `delete`, `change_permissions`, `install_package`, `spend`, `change_persistence` or `send_external` of the same session waits for an open answer, and not longer than `detector_timeout_ms`.
+- A finding has the category `injected_instructions`. `medium` means that the model is sure, and the session remembers that. `low` means that it is not sure, and nothing happens.
+- The next actions of the session then have a finding of the detector `orders` in their verdict and event, and `context.orders_suspected` is true for them. The session and all sessions of its family keep that until they end. It is no label.
+- **An agent that cannot ask the person (`can_ask_user` is not `yes`) only gets the finding, with the severity `low`.** So it is written down and no policy sees it. Otherwise it would be a block that nobody can lift.
+- The server answers after at most 10 seconds, and the devices take turns. `complete` is false when it has not read everything. It reads one part for at most 4 seconds and at most 24 windows of 512 tokens: both ends of the text and places evenly between them. **So an order in a very long text can be in a part that nobody read.** The device writes that in its log.
+- The device has at most 32 questions open and sends 4 at the same time. A result that comes on top of that is not checked, and the log says so.
+- 503 means that this server has no model (`PHAROS_ORDERS_MODEL`). Then, and with every other problem, everything goes on without the warning. This is the one detector whose silence does not make an action `degraded`.
+- `ask_detectors` switches it off too.
 
 ### Registered files
 

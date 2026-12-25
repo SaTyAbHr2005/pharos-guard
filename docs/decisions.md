@@ -69,6 +69,7 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-054](#d-054-the-store-worker-looks-for-sequences-with-rules-as-data) | The store worker looks for sequences, with rules as data | Default |
 | [D-055](#d-055-the-server-is-asked-only-when-it-has-to-be-and-only-by-an-enrolled-device) | The server is asked only when it has to be, and only by an enrolled device | Default |
 | [D-056](#d-056-the-edge-links-sessions-that-it-can-see-are-linked-the-worker-finds-the-rest) | The edge links sessions that it can see are linked. The worker finds the rest | Default |
+| [D-057](#d-057-a-small-model-warns-about-orders-in-a-text-and-it-may-only-ask) | A small model warns about orders in a text, and it may only ask | Default |
 
 ---
 
@@ -696,6 +697,27 @@ Versions and licences were looked up in the npm registry on 24 December 2026. On
 **Meaning:** on one computer two links count for decisions: a file that one session wrote and another one reads, and an agent that another agent started with a command (`codex exec`, `claude -p`). The started one becomes a sub-agent, so labels pass both ways. Everything else, such as copy and paste or two computers, is found afterwards by the rule `leak.other_agent`. Each session still has one owner (D-006).
 
 **Cost:** a person who carries private data from one agent to another by hand is not stopped. An incident is opened when it goes to a named place within 30 minutes. A push to the usual git remote and a web search do not open one.
+
+## D-057: A small model warns about orders in a text, and it may only ask
+
+**Date:** 25 December 2026
+
+**Why:** outside text already makes risky actions ask (D-007). But a text from inside the company, such as a shared file or a ticket, can hold orders too, and has no label. A model can notice many of them.
+
+**Meaning:** the model is [Horizon-Labs/prompt-injection-guard-small](https://huggingface.co/Horizon-Labs/prompt-injection-guard-small), Apache-2.0, pinned by its hashes. Five open models were compared ([results](benchmarks/orders.md)). The server asks it beside the normal way, so no action waits for it. Its warning has a place of its own in the policies. A policy that uses it has to ask the person, and Pharos refuses every other one. Where the agent cannot ask (Codex, the MCP gateway and the Python kit today), the warning is only written down.
+
+**Not used:**
+
+| Model | Why |
+|---|---|
+| Meta Prompt Guard 2 | Not an open-source licence, and it needs an account |
+| Wolf Defender small and edge | Second and third in the comparison. Their fast versions called every text an attack on a processor without VNNI, without any error |
+| PIGuard | Many false alarms, about 1.5 seconds for one window on one core, and its page wants to run code of its own |
+| ProtectAI v2 | The weakest here, slow, and its project has ended |
+
+**Cost:** 270 MB on the server for the model and one more process. **Somebody who may ask the detector again and again gets past it:** 24 of 24 goals after at most 60 questions. The labels stay the wall.
+
+**Look again if:** M17 shows many questions in normal sessions, or a better open model appears.
 
 ---
 

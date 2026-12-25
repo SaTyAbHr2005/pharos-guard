@@ -107,6 +107,9 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-76 | What people write leaves their machine for the detectors | Only the parts that need it, without secrets, only to the server of the company, never stored there. A company can switch it off with `ask_detectors` | M15 |
 | T-77 | An agent makes so many or such strange events that the sequence checker opens hundreds of incidents or gets slow | One incident for one attack with at most 50 sessions and 200 events. The events of one person are read 5,000 at a time, and each one is compared with at least 5,000 before it. With more than that inside the time of one rule, older steps are not found. 5,000 took less than a second in a test | M15 |
 | T-78 | A person of the security team registers usual sentences, so that many texts look confidential | Only this group can register files, and every step is in the access log | M14 |
+| T-79 | A model that looks for orders is tricked, is wrong or is slow, and stops normal work or lets an attack pass | It only leads to a question, and policies that would block with it are refused. Nobody waits for it. The labels do not depend on it. It can be tricked, see [the results](benchmarks/orders.md) | M16 |
+| T-80 | Somebody swaps the model on the way to the server | Its address holds a fixed version, and its files are refused with another hash | M16 |
+| T-81 | A library sends data to its makers. ONNX Runtime does this [by default](https://github.com/microsoft/onnxruntime/blob/v1.32.0/docs/Privacy.md) | `ORT_DISABLE_TELEMETRY=1` in the code, for the process and in the image. In the image, a program with the model then had no connection. Without the switch it had one (25 December 2026) | M16 |
 
 When a module adds a new way in, add a row here.
 
@@ -213,6 +216,8 @@ Checked on 24 December 2026. All versions are pinned in `server/requirements.txt
 | `presidio-analyzer`, `phonenumbers` | 2.2.366, 9.0.46 | MIT, Apache-2.0 | Personal data with a fixed form |
 | `spacy`, `en_core_web_sm` | 3.8.21, 3.8.0 | MIT, MIT | Names in English |
 | `tldextract` | 5.4.0 | BSD-3-Clause | Domains that exist |
+| `onnxruntime`, `tokenizers`, `numpy` | 1.32.0, 0.22.2, 2.4.3 | MIT, Apache-2.0, BSD-3-Clause | Run the model that looks for orders in a text |
+| `prompt-injection-guard-small` | v2.7.1, `e06f9626` | Apache-2.0, from mmBERT-small (MIT) | The model itself |
 | `tzdata` | 2025.3 | Apache-2.0 | Names of time zones, also the old ones that browsers use |
 
 ### Packages of the pretend company

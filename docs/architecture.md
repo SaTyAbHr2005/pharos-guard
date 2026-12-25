@@ -92,6 +92,10 @@ Example: the agent wants to run a shell command.
 
 These are goals, counted inside the edge. An agent also has to start the hook command, before and after each tool call. Real numbers are in `docs/benchmarks/`: for the [policy engine](benchmarks/policy-engine.md), a [whole decision with local checks](benchmarks/edge.md) and the [hook command](benchmarks/hook.md).
 
+### After a tool has answered
+
+With a server, the edge also asks a small model if the answer seems to give orders to the agent. The agent goes on at once. A later risky action of the same session waits up to 250 ms when this question is still open. After such a text, risky actions need a yes of the person (D-057).
+
 ### How results combine
 
 From strictest to loosest:
@@ -187,6 +191,7 @@ The exact rule is in [contracts.md](contracts.md) section 10, and the facts are 
 | `pharos-edge` is not running | The hook command applies the risk rule below by itself, and marks the session when it reads something, so that this still counts later. If even that command cannot start, the agent's own failure setting applies, so connectors install with the strict setting wherever one exists. `pharos-edge autostart on` starts it at each sign-in, and systemd and launchd start it again after an error. Windows does not |
 | Server unreachable | Edge keeps deciding with its last signed policies and buffers events, encrypted |
 | Remote detector slow or down | Decide without it, set `degraded: true`, and use the risk rule below |
+| The model that looks for orders is slow, down or not installed | Go on without its warning. It is no reason for `degraded` (D-057) |
 | A policy fails while running | Deny without approval, and raise an alert. Cedar skips a failing policy and carries on, so the engine must check for errors itself |
 | Vendor message cannot be understood | Treat as high risk |
 | Event buffer full | Keep deciding, drop the oldest events that were allowed, never drop a deny, and raise an alert |

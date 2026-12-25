@@ -66,6 +66,8 @@ The last column says which module adds each command. A command exists only when 
 | The same check for secrets in Go and in Python | `py -3.11 server/evals/edge.py`. It needs Go | M14 |
 | How many recorded actions are stopped, and by which policy | `go run ./cmd/pharos-replay <file>` in `guard/`. One action in each line. It runs nothing | M15 |
 | False stops in normal coding sessions | `go test -count=1 -v -run Normal ./internal/edge` in `guard/` | M15 |
+| The model that looks for orders | `py -3.11 scripts/get_model.py` once (270 MB). The server tests need it | M16 |
+| How good this model is, and four others | `py -3.11 server/evals/injection.py get <folder>`, then `score <folder> horizon seen`. An attacker who may ask: `py -3.11 server/evals/injection_adaptive.py server/models/orders`. The [results](benchmarks/orders.md) | M16 |
 | Dashboard, its words and its sign-in | `npm test` in `dashboard/` | M10 |
 | Dashboard in a real browser, wide and 360 px, light and dark, with axe | While `dev.py serve` runs: `npm run build`, then `npm run browser` in `dashboard/`. It takes about 40 seconds. On Windows it uses the installed Edge | M10 |
 | Benchmarks | Written in M17 | M17 |
