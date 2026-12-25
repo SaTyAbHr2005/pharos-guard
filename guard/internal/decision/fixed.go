@@ -39,6 +39,26 @@ func Rejected(answer Answer) Answer {
 	return answer
 }
 
+// stopped is for a session or an agent that the security team has stopped.
+var stopped = contracts.Message{
+	What: "Pharos stopped this action.",
+	Why:  "The security team has stopped this task or this agent.",
+	Next: "Ask the security team. Only they can let it go on.",
+}
+
+// StopID stands in the place of a policy when the security team stopped something.
+const StopID = "pharos.stop"
+
+// Stopped is the answer to everything that a stopped session or agent does. Nobody
+// can approve it.
+func Stopped(labels []string) Answer {
+	message := stopped
+	return Answer{
+		Decision: "deny", ReasonCode: "policy", Message: &message,
+		PolicyIDs: []string{StopID}, SilentPolicyIDs: []string{}, Labels: labels,
+	}
+}
+
 // Texts for the hook command, which decides alone when the edge does not answer.
 var (
 	notRunningDeny = contracts.Message{

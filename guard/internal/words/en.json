@@ -144,6 +144,11 @@
       "what": "Pharos stopped this action.",
       "why": "Somebody who may decide about it said no.",
       "next": "Ask that person why, or give the agent another task. The answer is on the approval page."
+    },
+    "stopped": {
+      "what": "Pharos stopped this action.",
+      "why": "The security team has stopped this task or this agent.",
+      "next": "Ask the security team. Only they can let it go on."
     }
   },
   "found": {

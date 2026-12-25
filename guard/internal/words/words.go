@@ -83,7 +83,7 @@ var order = []string{
 // These texts never name a finding. They are about the answer of a tool, about
 // the agent, or about Pharos itself.
 var plain = []string{
-	"result.no_secrets", "secret_in_result", "unchecked_result", "changed_command", "old_agent", "approval_rejected",
+	"result.no_secrets", "secret_in_result", "unchecked_result", "changed_command", "old_agent", "approval_rejected", "stopped",
 	"self_protection", "degraded_deny", "degraded_notice", "not_running_deny", "not_running_notice",
 }
 
