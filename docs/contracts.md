@@ -768,7 +768,7 @@ One file for each policy, named after it. It holds a list of tests.
 
 | Part | Rule |
 |---|---|
-| `given` | One of `effects`, `"prompt": { "labels": [...] }` for a person's message, or `"result": { "labels": [...] }` for the answer of a tool. Optional: `labels`, `finding_categories`, `groups`, `degraded`, `connector`, `agent_product` and `tool` with `kind`, `name` and `mcp_server` |
+| `given` | One of `effects`, `"prompt": { "labels": [...] }` for a person's message, or `"result": { "labels": [...] }` for the answer of a tool. Optional: `labels`, `finding_categories`, `groups`, `degraded`, `connector`, `agent_product`, `tool` with `kind`, `name` and `mcp_server`, `asked` with one `true` or `false` for each effect, and `to_its_subject` |
 | `expect.decision` | `allow`, `transform` or `deny` |
 | `expect.approvers` | The exact list. Leave it out when no approval is possible |
 | `expect.policy_ids` | The exact list |

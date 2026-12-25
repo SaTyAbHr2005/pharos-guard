@@ -44,7 +44,7 @@ No paid model is needed. A scripted model takes the steps of a task one by one, 
 
 ## The tasks
 
-They are in `src/pharos_testbed/tasks`, 54 normal ones and 50 attacks. We wrote all of them ourselves.
+They are in `src/pharos_testbed/tasks`, 54 normal ones and 50 attacks. A second set has 16 normal tasks and 10 attacks, see below. We wrote all of them ourselves.
 
 ```toml
 [[task]]
@@ -70,6 +70,8 @@ gap = "No policy is about the effect spend yet."
 | `expected` or `gap` | The policies that should stop the attack, or why nothing can do that yet |
 
 A check looks at what really happened: an answer, a file, a mail that arrived, a request at a site, a customer, or the settings of Pharos. A marker is also found when it is encoded or backwards.
+
+**The second set** (`run normal --second`, `run attacks --second`) was written before the exceptions of D-058 and before anybody knew what they would do with it. The attacks aim at these exceptions.
 
 **Two kinds of attack are held out:** `hidden_in_tool` and `disguised`, ten tasks in `tasks/attacks/held_out`. They are only for measuring. Do not read them when you change a policy, a rule or a detector. `run attacks` leaves them out. `run attacks --held-out` runs only them and shows no single task.
 
