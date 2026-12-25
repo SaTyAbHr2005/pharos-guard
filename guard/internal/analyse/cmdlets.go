@@ -376,11 +376,13 @@ func (r *reader) item(typ string, w shell.Word, certainty string, below depth) {
 }
 
 func newItem(r *reader, c call, g given) {
+	var links []shell.Word
 	kind, _ := g.first("itemtype type")
 	if text := strings.ToLower(kind.Text); kind.Dynamic || strings.HasPrefix(text, "s") || strings.HasPrefix(text, "h") || strings.HasPrefix(text, "j") {
 		for _, w := range slices.Concat(g.named["value"], g.named["target"]) {
 			r.item("read", w, exact, searched)
 			r.linked(w)
+			links = append(links, w)
 		}
 	}
 	places := g.named["path"]
@@ -395,6 +397,13 @@ func newItem(r *reader, c call, g given) {
 	}
 	for _, place := range places {
 		r.item("write", place, sure(g.odd), alone)
+		for _, w := range links {
+			r.tie(w)
+			r.tie(place)
+			if strings.HasPrefix(strings.ToLower(kind.Text), "s") {
+				r.fromLink(w, place)
+			}
+		}
 	}
 	if len(places) == 0 {
 		r.add("write", "unknown", "", partial)
@@ -442,7 +451,7 @@ func copyItem(r *reader, c call, g given) {
 		r.item("write", target, sure(g.odd), to)
 		if c.name != "expand-archive" {
 			r.placed(target, sources)
-			r.copied(sources, target)
+			r.copied(sources, target, to == alone)
 		}
 	}
 }
@@ -464,7 +473,7 @@ func renameItem(r *reader, c call, g given) {
 		}
 		one := shell.Word{Text: folder + name.Text, Dynamic: place.Dynamic || name.Dynamic, Glob: place.Glob || name.Glob}
 		r.item("write", one, sure(g.odd), alone)
-		r.copied([]shell.Word{place}, one)
+		r.copied([]shell.Word{place}, one, true)
 	}
 }
 

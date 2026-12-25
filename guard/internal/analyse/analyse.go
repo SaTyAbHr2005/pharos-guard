@@ -143,24 +143,27 @@ type reader struct {
 	*Analyser
 	// cwds[0] is the current folder. The others are folders that the command
 	// would still be in if a cd before it failed.
-	cwds       []string
-	effects    []contracts.Effect
-	seen       map[string]bool
-	unreadable bool                            // one part cannot be read, so nothing about the action is sure
-	partial    bool                            // the command at hand gets arguments that cannot be seen
-	powershell bool                            // the text at hand is PowerShell
-	own        []string                        // labels of Pharos's own places that were touched
-	feed       []shell.Word                    // file names that the command before gave to the next one in a pipe
-	inOrder    bool                            // a command runs only when the one before it worked
-	sourced    bool                            // the shell ran a file that can change what later commands mean
-	gitChanged bool                            // the settings of git changed, so a remote name can lead anywhere
-	said       said                            // the text that the command before printed
-	written    map[string]script               // files that this command line wrote, by their path
-	outputs    map[*shell.Command][]shell.Word // what listed found out before
-	places     map[[2]string]found             // paths that were looked up on the disk, shared by every reader of this call
-	added      int
-	work       int
-	ran        int // commands read, counting each time that a script is read again
+	cwds        []string
+	effects     []contracts.Effect
+	seen        map[string]bool
+	unreadable  bool                            // one part cannot be read, so nothing about the action is sure
+	partial     bool                            // the command at hand gets arguments that cannot be seen
+	powershell  bool                            // the text at hand is PowerShell
+	own         []string                        // labels of Pharos's own places that were touched
+	feed        []shell.Word                    // file names that the command before gave to the next one in a pipe
+	inOrder     bool                            // a command runs only when the one before it worked
+	sourced     bool                            // the shell ran a file that can change what later commands mean
+	gitChanged  bool                            // the settings of git changed, so a remote name can lead anywhere
+	said        said                            // the text that the command before printed
+	written     map[string]script               // files that this command line wrote, by their path
+	tied        []string                        // both ends of the links that this command line makes
+	tiedChanged bool                            // something was written to one of them
+	earlier     map[string]script               // the same, before the command at hand
+	outputs     map[*shell.Command][]shell.Word // what listed found out before
+	places      map[[2]string]found             // paths that were looked up on the disk, shared by every reader of this call
+	added       int
+	work        int
+	ran         int // commands read, counting each time that a script is read again
 }
 
 type found struct {
@@ -619,6 +622,9 @@ func (r *reader) path(typ string, w shell.Word, certainty string, below depth) {
 		}
 		r.gitChanged = r.gitChanged || typ == "write" && (below != alone || w.Glob || w.From != nil || slices.ContainsFunc(forms, gitSettings.MatchString))
 		r.addPath(typ, forms, labels, certainty)
+		if typ == "write" {
+			r.overwritten(forms)
+		}
 		if typ == "write" && certainty == exact && below == alone && !w.Glob {
 			r.wrote(w, said{}, false, nil)
 		}
