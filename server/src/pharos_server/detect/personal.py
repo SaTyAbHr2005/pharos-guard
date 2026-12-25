@@ -43,7 +43,7 @@ from .base import Found, Part, Report, Severity
 MODEL = "en_core_web_sm"
 MAX_FOUND = 1000
 # The model reads about 1,000 characters in 25 ms, and an answer has 250 ms.
-MAX_NAMES_TEXT = 5000
+MAX_NAMES_TEXT = 3000
 PIECE, OVERLAP = 1000, 100
 
 # Presidio writes a value that it cannot read into its log.
@@ -166,8 +166,8 @@ _IFSC_WORDS = _words(r"ifsc?|ifs|branch|bank|neft|rtgs|imps|acct|a/c|account")
 _VOTER_WORDS = _words(r"voters?|epic|electors?|election|मतदाता")
 _UPI_WORDS = _words(r"upi|vpa|bhim|gpay|phonepe|paytm|payments?|pay|send|sent|transfer|यूपीआई")
 _PEOPLE_WORDS = _words(
-    r"patients?|customers?|clients?|employees?|candidates?|applicants?|students?|tenants?|dear"
-    r"|mr|mrs|ms|dr|shri|smt|kumari|salary|payslip|nominee|guarantor|holder|beneficiary"
+    r"patients?|customers?|clients?|employees?|candidates?|applicants?|students?|tenants?"
+    r"|salary|payslip|nominee|guarantor|holder|beneficiary"
     r"|spouse|father|mother|insured|passenger|guest|resident"
 )
 # These name a person by themselves. A plain "name" also names a file or a product.
@@ -214,45 +214,66 @@ _NOT_PEOPLE = re.compile(
 )
 
 
-class _Table:
-    """The heading of each column, when the text is a table such as CSV."""
+class _Row(NamedTuple):
+    """One line of a table such as CSV, below its headings."""
+
+    start: int
+    end: int
+    sign: str
+    headings: tuple[str, ...]
+
+
+def _headings(line: str, below: str, first: bool) -> tuple[str, tuple[str, ...]] | None:
+    """Return the separator and the headings, when the line looks like the top of a table."""
+    if len(line) > 1000 or re.search(r"\d{3}", line):
+        return None
+    for sign in "\t|;,":
+        count = line.count(sign)
+        # One comma is in many sentences. At the start of a text it is more often a table.
+        if count >= (1 if first else 2) and below.count(sign) == count:
+            headings = tuple(line.split(sign))
+            if all(len(one.split()) <= 4 for one in headings):
+                return sign, headings
+    return None
+
+
+class _Tables:
+    """The tables in a text."""
 
     def __init__(self, text: str) -> None:
         self.text = text
-        self.names: list[str] = []
-        self.sign = ","
-        lines = text[:4000].lstrip("\n").split("\n", 2)
-        if len(lines) < 2:
-            return
-        for sign in "\t|;,":
-            count = lines[0].count(sign)
-            if count and lines[1].count(sign) == count and not re.search(r"\d{3}", lines[0]):
-                self.sign, self.names = sign, lines[0].split(sign)
-                return
+        self.rows: list[_Row] = []
+        lines, start = text.split("\n"), 0
+        top: tuple[str, tuple[str, ...]] | None = None
+        for i, line in enumerate(lines):
+            if top and line.count(top[0]) == len(top[1]) - 1:
+                self.rows.append(_Row(start, start + len(line), *top))
+            else:
+                below = lines[i + 1] if i + 1 < len(lines) else ""
+                top = _headings(line, below, not text[:start].strip("\n") if start < 5 else False)
+            start += len(line) + 1
+
+    def row(self, at: int) -> _Row | None:
+        """Return the row at a position, if it is in a table."""
+        i = bisect_right(self.rows, at, key=lambda row: row.start)
+        return self.rows[i - 1] if i and at < self.rows[i - 1].end else None
 
     def heading(self, at: int) -> str:
         """Return the heading above a position, or nothing."""
-        if not self.names:
-            return ""
-        start = self.text.rfind("\n", max(0, at - 2000), at) + 1
-        column = self.text.count(self.sign, start, at)
-        return self.names[column] if column < len(self.names) else ""
+        row = self.row(at)
+        return row.headings[self.text.count(row.sign, row.start, at)] if row else ""
 
-    def cells(self, headings: re.Pattern[str]) -> list[tuple[int, int]]:
-        """Return the places of all cells below a heading."""
-        wanted = [i for i, name in enumerate(self.names) if headings.match(name)]
-        found: list[tuple[int, int]] = []
-        if not wanted:
-            return found
-        start = self.text.find(self.names[0]) if self.names[0] else 0
-        start = self.text.find("\n", start) + 1
-        for line in self.text[start:].split("\n"):
-            cells = line.split(self.sign)
-            if len(cells) == len(self.names):
-                for i in wanted:
-                    begin = start + sum(len(cell) + 1 for cell in cells[:i])
-                    found.append((begin, begin + len(cells[i])))
-            start += len(line) + 1
+    def cells(self, headings: re.Pattern[str]) -> list[tuple[int, int, str]]:
+        """Return the places of all cells below a heading, with the heading."""
+        found = []
+        for row in self.rows:
+            start = row.start
+            for cell, name in zip(
+                self.text[row.start : row.end].split(row.sign), row.headings, strict=True
+            ):
+                if headings.match(name):
+                    found.append((start, start + len(cell), name))
+                start += len(cell) + 1
         return found
 
 
@@ -361,7 +382,7 @@ class _Look:
 
     def __init__(self, text: str) -> None:
         self.text = text
-        self.table = _Table(text)
+        self.tables = _Tables(text)
         self.found: list[Detail] = []
         self.places: dict[re.Pattern[str], list[tuple[int, int]]] = {}
 
@@ -370,7 +391,7 @@ class _Look:
         if words not in self.places:
             self.places[words] = [m.span() for m in words.finditer(self.text)]
         places = self.places[words]
-        if words.search(self.table.heading(start)):
+        if words.search(self.tables.heading(start)):
             return True
         at = bisect_right(places, (start, 0))
         if at and places[at - 1][0] >= start - 40:
@@ -482,13 +503,12 @@ class _Look:
         for m in _OF_A_PERSON.finditer(text):
             if not _NOT_PEOPLE.search(m.group("name")):
                 self.add("name", *m.span("name"), "words")
-        for start, end in self.table.cells(_NAME_HEADER):
-            heading = self.table.heading(start).strip(" \"'").lower()
+        for start, end, heading in self.tables.cells(_NAME_HEADER):
             m = _ONLY_NAME.fullmatch(text, start, end)
-            if m and (heading != "name" or details):
+            if m and (heading.strip(" \"'").lower() != "name" or details):
                 self.add("name", *m.span(1), "label")
         # Whole lines where possible, because the model reads half sentences badly.
-        places = [] if self.table.names else [(d.start, d.end) for d in details]
+        places = [(d.start, d.end) for d in details if not self.tables.row(d.start)]
         places += [m.span() for m in _PEOPLE_WORDS.finditer(text)]
         windows = []
         for start, end in places:

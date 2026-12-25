@@ -125,7 +125,19 @@ def test_a_table():
         "Priya Raman,9810012345,Pune,001122334455\n"
         "Daniel Okafor,9810012346,Goa,001122334456\n"
     )
-    assert [type for _, type in found(text)] == ["name", "phone", "account"] * 2
+    want = ["name", "phone", "account"] * 2
+    assert [type for _, type in found(text)] == want
+    assert [type for _, type in found(f"Hello all,\nhere is the list:\n\n{text}\nBye, x")] == want
+    markdown = "".join(f"| {line.replace(',', ' | ')} |\n" for line in text.splitlines())
+    assert [type for _, type in found(f"# List\n\n{markdown}")] == want
+
+
+def test_times_do_not_make_a_person():
+    # "ms" was once read as the title of a person.
+    report = PERSONAL.look(
+        Part("/x", "text", "Red River done in 12 ms, New York in 7 ms.\n" * 2000)
+    )
+    assert (report.found, report.complete) == ([], True)
 
 
 def test_places_in_a_long_text():
