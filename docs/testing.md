@@ -79,6 +79,7 @@ The last column says which module adds each command. A command exists only when 
 
 - On Linux, use `python3.11` instead of `py -3.11`.
 - The first command includes the comparison with Cedar, so it needs `scripts/get_cedar.py` once. The speed and the search for strange policies take a minute each and run by hand.
+- On Linux, an outgoing connection can take a port of Pharos by chance. `sudo sysctl -w net.ipv4.ip_local_reserved_ports=47600-47620` prevents it.
 - No virtual environment, on any machine (D-011).
 - `go test -race` needs a C compiler, so it runs in the automatic check on Linux.
 

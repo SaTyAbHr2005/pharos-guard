@@ -86,6 +86,7 @@ def run(step: tuple[str, list[str], Path]) -> tuple[str, bool, str, float]:
 
 def main() -> int:
     """Run the steps at the same time and report each one."""
+    sys.stdout.reconfigure(errors="replace")  # a Windows console cannot show every sign
     with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
         results = list(pool.map(run, steps()))
     for name, ok, output, seconds in results:
