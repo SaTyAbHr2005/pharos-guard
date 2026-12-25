@@ -25,14 +25,19 @@ from pharos_server.detect.base import Part  # noqa: E402
 Span = tuple[str, int, int]
 SECRET_TYPES = ("key", "password")
 MANY = 10**7
-# Program code that others wrote. Both lists are packages that the tests install anyway.
+# Program code that others wrote. A package that is not installed is left out, and the run says so.
 CODE = {
     "tune": ("json", "http", "email", "logging", "asyncio", "sqlite3", "urllib"),
     "calibrate": ("xml", "unittest", "importlib", "concurrent", "wsgiref"),
     "first": ("starlette", "uvicorn", "pydantic", "fastapi", "httpx", "sqlglot"),
-    "test": ("cryptography", "jwt", "anyio", "asyncpg", "nats", "tldextract"),
+    "second": ("cryptography", "jwt", "anyio", "asyncpg", "nats", "tldextract"),
+    "test": ("click", "yaml", "jinja2", "requests", "websockets", "httpcore"),
 }
-PACKAGES = {"jwt": "PyJWT", "nats": "nats-py"}  # where the package has another name
+PACKAGES = {
+    "jwt": "PyJWT",
+    "nats": "nats-py",
+    "yaml": "PyYAML",
+}  # where the package has another name
 
 
 def interval(right: int, total: int) -> tuple[float, float]:
@@ -219,7 +224,7 @@ def code(part: str) -> None:
             size, files = size + len(text), files + 1
             for type, _, _ in ours(text):
                 counts[type] += 1
-    others = CODE[part] if part in ("first", "test") else ()
+    others = CODE[part] if part in ("first", "second", "test") else ()
     names = [f"{p} {version(PACKAGES.get(p, p))}" for p in others if find_spec(p)]
     print(f"  {', '.join(names) or 'the standard library of Python ' + sys.version.split()[0]}")
     print(f"  {files} files, {size:,} characters. Findings: {dict(counts) or 'none'}")
@@ -240,10 +245,12 @@ def main() -> int:
     options = argparse.ArgumentParser(description=__doc__)
     options.add_argument("--part", choices=tuple(CODE), default="test")
     options.add_argument("--count", type=int, default=1700, help="texts of each group")
-    options.add_argument("--wrong", type=int, default=0, help="show so many errors (not for test)")
+    options.add_argument(
+        "--wrong", type=int, default=0, help="show so many errors (not for second and test)"
+    )
     chosen = options.parse_args()
     print("The texts were written by us. They are easier than real ones.")
-    if chosen.wrong and chosen.part != "test":
+    if chosen.wrong and chosen.part not in ("second", "test"):
         show(chosen.part, chosen.count, chosen.wrong)
     table(chosen.part, chosen.count)
     markings(chosen.part, 600)

@@ -23,7 +23,7 @@ Where the formats come from, all read on 24 December 2026:
 
 import logging
 import re
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from functools import cache
 from importlib.util import find_spec
 from typing import Any, NamedTuple
@@ -243,6 +243,7 @@ class _Tables:
     def __init__(self, text: str) -> None:
         self.text = text
         self.rows: list[_Row] = []
+        self._signs: tuple[int, list[int]] = (-1, [])  # of the row that was asked about last
         lines, start = text.split("\n"), 0
         top: tuple[str, tuple[str, ...]] | None = None
         for i, line in enumerate(lines):
@@ -261,7 +262,12 @@ class _Tables:
     def heading(self, at: int) -> str:
         """Return the heading above a position, or nothing."""
         row = self.row(at)
-        return row.headings[self.text.count(row.sign, row.start, at)] if row else ""
+        if row is None:
+            return ""
+        if row.start != self._signs[0]:  # a row can be long, and be asked about often
+            signs = re.finditer(re.escape(row.sign), self.text[row.start : row.end])
+            self._signs = row.start, [row.start + m.start() for m in signs]
+        return row.headings[bisect_left(self._signs[1], at)]
 
     def cells(self, headings: re.Pattern[str]) -> list[tuple[int, int, str]]:
         """Return the places of all cells below a heading, with the heading."""
@@ -377,6 +383,10 @@ def _digits(text: str) -> str:
     return "".join(str(int(c)) for c in text if c.isdigit())
 
 
+class _EnoughError(Exception):
+    """There are more details than an answer can hold."""
+
+
 class _Look:
     """One look at one text."""
 
@@ -410,6 +420,8 @@ class _Look:
         if at < len(self.found) and self.found[at].start < end:
             return
         self.found.insert(at, Detail(start, end, type, basis))
+        if len(self.found) > MAX_FOUND:
+            raise _EnoughError
 
     def numbers(self) -> None:
         """Find everything that has a fixed form."""
@@ -454,7 +466,9 @@ class _Look:
             end = _DOMAIN.match(text, at.end(), at.end() + 255).end()  # type: ignore[union-attr]
             # The slice is short, because Presidio's pattern is slow with long words.
             sign = at.group()
-            if start == at.start() or end == at.end() or _LOGIN.search(text, start - 80, start):
+            if start == at.start() or "." not in text[at.end() : end]:
+                continue
+            if _LOGIN.search(text, start - 80, start):
                 continue
             piece = text[start : at.start()] + "@" + text[at.end() : end]
             for first, last in _by_presidio(_EMAILS, "EMAIL_ADDRESS", piece):
@@ -566,12 +580,18 @@ class _Look:
 def details(
     text: str, *, names: bool = True, most: int = MAX_NAMES_TEXT
 ) -> tuple[list[Detail], bool]:
-    """Return the details in a text, in order, and whether all of it was read."""
+    """Return the details in a text, in order, and whether all of it was read.
+
+    It stops when there are more than an answer can hold. A long list of phone numbers would
+    otherwise take many seconds.
+    """
     look = _Look(text)
-    look.numbers()
-    look.contacts()
-    complete = look.names(most) if names else True
-    return look.found, complete
+    try:
+        look.numbers()
+        look.contacts()
+        return look.found, look.names(most) if names else True
+    except _EnoughError:
+        return look.found, False
 
 
 class PersonalData:

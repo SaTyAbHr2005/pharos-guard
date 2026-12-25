@@ -290,6 +290,7 @@ func addresses(text string, found []span) []span {
 // named finds the value in NAME=value, NAME: value and NAME => value.
 func named(text string, found []span) []span {
 	cookiesRead := 0
+	var long refused
 	for i := 0; ; {
 		next := strings.IndexAny(text[i:], "=:")
 		if next < 0 {
@@ -337,17 +338,32 @@ func named(text string, found []span) []span {
 			after++ // the default in ${NAME:-default}
 		}
 		v := valueAt(text, after)
-		if after > sep+1 && text[after-1] == '=' && !v.quoted && v.start > after {
-			continue // if token == x
+		compared := after > sep+1 && text[after-1] == '=' && !v.quoted && v.start > after // if token == x
+		typed := text[sep] == ':' && !v.quoted && strings.HasPrefix(text[v.end:], " = ")  // token: Token = x
+		if (compared || typed || !isSecret(name, text, v)) && !long.often(v) {
+			continue
 		}
-		if text[sep] == ':' && !v.quoted && strings.HasPrefix(text[v.end:], " = ") {
-			continue // token: Token = x
-		}
-		if isSecret(name, text, v) {
-			found = append(found, span{v.start, v.end, what})
-			i = max(i, v.end)
-		}
+		found = append(found, span{v.start, v.end, what})
+		i = max(i, v.end)
 	}
+}
+
+// refused counts how often a long value was read and then not taken. A name
+// inside such a value reads the rest of it once more, so token=x_token=x_token
+// and so on would take the square of its length. After a few times, the whole
+// value is hidden. That is the safe side, and no ordinary text looks like this.
+type refused struct{ until, times int }
+
+func (r *refused) often(v value) bool {
+	if v.end-v.start <= maxHarmless {
+		return false
+	}
+	if v.start >= r.until {
+		r.times = 0
+	}
+	r.until = max(r.until, v.end)
+	r.times++
+	return r.times > maxRefused
 }
 
 func telegram(text string, colon int) (span, bool) {
@@ -456,6 +472,7 @@ func options(text string, found []span) []span {
 	known.see(text)
 	watch := known != programs{}
 	read := 0
+	var long refused
 	for i := 0; ; {
 		next := strings.IndexByte(text[i:], '-')
 		if next < 0 {
@@ -489,7 +506,7 @@ func options(text string, found []span) []span {
 			}
 		}
 		v := valueAt(text, at)
-		if from, ok := o.secretIn(text[v.start:v.end], v.quoted); ok {
+		if from, ok := o.secretIn(text[v.start:v.end], v.quoted); ok || long.often(v) {
 			found = append(found, span{v.start + from, v.end, o.kind})
 			i = max(i, v.end)
 		}
