@@ -194,7 +194,8 @@ export function incidentProblem(status: number): string {
     return "The server did not allow this. Nobody changes an incident about themself, and only the security team may do it.";
   }
   if (status === 404) return "This incident is not there any more.";
-  if (status === 409) return "Something was added to this incident. Load the page again and look at it first.";
+  if (status === 409)
+    return "Something was added to this incident. Load the page again and look at it first.";
   if (status === 422) return "The server did not take this. Load the page again.";
   return AWAY;
 }
