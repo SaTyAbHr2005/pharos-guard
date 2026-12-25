@@ -47,7 +47,7 @@ A prefix, an underscore and a [ULID](https://github.com/ulid/spec).
 | `dev_` | Device | `apr_` | Approval |
 | `ses_` | Session | `inc_` | Incident |
 | `act_` | Action | `evd_` | Stored evidence |
-| `ver_` | Verdict | | |
+| `ver_` | Verdict | `rep_` | Report that a stop was wrong |
 
 - The IDs of a session and an action follow from the vendor's own IDs, when it has them. So every message about one session gives the same `session.id`, and the messages before and after one tool call share their `action_id`. All other IDs are new each time.
 - Standalone mode uses two fixed values: `ten_local` and `usr_local`.
@@ -1076,7 +1076,7 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
 
 `GET /reports` is for `pharos-security`. Filters: `status` (`open`, `closed` or `all`, and `open` when left out), `limit` (1 to 200, 50 when left out) and `cursor`. It answers `{ "reports", "policies", "next_cursor" }`, newest first. A report is `{ "report_id", "at", "user": { "id", "name" }, "session_id", "action_id", "policy_ids", "reason_code", "tool", "note", "status", "result", "closed_at" }`. It holds no preview. To see the action, the session has to be opened with a reason, as always. `policies` is `[{ "policy_id", "open" }]`, most first, at most 20. Nothing is counted for each person.
 
-`PATCH /reports/{id}` is for `pharos-security`. It takes `{ "result" }` with `policy_changed`, `stop_was_right` or `other`, closes the report and answers it. It is written to `access_log`.
+`PATCH /reports/{id}` is for `pharos-security`. It takes `{ "result" }` with `policy_changed`, `stop_was_right` or `other`, closes the report and answers it. Reading the list and closing a report are written to `access_log`.
 
 `GET /sessions/{id}` has the field `reports`: `{ "<action_id>": { "report_id", "status", "result", "at" } }`, with the reports of the caller. It is empty for a session of somebody else.
 

@@ -39,6 +39,7 @@ ON CONFLICT (tenant_id, session_id, user_id) DO UPDATE SET
     stopped = old.stopped OR excluded.stopped,
     labels = ARRAY(SELECT DISTINCT unnest(old.labels || excluded.labels) ORDER BY 1)"""
 
+_FORGET_REPORTS = "DELETE FROM reports WHERE tenant_id = $1 AND at <= now() - interval '180 days'"
 _SAVE_LEVEL = """
 INSERT INTO connectors AS old (tenant_id, device_id, connector, protection_level, changed_at)
 VALUES ($1, $2, $3, $4, $5)
@@ -108,6 +109,8 @@ class Worker:
                 async with self._database.company(tenant_id) as connection:
                     await connection.executemany(_SAVE, rows)
                     await connection.executemany(_SAVE_LEVEL, changes)
+                    # The API does the same, but only when somebody uses the reports.
+                    await connection.execute(_FORGET_REPORTS, tenant_id)
 
 
 def summaries(events: list[dict[str, Any]]) -> list[tuple]:

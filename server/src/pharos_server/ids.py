@@ -10,7 +10,7 @@ import time
 _ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"  # Crockford base 32: no I, L, O or U
 _MAX_UNIX_MS = 2**48 - 1
 
-PREFIXES = ("ten", "usr", "dev", "ses", "act", "ver", "evt", "fnd", "apr", "inc", "evd")
+PREFIXES = ("ten", "usr", "dev", "ses", "act", "ver", "evt", "fnd", "apr", "inc", "evd", "rep")
 
 # The fixed IDs of standalone mode.
 LOCAL_TENANT = "ten_local"

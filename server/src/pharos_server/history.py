@@ -62,6 +62,15 @@ AND device_id = {device_id:String} AND user_id = {user_id:String}
 AND (device_sequence, event_id) >= ({first:UInt64}, {first_id:String})
 AND (device_sequence, event_id) <= ({last:UInt64}, {last_id:String})
 ORDER BY device_sequence, event_id LIMIT {most:UInt32}"""
+# A few fields of each event of one action, because an event can be large.
+_ACTION = """
+SELECT event_type, JSONExtractRaw(body, 'verdict') AS verdict, JSONExtractRaw(body, 'tool') AS tool
+FROM pharos.events FINAL
+WHERE tenant_id = {tenant_id:String} AND session_id = {session_id:String}
+AND user_id = {user_id:String}
+AND event_type IN ('prompt_submitted', 'action_decided', 'action_finished')
+AND JSONExtractString(body, 'action_id') = {action_id:String}
+ORDER BY occurred_at, device_sequence LIMIT 100"""
 # Every number counts once, so doubles do not matter here.
 _NUMBERS = """
 SELECT uniqExact(device_sequence) AS found FROM pharos.events
@@ -183,6 +192,20 @@ class History:
         for events in sorted((one for one in parts if one), key=lambda one: one[0]["occurred_at"]):
             found.events.extend(events)
         return found
+
+    async def action(
+        self, tenant_id: str, session_id: str, user_id: str, action_id: str
+    ) -> list[dict[str, Any]]:
+        """Return the type, the verdict and the tool of each event of one action or message."""
+        who = {"session_id": session_id, "user_id": user_id, "action_id": action_id}
+        return [
+            {
+                "event_type": row["event_type"],
+                "verdict": json.loads(row["verdict"] or "null"),
+                "tool": json.loads(row["tool"] or "null"),
+            }
+            for row in await self.find(tenant_id, _ACTION, **who)
+        ]
 
     async def check(self) -> None:
         """Fail when ClickHouse does not answer."""

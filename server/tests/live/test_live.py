@@ -283,7 +283,7 @@ def test_the_list(people):
 # Separation
 
 
-def attempts(company, device, session):
+def attempts(company, device, session, action_id, report_id):
     """How somebody from another company could try each endpoint on this one."""
     return {
         "GET /health/live": None,  # these three say nothing about a company
@@ -317,6 +317,19 @@ def attempts(company, device, session):
             },
             timeout=20,
         ),
+        "POST /api/v1/reports": lambda p: httpx.post(
+            p.server.url + "/api/v1/reports",
+            json={"session_id": session, "action_id": action_id},
+            headers={"Authorization": f"Bearer {p.token}"},
+            timeout=20,
+        ),
+        "GET /api/v1/reports": lambda p: p.get("/api/v1/reports", status="all"),
+        "PATCH /api/v1/reports/{report_id}": lambda p: httpx.patch(
+            f"{p.server.url}/api/v1/reports/{report_id}",
+            json={"result": "other"},
+            headers={"Authorization": f"Bearer {p.token}"},
+            timeout=20,
+        ),
         "GET /api/v1/me": lambda p: p.get("/api/v1/me"),
         "GET /api/v1/overview": lambda p: p.get("/api/v1/overview"),
         "GET /api/v1/agents": lambda p: p.get("/api/v1/agents"),
@@ -326,6 +339,7 @@ def attempts(company, device, session):
 
 
 OWN = {"GET /api/v1/me", "GET /api/v1/overview", "GET /api/v1/agents", "GET /api/v1/files"}
+OWN |= {"GET /api/v1/reports"}
 
 
 def company_of(person):
@@ -356,11 +370,20 @@ def endpoints():
 def test_no_endpoint_shows_another_company(server, people):
     device, session = people["priya"].enroll(), new_id("ses")
     mark = "only for acme"
-    action = device.action(session, mark)
+    action = device.action(session, mark, "deny")
     action["agent"] = {**action["agent"], "product": mark}
     device.send([action])
     story(people["priya"], session, 1)
-    tries = attempts(device.tenant_id, device, session)
+    sql("DELETE FROM reports")  # a person can only send some of them each day
+    made = httpx.post(
+        server.url + "/api/v1/reports",
+        json={"session_id": session, "action_id": action["action_id"], "note": mark},
+        headers={"Authorization": f"Bearer {people['priya'].token}"},
+        timeout=20,
+    )
+    assert made.status_code == 201, made.text
+    report_id = made.json()["report_id"]
+    tries = attempts(device.tenant_id, device, session, action["action_id"], report_id)
     # A new endpoint without an entry above fails here.
     assert set(tries) == endpoints()
     for name, attempt in tries.items():
@@ -376,7 +399,9 @@ def test_no_endpoint_shows_another_company(server, people):
             "sessions": [],
             "next_cursor": None,
         }, name
-    assert len(story(people["priya"], session, 1)["steps"]) == 1  # the forged one is not there
+    found = story(people["priya"], session, 1)
+    assert len(found["steps"]) == 1  # the forged one is not there
+    assert found["reports"] == {action["action_id"]: made.json()}  # and nobody closed the report
     listed = people["gita"].get("/api/v1/sessions", limit=200).json()["sessions"]
     assert device.user_id not in {one["user"]["id"] for one in listed}
 
@@ -404,7 +429,7 @@ def test_the_databases_separate_companies_by_themselves(server, people):
     story(people["priya"], session, 1)
     api = dev.environment("api")
     tables = ["tenants", "users", "devices", "sessions", "bundles", "incidents", "sequence_events"]
-    tables += ["registered_files", "file_fingerprints"]
+    tables += ["registered_files", "file_fingerprints", "reports"]
 
     async def ask():
         connection = await asyncpg.connect(api["PHAROS_DATABASE_URL"])
@@ -422,6 +447,7 @@ def test_the_databases_separate_companies_by_themselves(server, people):
                 "DELETE FROM users",
                 "DELETE FROM incidents",
                 "UPDATE incidents SET user_id = 'x'",
+                "UPDATE reports SET user_id = 'x'",
                 "UPDATE bundles SET envelope = 'x'",
                 "UPDATE devices SET revoked_at = NULL",
                 "INSERT INTO tenants VALUES ('ten_x', 'x', 'x', 'x', 'x')",

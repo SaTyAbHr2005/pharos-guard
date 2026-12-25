@@ -24,7 +24,7 @@ const (
 )
 
 var (
-	prefixes = []string{"ten", "usr", "dev", "ses", "act", "ver", "evt", "fnd", "apr", "inc", "evd"}
+	prefixes = []string{"ten", "usr", "dev", "ses", "act", "ver", "evt", "fnd", "apr", "inc", "evd", "rep"}
 	// \z is the very end of the text. The first character is at most 7,
 	// because 26 characters could otherwise hold more than 128 bits.
 	pattern = regexp.MustCompile(`\A(` + strings.Join(prefixes, "|") + `)_[0-7][0-9A-HJKMNP-TV-Z]{25}\z`)

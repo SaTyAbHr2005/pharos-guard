@@ -22,6 +22,7 @@ _COLUMNS = """session.session_id, session.parent_session_id, session.user_id, pe
     session.device_ids, session.agent, session.started_at, session.last_event_at, session.ended_at,
     session.stopped, session.labels"""
 _FROM = "FROM sessions AS session JOIN users AS person USING (tenant_id, user_id)"
+REPORT_KEPT = "at > now() - interval '180 days'"  # an older one is deleted
 
 
 @router.get("/sessions")
@@ -43,10 +44,10 @@ async def list_sessions(
         if user_id not in (None, person.user_id):
             raise HTTPException(403, "You can only see your own sessions.")
         user_id = person.user_id
-    last_at, last_id, last_user = _list_cursor(cursor)
+    last_at, last_id, last_user = list_cursor(cursor)
     async with outside.database.company(person.tenant_id) as connection:
         if everybody:
-            await _write_down(connection, person, "list_sessions")
+            await write_down(connection, person, "list_sessions")
         rows = await connection.fetch(
             f"""SELECT {_COLUMNS} {_FROM}
                 WHERE session.tenant_id = $1
@@ -76,7 +77,7 @@ async def list_sessions(
     rows = rows[:limit]
     return {
         "sessions": [_session(row) for row in rows],
-        "next_cursor": _write_cursor(*_place(rows[-1])) if more else None,
+        "next_cursor": write_cursor(*_place(rows[-1])) if more else None,
     }
 
 
@@ -107,7 +108,7 @@ async def show_session(
             if len(rows) > 1:
                 raise HTTPException(409, "Several people have this session. Name one: user_id.")
             opened = (session_id, rows[0]["user_id"], _reason(request))
-            await _write_down(connection, person, "open_session", *opened)
+            await write_down(connection, person, "open_session", *opened)
     row = (own or rows)[0]
     found = await outside.history.session(
         person.tenant_id, session_id, row["user_id"], after, limit
@@ -120,6 +121,11 @@ async def show_session(
             person.tenant_id,
             sorted({one for step in steps for one in step["policy_ids"]}),
         )
+        reports = (
+            await _own_reports(connection, person.tenant_id, person.user_id, session_id)
+            if own
+            else {}
+        )
     return {
         "session": _session(row),
         "steps": steps,
@@ -127,9 +133,34 @@ async def show_session(
             one["policy_id"]: {name: one[name] for name in ("title", "what", "why", "next")}
             for one in words
         },
+        "reports": reports,
         "events_missing": found.missing,
         "truncated": found.next is not None,
-        "next_cursor": _write_cursor(*found.next) if found.next else None,
+        "next_cursor": write_cursor(*found.next) if found.next else None,
+    }
+
+
+async def _own_reports(
+    connection: Any, tenant_id: str, user_id: str, session_id: str
+) -> dict[str, Any]:
+    """Return what a person reported in one of their own sessions, by the ID of the action."""
+    rows = await connection.fetch(
+        f"""SELECT action_id, report_id, result, at FROM reports
+            WHERE tenant_id = $1 AND user_id = $2 AND session_id = $3 AND {REPORT_KEPT}""",  # noqa: S608
+        tenant_id,
+        user_id,
+        session_id,
+    )
+    return {row["action_id"]: short_report(row) for row in rows}
+
+
+def short_report(row: Any) -> dict[str, Any]:
+    """Return what the person who made a report sees of it."""
+    return {
+        "report_id": row["report_id"],
+        "status": "closed" if row["result"] else "open",
+        "result": row["result"],
+        "at": write_time(row["at"]),
     }
 
 
@@ -143,7 +174,7 @@ def _reason(request: Request) -> str:
     return reason
 
 
-async def _write_down(
+async def write_down(
     connection: Any,
     person: Person,
     action: str,
@@ -188,7 +219,7 @@ def _place(row: Any) -> tuple[str, str, str]:
     return row["last_event_at"].isoformat(), row["session_id"], row["user_id"]
 
 
-def _write_cursor(*parts: Any) -> str:
+def write_cursor(*parts: Any) -> str:
     return base64.urlsafe_b64encode(" ".join(map(str, parts)).encode()).decode()
 
 
@@ -202,7 +233,7 @@ def _read_cursor(cursor: str) -> list[str]:
         raise HTTPException(422, "The cursor is not valid.") from None
 
 
-def _list_cursor(cursor: str | None) -> tuple[datetime | None, str | None, str | None]:
+def list_cursor(cursor: str | None) -> tuple[datetime | None, str | None, str | None]:
     if cursor is None:
         return None, None, None
     moment, session_id, user_id = _read_cursor(cursor)
