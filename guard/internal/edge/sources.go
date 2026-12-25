@@ -100,8 +100,20 @@ func (e *Edge) withSources(now *rules, agent contracts.Agent, tool contracts.Too
 			}
 		}
 	}
+	// That is only true for what is sent. A delete in the same action can come from
+	// the answer.
+	if slices.ContainsFunc(effects, func(effect contracts.Effect) bool { return slices.Contains(risky, effect.Type) }) {
+		for i, effect := range effects {
+			if effect.Type == "fetch_external" {
+				effects[i].Target.Labels = union(effect.Target.Labels, []string{"untrusted_content"})
+			}
+		}
+	}
 	return effects
 }
+
+// risky are the effects that need a yes after outside content.
+var risky = []string{"delete", "change_permissions", "install_package", "spend", "change_persistence"}
 
 // moves says whether a tool writes and deletes. It can move a file, and that
 // carries the content along like reading it.
