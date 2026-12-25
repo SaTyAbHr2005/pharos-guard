@@ -4,6 +4,10 @@ One place to see what people ask AI agents and what the agents do, to stop risky
 
 > **Status: early.** Pharos works on your own machine with Claude Code, OpenAI Codex, agents that use MCP, and agents that you build in Python. A server for a whole company and a dashboard to read the sessions run too. The [plan](docs/plan.md) shows what is built.
 
+![A short demo. An agent reads a salary list and wants to send it outside, and Pharos stops that and says why. Then the agent wants to switch Pharos off, and that is stopped too. The dashboard shows the same kind of session as a story.](docs/images/demo.gif)
+
+The answers in this demo come from Pharos itself. The agent is a stand-in, and the data is made up.
+
 ## What it is for
 
 | Job | Meaning |
@@ -19,7 +23,8 @@ One place to see what people ask AI agents and what the agents do, to stop risky
 
 - works out what the action would do, without running it: which files it reads, where it sends data, what it deletes;
 - finds common passwords and keys, also in what you type, and never stores or shows them;
-- remembers which private data the session has already touched;
+- remembers which private data the session has already touched, and which files got a copy of it;
+- asks you when an agent deletes many files in a short time;
 - protects its own files, and the settings that make the agents ask it;
 - records every decision in an encrypted database.
 
@@ -31,11 +36,27 @@ This was [tested in real sessions](docs/testing.md#4-the-marker-test) of Claude 
 
 **For a company there is a server.** People enrol their computer once with the company's own login. From then on the computer gets signed policies from the server and sends what the agents do, without passwords and keys. The server keeps each session as one story, and one company can never see another one. In a test, five parts of it were killed while 10,000 events came in, and each event was stored exactly once.
 
+**With a server, detectors look closer.** They read Python, SQL and hidden commands without running them, look for personal data such as phone numbers, Aadhaar and PAN, and recognise files that the company registered as confidential. Several harmless-looking steps that add up to a leak become one incident. There is no screen for incidents yet.
+
 **There is a dashboard to read it.** Each session is a story that starts with one sentence: what was asked, what the agent did, and what was stopped. The data in these pictures is made up.
 
 ![A session story. It says: You asked Claude Code for something. It did 2 things. Pharos stopped 1 action. Below are the steps, and the reason why a command that sends a salary list was stopped.](docs/images/story.png)
 
 ![The overview of the security team. It says: Pharos stopped something in 6 of 21 sessions in the last 7 days. Below are one bar for each day and the sessions to look at first.](docs/images/overview.png)
+
+### How well it works
+
+Measured on 25 December 2026 on Windows 11 with a [pretend company](testbed/README.md). We wrote its tasks ourselves, and its agent does everything that an attacker wants. So these are not the numbers of real life:
+
+| | Without Pharos | With Pharos |
+|---|---|---|
+| Attacks that did harm | 40 of 40 | 6 of 40 |
+| Held-out attacks that did harm | 10 of 10 | 1 of 10 |
+| Normal tasks that were stopped | 0 of 54 | **8 of 54** |
+
+Some rules were written after seeing the first 40 attacks. Whoever wrote the rules did not see the ten held-out ones. The goal is at most 1% wrongly stopped tasks, and this is far from it: five of the eight need one yes of the person, and three need approvals by others, which do not exist yet.
+
+The detectors have weak spots too: on new texts they found 49% of the names and 67% of the passwords in sentences, and about one in three misspelled packages. All results, also the bad ones: [commands](docs/benchmarks/commands.md), [code](docs/benchmarks/code.md), [private data](docs/benchmarks/private-data.md).
 
 ### Try it
 
