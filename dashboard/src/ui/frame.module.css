@@ -61,6 +61,10 @@
   line-height: 1.25rem;
   text-align: center;
 }
+/* Six places need two rows of three. With large text there are more rows. */
+.bar[data-many] .place {
+  flex: 1 1 30%;
+}
 .place:hover {
   color: var(--ink);
 }
@@ -143,7 +147,18 @@
   box-sizing: border-box;
 }
 
+/* What is at the end of a page is never behind the bar. */
+.frame:has(.bar[data-many]) .main {
+  padding-bottom: 11rem;
+}
+
 @media (min-width: 640px) {
+  .bar[data-many] .place {
+    flex: none;
+  }
+  .frame:has(.bar[data-many]) .main {
+    padding-bottom: 5rem;
+  }
   .frame {
     grid-template-rows: auto auto 1fr;
   }

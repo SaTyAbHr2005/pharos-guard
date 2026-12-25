@@ -21,12 +21,25 @@ from ..chat.web import web_client
 from ..database import Database
 from ..detect.service import DetectorService, orders_service
 from ..envelopes import ServerKeys, read_keys
+from ..evidence import open_evidence
 from ..files import Files
 from ..history import History, HistoryError
 from ..queue import Queue, QueueError
 from ..settings import Settings, read_settings
 from ..signin import LoginServiceError, NotSignedIn, SignIn
-from . import approvals, chat, detect, devices, files, overview, reports, sessions
+from . import (
+    approvals,
+    chat,
+    detect,
+    devices,
+    evidence,
+    files,
+    incidents,
+    overview,
+    reports,
+    sessions,
+    stops,
+)
 
 _log = logging.getLogger("pharos.api")
 _CHECK_TIME = 3.0
@@ -44,6 +57,7 @@ class Services:
         self.orders = orders_service(settings.orders_model) if settings.orders_model else None
         self.database = Database(settings.database_url)
         self.files = Files(self.database, settings.fingerprint_secret)
+        self.evidence = open_evidence(settings, self.database)
         self.queue = Queue(settings.nats_url, settings.nats_user, settings.nats_password)
         self.history = History(
             settings.clickhouse_url, settings.clickhouse_user, settings.clickhouse_password
@@ -64,6 +78,8 @@ class Services:
         await self.detectors.close()
         if self.orders:
             await self.orders.close()
+        if self.evidence:
+            await self.evidence.close()
         await self.queue.close()
         await self.history.close()
         await self._web.aclose()
@@ -104,6 +120,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(reports.router, prefix="/api/v1")
     app.include_router(approvals.router, prefix="/api/v1")
     app.include_router(chat.router, prefix="/api/v1")
+    app.include_router(incidents.router, prefix="/api/v1")
+    app.include_router(stops.router, prefix="/api/v1")
+    app.include_router(evidence.router, prefix="/api/v1")
 
     @app.get("/health/live")
     async def live() -> dict[str, str]:

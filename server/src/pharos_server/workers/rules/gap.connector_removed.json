@@ -1,0 +1,15 @@
+{
+  "format": 2,
+  "id": "gap.connector_removed",
+  "version": 1,
+  "title": "An agent on a device is less protected than before",
+  "why": "A connector was removed, or its protection level fell. A person who removes it on purpose looks the same as an attack, so ask this person first.",
+  "severity": "medium",
+  "within_minutes": 1440,
+  "steps": [
+    {
+      "says": "A connector was removed, or its level fell",
+      "device": ["connector_removed"]
+    }
+  ]
+}

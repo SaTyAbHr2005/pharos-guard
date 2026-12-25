@@ -11,7 +11,7 @@ What each agent really lets an outside program see and stop. **Vendor field name
 | **Summary** | Seen only in a shortened copy of the page | No. Open the page first, then change the mark |
 | **Unknown** | The page does not say | No. Test it, then record the result |
 
-Everything below was read on **23 December 2026** and is **Verified** unless a line says otherwise. Sections 3 and 4 were read again on 24 December 2026. Section 13 was read on 25 December 2026. Tested facts are only in sections 3 and 4 and in the LangChain part of section 11.
+Everything below was read on **23 December 2026** and is **Verified** unless a line says otherwise. Sections 3 and 4 were read again on 24 December 2026. Sections 13 and 14 were read on 25 December 2026. Tested facts are only in sections 3 and 4 and in the LangChain part of section 11.
 
 Vendors change these formats often. Before starting a connector module, open its source page again and update this file first.
 
@@ -615,3 +615,51 @@ Slack and Microsoft Teams are no agents. Pharos sends messages about approvals t
 | Answer | A Logic Apps workflow without a "Response" action answers 202 right away. So 202 says that the workflow started, not that somebody sees the card. That the workflows of Teams do the same is **not written on the pages that were read** | Callable workflows, F-18 |
 | Errors with status 200 | The old connectors could answer 200 with "Microsoft Teams endpoint returned HTTP error 429" in the text. Pharos counts this as an error | Sending cards |
 | Changing a message | No page that was read says how. So a card stays as it is after a decision | |
+
+## 14. Object store
+
+No agent either. Evidence is kept in a store that speaks S3 (M20, D-065). Every line was read on **25 December 2026** and is **Verified**, unless it says otherwise. The code is `server/src/pharos_server/objects.py`.
+
+**Not tested with a running store yet.** The client was tested with the published signatures and a simulator. The settings of the container were read in the documentation and the source code. `server/tests/live/test_live_evidence.py` tests both.
+
+### S3: signing a request
+
+Source: [Signature calculations for the Authorization header](https://docs.aws.amazon.com/AmazonS3/latest/developerguide/sig-v4-header-based-auth.html).
+
+| Topic | Fact |
+|---|---|
+| Canonical request | Method, URI, query, headers, signed headers and payload hash, with a line break between them. Each header is `name:value` and a line break, so an empty line follows the last one |
+| URI and query | Every byte is encoded except `A-Z a-z 0-9 - . _ ~`, with upper-case `%1A`. `/` stays in the name of an object only. The path is not normalised. Query names are sorted after encoding, and one without a value gets `name=` |
+| Headers | Lower-case names, sorted, values without spaces at the ends. `host` and all `x-amz-*` have to be signed. Signing all headers is advised |
+| Payload hash | `x-amz-content-sha256` is required: the SHA-256 of the body in hexadecimal, of an empty text when there is no body. `UNSIGNED-PAYLOAD` is possible, and Pharos does not use it |
+| String to sign | `AWS4-HMAC-SHA256`, the time as `20130524T000000Z`, the scope `<date>/<region>/s3/aws4_request` and the SHA-256 of the canonical request, with line breaks between them |
+| Key | HMAC-SHA256 four times: `AWS4` and the secret with the date, then the region, then `s3`, then `aws4_request` |
+| Header | `AWS4-HMAC-SHA256 Credential=<key>/<scope>,SignedHeaders=<a;b>,Signature=<hexadecimal>` |
+| Examples | Four, with all values: GET and PUT of an object, GET of the lifecycle, and a list. A test uses all four |
+| Deleting | [DeleteObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html) answers 204 |
+
+### SeaweedFS 4.59
+
+"Source" means the source code at the tag [4.59](https://github.com/seaweedfs/seaweedfs/tree/4.59).
+
+| Topic | Fact | Where |
+|---|---|---|
+| Image | `chrislusf/seaweedfs:4.59`, index `sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef`. Released on 21 December 2026 | Docker Hub, [release](https://github.com/seaweedfs/seaweedfs/releases/tag/4.59) |
+| One container | `server -s3` starts master, volume server, filer and S3 together, with the data in `/data` | [Wiki](https://github.com/seaweedfs/seaweedfs/wiki/Amazon-S3-API), `docker/entrypoint.sh` |
+| User | Started as root, the image changes to the user `seaweed` (1000). Started as another user, it skips that step | `docker/entrypoint.sh` |
+| Addresses | `-ip.bind` is for all parts, and `-s3.ip.bind` only for S3. So with 127.0.0.1 for the first, master, volume server and filer listen inside of the container only | Source, `weed/command/server.go` |
+| Ports of S3 | 8333. The Iceberg (8181) and Lance (9101) ports are off with `-s3.port.iceberg=0` and `-s3.port.lance=0` | The same |
+| The gRPC port of S3 | 10000 more than the S3 port, so 18333. It uses the address of S3. **No setting was found that switches it off or gives it an address of its own** | Source, `weed/command/s3.go` |
+| Access key | `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` make one key with all rights, when there is no other configuration. Without any key, everybody may do everything | [Wiki](https://github.com/seaweedfs/seaweedfs/wiki/S3-Credentials) |
+| Admin secret | `WEED_JWT_FILER_SIGNING_KEY` stands for `jwt.filer_signing.key` | Source, `scaffold/security.toml` |
+| Statistics | It sends anonymous statistics to its makers, unless `-master.telemetry=false` is set | Source, `weed/command/server.go` |
+| Health | `GET /healthz` on the S3 port | Source, `weed/s3api/s3api_server.go` |
+
+### The advisories of 9 November 2026
+
+| Advisory | What | What Pharos sets |
+|---|---|---|
+| [GHSA-g96f-g546-47xf](https://github.com/seaweedfs/seaweedfs/security/advisories/GHSA-g96f-g546-47xf), high, up to 4.47 | Without an admin secret, everybody who reaches the gRPC port of S3 can add a key with all rights | `WEED_JWT_FILER_SIGNING_KEY`, a network with only the programs that need the store, and no published port. The advisory names no fixed version. In the source code of 4.59, the port refuses other computers when there is no secret |
+| [GHSA-25hp-4mw7-9c75](https://github.com/seaweedfs/seaweedfs/security/advisories/GHSA-25hp-4mw7-9c75), critical, from 4.34 | The interfaces for tables let requests in without a key, when an admin secret is set and `-s3.iam` is on, which is the default | `-s3.iam=false`, and the ports of Iceberg and Lance are off. No fixed version is named here either. In the source code of 4.59, a wrong signature is refused |
+
+What is left: port 18333 can be reached by the API, the worker, Keycloak and the dashboard, because the API shares the address of Keycloak. It needs the admin secret, which only the store has.

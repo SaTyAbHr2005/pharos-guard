@@ -5,6 +5,7 @@ import {
   type Answer,
   getMe,
   getSessions,
+  getStops,
   getStory,
   type Me,
   type Step,
@@ -12,7 +13,7 @@ import {
 } from "@/server/api";
 import { open } from "@/server/cookies";
 import { one, zone } from "@/server/person";
-import { entries, sentence } from "@/story";
+import { entries, sentence, stoppedByTeam } from "@/story";
 import { plain } from "@/text";
 import { clock, exact, length, weekday } from "@/time";
 import { Hostile } from "@/ui/hostile";
@@ -22,6 +23,7 @@ import { Sentence } from "@/ui/sentence";
 import large from "@/ui/sentence.module.css";
 import { StoryEntry } from "@/ui/story-entry";
 import { agentName, canReport, count, labelName, resultWords, stateOf, titleOf } from "@/words";
+import { StopSwitch } from "../../stops/switch";
 import css from "./page.module.css";
 import { ReasonForm } from "./reason";
 import { WrongForm } from "./wrong";
@@ -83,6 +85,10 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
       {wrong(step)}
     </>
   );
+  const security = me.value.roles.includes("pharos-security");
+  const stops = security ? await getStops() : null;
+  const { user: person, agent } = session;
+  const told = own && !story.truncated && stoppedByTeam(steps);
   const more = new URLSearchParams({
     ...(user && { user }),
     ...(story.next_cursor && { cursor: story.next_cursor }),
@@ -99,6 +105,37 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
           {cursor && ", a later part"}
         </nav>
         <Sentence parts={sentence(story, who, story.truncated || Boolean(cursor))} />
+        {told && (
+          <div className={css.stopped}>
+            <p>
+              <strong>The security team stopped this session.</strong>
+            </p>
+            <p>Nothing more runs in it. Ask the security team. Only they can let it go on.</p>
+          </div>
+        )}
+        {stops?.ok && (
+          <section className={css.switches} aria-label="Stop it">
+            {[
+              { kind: "session" as const, session: session.id, user: person.id },
+              { kind: "agent" as const, agent, user: person.id },
+            ].map((target) => (
+              <StopSwitch
+                key={target.kind}
+                target={target}
+                name={person.name}
+                stops={stops.value}
+                me={me.value}
+                zoneName={zoneName}
+              />
+            ))}
+          </section>
+        )}
+        {stops && !stops.ok && (
+          <p className="small quiet">
+            The stops could not be loaded, so nothing can be stopped here right now. Load the page
+            again.
+          </p>
+        )}
       </header>
 
       <div className={css.story}>

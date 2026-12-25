@@ -1,0 +1,115 @@
+.page {
+  display: grid;
+  gap: 2.5rem;
+  max-width: 47.5rem;
+  overflow-wrap: anywhere;
+}
+.switch {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.page p + .switch {
+  margin-top: 0.5rem;
+}
+.told:empty {
+  display: none;
+}
+/* Quiet, because it is serious: nobody should press it by the way. */
+.switch > details > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 0.875rem;
+  list-style: none;
+  cursor: pointer;
+}
+.switch > details > summary::-webkit-details-marker {
+  display: none;
+}
+.switch > details > summary:hover {
+  background: var(--sunken);
+}
+.switch form {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 34rem;
+  margin-top: 0.75rem;
+}
+/* With large text, a long name needs two lines. */
+.switch button {
+  max-width: 100%;
+  height: auto;
+  min-height: 2rem;
+  white-space: normal;
+}
+.serious button {
+  background: var(--stopped);
+  color: var(--surface);
+}
+.switch[aria-busy="true"] button {
+  opacity: 0.6;
+}
+.holds {
+  display: flex;
+  gap: 0.4rem;
+}
+.holds svg {
+  flex: none;
+  margin-top: 0.15rem;
+  color: var(--stopped);
+}
+.reason {
+  margin: 0.15rem 0 0.35rem;
+  padding-left: 0.9rem;
+  border-left: 2px solid var(--line);
+  white-space: pre-wrap;
+}
+.stop {
+  display: grid;
+  gap: 0.35rem;
+  padding: 1.25rem 0;
+  border-bottom: 1px solid var(--hair);
+}
+.stop h3 {
+  font-family: inherit;
+  font-size: 1rem;
+  font-stretch: inherit;
+}
+.all {
+  margin: 0.75rem 0;
+  padding: 1.25rem;
+  border: 1px solid var(--stopped);
+  border-radius: 10px;
+  background: var(--stopped-bg);
+}
+.all .big {
+  color: var(--stopped);
+  font-family: var(--font-title), sans-serif;
+  font-stretch: 112%;
+  font-weight: 600;
+  font-size: clamp(1.75rem, 4.6vw, 2.5rem);
+  line-height: 1.16;
+}
+/* The quiet ink is a little too light on this background with small text. */
+.all :global(.quiet) {
+  color: var(--ink);
+}
+.choice {
+  display: grid;
+  gap: 0.35rem;
+}
+.choice select {
+  max-width: 100%;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}

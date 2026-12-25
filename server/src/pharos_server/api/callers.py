@@ -3,6 +3,7 @@
 import asyncio
 from datetime import UTC, datetime
 from typing import Annotated, Any
+from urllib.parse import unquote
 
 from fastapi import Depends, Request
 from starlette.exceptions import HTTPException
@@ -58,6 +59,17 @@ FromDevice = Annotated[Device, Depends(_device)]
 def write_time(moment: datetime) -> str:
     """Write a time as every message of Pharos does."""
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def read_reason(request: Request) -> str:
+    """Return why somebody wants to see what belongs to another person."""
+    try:
+        reason = unquote(request.headers.get("pharos-reason", ""), errors="strict").strip()
+    except UnicodeDecodeError:
+        reason = ""
+    if not 10 <= len(reason) <= 300 or not reason.isprintable():
+        raise HTTPException(403, "Say why, in the header Pharos-Reason with 10 to 300 characters.")
+    return reason
 
 
 async def read_body(request: Request, limit: int) -> bytes:

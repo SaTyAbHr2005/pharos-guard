@@ -9,6 +9,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.exceptions import HTTPException
 
+from .. import orders
 from ..contracts import (
     ContractError,
     DeviceId,
@@ -137,15 +138,12 @@ async def add_events(request: Request, device: FromDevice, outside: Services) ->
         version = await connection.fetchval(
             "SELECT max(bundle_version) FROM bundles WHERE tenant_id = $1", device.tenant_id
         )
-        await connection.execute(
-            "UPDATE devices SET last_seen_at = now() WHERE tenant_id = $1 AND device_id = $2",
-            device.tenant_id,
-            device.device_id,
-        )
+        wanted = await orders.collect(connection, device)
     return {
         "accepted": len(batch.events),
         "bundle_version": version or 0,
         "groups": list(device.groups),
+        "orders": orders.sign(outside.keys, wanted),
     }
 
 

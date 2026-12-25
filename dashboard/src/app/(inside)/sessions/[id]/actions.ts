@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getMe, type OwnReport, sendReport } from "@/server/api";
 import { cookieOptions, seal } from "@/server/cookies";
-import { hasHidden } from "@/text";
+import { hasHidden, readReason } from "@/text";
 import { isId, reportProblem } from "@/words";
 
 /** Remember for some minutes why this session is opened. The API writes it down. */
@@ -18,10 +18,8 @@ export async function giveReason(_: string | null, form: FormData): Promise<stri
   if (!session || !user || !isId(session, "ses") || !isId(user, "usr")) {
     return "This session does not exist.";
   }
-  const clean = (text ?? "").replace(/\s+/g, " ");
-  if (hasHidden(clean)) return "The reason holds letters that nobody can see. Type it again.";
-  const letters = [...clean].length;
-  if (letters < 10 || letters > 300) return "Write 10 to 300 letters.";
+  const { text: clean, problem } = readReason(text ?? "");
+  if (problem) return problem;
   const me = await getMe();
   if (!me.ok) return "The server does not answer. Try again in a minute.";
   const jar = await cookies();

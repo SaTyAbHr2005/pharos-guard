@@ -36,6 +36,10 @@ export interface Demo {
     /** Nobody decides this one */
     unread: string;
   };
+  /** A session of priya that the security team has stopped */
+  team_stop: string;
+  /** Made by the store worker. New in each run, because the tests change them */
+  incidents: Record<"open" | "own", { id: string; session: string }>;
 }
 
 export async function signIn(page: Page, company: string, name: string, path = "/sign-in") {

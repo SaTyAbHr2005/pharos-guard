@@ -144,6 +144,111 @@ export interface ApprovalList {
   next_cursor: string | null;
 }
 
+export type Severity = "low" | "medium" | "high" | "critical";
+export type IncidentStatus = "new" | "working" | "closed";
+export type IncidentResult = "attack" | "mistake" | "false_alarm" | "other";
+interface Person {
+  id: string;
+  name: string;
+}
+
+/** One case made from related events. It holds no text of a session. */
+export interface IncidentSummary {
+  incident_id: string;
+  title: string;
+  severity: Severity;
+  status: IncidentStatus;
+  result: IncidentResult | null;
+  /** Nobody when it is about a computer */
+  person: Person | null;
+  owner: Person | null;
+  sessions: number;
+  events: number;
+  first_at: string;
+  last_at: string;
+  created_at: string;
+}
+
+export interface IncidentList {
+  incidents: IncidentSummary[];
+  /** How many are not closed */
+  open: number;
+  next_cursor: string | null;
+}
+
+export interface IncidentStep {
+  event_id: string;
+  at: string;
+  session_id: string | null;
+  agent: string | null;
+  /** Like in a step, or the type of an event that belongs to a computer */
+  kind: string;
+  action_id: string | null;
+  tool: Step["tool"];
+  effects: Effect[];
+  decision: Step["decision"];
+  reason_code: string | null;
+  policy_ids: string[];
+  result: Result | null;
+}
+
+export interface HistoryLine {
+  at: string;
+  /** Nobody when Pharos did it */
+  by: Person | null;
+  kind: string;
+  text: string | null;
+  from: string | null;
+  to: string | null;
+}
+
+export interface EvidenceEntry {
+  evidence_id: string;
+  event_id: string;
+  status: "wanted" | "stored" | "not_held" | "deleted";
+  kind: "input" | "answer" | "message" | null;
+  /** In bytes */
+  size: number | null;
+  stored_at: string | null;
+}
+
+export interface EvidenceText {
+  text: string;
+  /** It was longer than Pharos keeps */
+  cut: boolean;
+}
+
+export interface Stop {
+  stop_id: string;
+  kind: "session" | "agent";
+  session_id: string | null;
+  /** Nobody when it is for the whole company */
+  user: Person | null;
+  agent: string | null;
+  reason: string;
+  by: Person | null;
+  at: string;
+  lifted_by: Person | null;
+  lifted_at: string | null;
+}
+
+export interface Incident extends IncidentSummary {
+  rules: { id: string; version: number; title: string; why: string; severity: Severity }[];
+  steps: IncidentStep[];
+  history: HistoryLine[];
+  evidence: EvidenceEntry[];
+  stops: Stop[];
+}
+
+export interface NewStop {
+  kind: Stop["kind"];
+  session_id: string | null;
+  user_id: string | null;
+  agent: string | null;
+  reason: string;
+  incident_id: string | null;
+}
+
 export interface ChatAccount {
   /** The company has set Slack up */
   available: boolean;
@@ -271,6 +376,61 @@ export async function countWaiting(): Promise<number> {
     return 0; // the way to the sign-in. The page itself goes there when it has to
   }
 }
+
+export const getIncidents = (query: Query) => get<IncidentList>("/incidents", query);
+export const getIncident = (id: string) => get<Incident>(`/incidents/${encodeURIComponent(id)}`);
+export const changeIncident = (
+  id: string,
+  body: { status?: IncidentStatus; result?: IncidentResult; owner_id?: string | null },
+) => call<unknown>("PATCH", `/incidents/${encodeURIComponent(id)}`, { body });
+export const sendNote = (id: string, text: string) =>
+  call<unknown>("POST", `/incidents/${encodeURIComponent(id)}/notes`, { body: { text } });
+export const getEvidence = (incident: string, id: string, reason: string) =>
+  get<EvidenceText>(
+    `/incidents/${encodeURIComponent(incident)}/evidence/${encodeURIComponent(id)}`,
+    {},
+    reason,
+  );
+
+interface StopList {
+  stops: Stop[];
+  next_cursor: string | null;
+}
+
+/** Every stop that holds. A stop that no page shows could not be lifted by anybody. */
+export async function getStops(): Promise<Answer<Stop[]>> {
+  const stops: Stop[] = [];
+  let cursor: string | undefined;
+  do {
+    const found = await get<StopList>("/stops", { limit: 200, cursor });
+    if (!found.ok) return found;
+    stops.push(...found.value.stops);
+    cursor = found.value.next_cursor ?? undefined;
+  } while (cursor);
+  return { ok: true, value: stops };
+}
+
+/** The newest ones that somebody lifted. */
+export const getLiftedStops = () => get<StopList>("/stops", { status: "lifted" });
+export const makeStop = (body: NewStop) => call<unknown>("POST", "/stops", { body });
+export const liftStop = (id: string, reason: string) =>
+  call<unknown>("POST", `/stops/${encodeURIComponent(id)}/lift`, { body: { reason } });
+
+/**
+ * How many incidents are not closed, or null when nobody can say it right now.
+ * The navigation and the overview of one page ask only once.
+ */
+export const countIncidents = cache(async (): Promise<number | null> => {
+  try {
+    const found = await call<IncidentList>("GET", "/incidents", {
+      query: { limit: 0 },
+      time: SHORT,
+    });
+    return found.ok ? found.value.open : null;
+  } catch {
+    return null; // the way to the sign-in, as above
+  }
+});
 
 export const getChatAccount = () => get<ChatAccount>("/chat-account");
 export const makeChatCode = () => call<ChatCode>("POST", "/chat-account/code", {});

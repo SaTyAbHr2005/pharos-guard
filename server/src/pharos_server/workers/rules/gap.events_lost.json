@@ -1,0 +1,15 @@
+{
+  "format": 2,
+  "id": "gap.events_lost",
+  "version": 1,
+  "title": "A device had to drop events",
+  "why": "Nobody can see any more what happened there. It was offline for long, or something made too many events.",
+  "severity": "medium",
+  "within_minutes": 1440,
+  "steps": [
+    {
+      "says": "The device says that events are lost",
+      "device": ["events_lost"]
+    }
+  ]
+}

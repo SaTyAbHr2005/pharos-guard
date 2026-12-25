@@ -1,0 +1,16 @@
+{
+  "format": 2,
+  "id": "gap.policy_error",
+  "version": 1,
+  "title": "A policy failed while running",
+  "why": "The action was stopped to be safe. Until somebody repairs the policy, normal work can be stopped as well.",
+  "severity": "medium",
+  "within_minutes": 1440,
+  "steps": [
+    {
+      "says": "A policy failed during a decision",
+      "reason_codes": ["policy_error"],
+      "result": "any"
+    }
+  ]
+}

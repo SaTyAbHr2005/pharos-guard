@@ -40,6 +40,7 @@ Looked at on 24 December 2026.
 | [Databricks, query history](https://21st.dev/ref/live-screen-databricks/97b17a42baa59fab) | Filters in one row above the list, code in a fixed-width font, one line for each entry | The number of columns |
 | [Databricks, event log](https://21st.dev/ref/live-screen-databricks/4535183dfc9f1345) | A state sign at the start of each line, one plain message | Technical names as the main text |
 | [Better Stack, incident](https://21st.dev/ref/live-screen-better-stack/47b82345c259b439) | Three facts in large type at the top: cause, start, length | Promotion inside the product |
+| [Better Stack, course of an incident](https://21st.dev/ref/live-screen-better-stack/f0ed11fa43e4aad3), looked at on 25 December 2026 | The field for a note stands above the history, and the newest line is directly below it | Coloured dots without words, the message that floats over the page |
 | [Plain, support thread](https://21st.dev/ref/live-screen-plain/85a70b48da497838) | A quiet line that says who can see something | Three columns at once |
 | [Homerun, candidate](https://21st.dev/ref/live-screen-homerun/3d9a2e2d09bc3222) | Facts as short sentences with a time under them | The illustrations |
 | [GitHub, repository activity](https://21st.dev/ref/live-screen-git-hub/ad7425494e61e19e) | The object in bold, everything else quiet | |
@@ -72,6 +73,7 @@ Rules:
 - An action that simply ran has no colour.
 - Colour never stands alone. Every state has a sign and a word too.
 - Light and dark follow the setting of the system.
+- How bad an incident is has no colour of its own. It is a word with four strokes, like the rhythm: one stroke is filled for low, four for critical. A critical one stands on `ink`, because that is the strongest thing on a quiet page.
 
 ## 4. Type and words
 
@@ -105,7 +107,7 @@ All three have the SIL Open Font License 1.1. They are served by the dashboard i
 | Place | Technique |
 |---|---|
 | Sign-in | Three short lines that the beam lights up one after the other |
-| Story, request for approval | Oversized sentence, with the part that matters marked as if by a highlighter |
+| Story, request for approval, incident | Oversized sentence, with the part that matters marked as if by a highlighter |
 | Command | A line that opens to the full text |
 
 ## 5. Layout
@@ -114,7 +116,7 @@ Spacing: 4, 8, 12, 16, 24, 32, 48, 64. Corners: 6 for controls, 10 for surfaces.
 
 | Width | Layout |
 |---|---|
-| under 640 | One column. The navigation is a bar at the bottom, within reach of the thumb, with names in `small`. With large text it takes two rows |
+| under 640 | One column. The navigation is a bar at the bottom, within reach of the thumb, with names in `small`. With large text it takes two rows. The security team has six places, so theirs has two rows of three, and more rows with large text. The page leaves so much room at its end, and nothing that has the focus is behind the bar |
 | 640 to 1023 | One column of at most 720, navigation at the top |
 | 1024 and more | Navigation on the left (216), reading column of at most 760, facts on the right (280) |
 
@@ -130,6 +132,8 @@ Not a wall of cards. From top to bottom:
 2. **The rhythm of the days:** one stroke for each day of the calendar, in the time zone of the person. Its height is the number of sessions, its magenta part is the sessions with a stopped action. Each stroke opens the list of that day. For 30 and 90 days, 3 and 9 days are one stroke, so that a finger can hit it on a phone.
 3. "Look at these first": the newest sessions with a stopped action, as sentences.
 4. Two short lists side by side: agents by sessions, and kinds of private data that were touched.
+
+People of the security team read one more line, directly under the sentence: "3 incidents are open." It is a link to them, without a chart. When the number does not come, the line says that, because no number would look like none.
 
 ### Sessions
 
@@ -274,6 +278,80 @@ A page of its own, `/chat`, reached from the approvals. One column of at most 76
 
 When the time is over, the code goes away and the page says so. A connected account shows its name, since when, and the button "Remove this account". When the company has not set Slack up, the page says that, and there is no button.
 
+### Incidents
+
+Only for `pharos-security`, in the navigation too, between Overview and Sessions. The number of open ones stands beside the name, made and loaded like the number of approvals: "Incidents (3 open)" for screen readers. One column of at most 760:
+
+1. The title, and a quiet line that says what an incident is. When a stop holds now, a line says how many and leads to the stops. Otherwise the same place has the link "All stops".
+2. The filters "Open", with the number, "Mine" and "Closed". "Mine" are the open ones that the reader works on.
+3. One entry for each incident, the most severe first, as the server sorts them. It answers in one look: since when, what (the title, which is the link), who, how much belongs to it, who works on it, and how bad. A closed one says its result.
+
+An incident of a computer and not of a person says "A computer".
+
+### One incident
+
+```
+ Incidents / 25 December, 09:15
+
+ Private data was packed and then
+ something was sent outside
+
+ How bad          Since
+ |||. High        09:15 today
+
+ Person  Priya    Last step  09:21 today    Status  New
+ Works on it  Nobody
+
+ Why this is an incident                     | Work on it
+ Packing or encoding hides what a file ...   | [ Take it over ]
+                                             | [ Say that work has started ]
+ What happened                               | Close it with a result:
+ 09:15  Changed C:/work/a.zip                | [ An attack ] [ A mistake ] ...
+        Session 1, Claude Code               |
+ 09:16  Wanted to run a command   STOPPED    | Stop it
+        Would: Send data to files.example.net| Nothing more runs in it ...
+        Session 1, Claude Code               | Session 1, Claude Code
+                                             | [ Stop this session ]
+ The full text                               |
+ Ran a command, 09:16                        |
+ [ Show the text ]                           |
+
+ Notes and history
+ [ Add a note                    ]
+ 09:30 Sam took it over.
+```
+
+- **Three facts in large type** at the top: what happened, how bad, since when. The other facts are below them in normal type.
+- **What happened** is one list over all sessions, oldest first. Each step has its time, its session, the agent, what it wanted, and what Pharos did. Sessions are numbered in the order in which they appear, and the number is the link to the story, which asks for a reason. A line above the list says that no text is here. That an action ran without a stop is said here, because here it matters.
+- Three or more equal steps in a row are one line with their number, such as "38 times", and the first and the last time. After 20 lines the list is closed and can be opened.
+- **The full text** is the evidence. Each entry names its step and says how it stands:
+
+| State | Words |
+|---|---|
+| `wanted` | "Asked for. The computer has not answered yet." |
+| `stored` | The size, and the button "Show the text" |
+| `not_held` | "The computer does not have it any more." |
+| `deleted` | "It was deleted." |
+
+- "Show the text" opens a field for the reason, in the place of the button. Then the text is there, in a frame of at most 24 rem that scrolls and can be reached with the keyboard. It is plain text like everything from an agent, and no address in it is a link. Below it stands: "This view was written down, with your name, the time and your reason." After loading the page again it is closed, and needs a reason again.
+- When there is no evidence at all, one line says: "There is none. Your company has not switched this on, or it did so after this happened." The server cannot tell the two apart.
+- **Work on it** has the buttons that fit now: "Take it over" or "Give it to nobody", "Say that work has started" or "Set it back to new", and four results that close it. Taking it over also says that work has started. One press is enough, because all of this can be changed back, and pressing twice changes nothing more. A closed one has "Open it again". What happened stands above the buttons and gets the focus.
+- **The history** is a quiet list, the newest first, with the field for a note above it. Nothing in it can be changed, and the hint of the field says so.
+- **An incident about the reader is read only.** In the place of the buttons it says: "This incident is about you, so only somebody else can change it. You can read all of it."
+- On a phone the order is: facts, why, what happened, the full text, work on it, stop it, history. A link at the top leads to "Work on it".
+
+### The stop switch
+
+It is serious, so it is never loud and never near another button. It stands on the page of an incident, under the sentence of a session that a person of the security team has opened, and in the list of stops.
+
+- "Stop this session" and "Stop Claude Code for Priya" look like the button "This was wrong": text with a thin border. They open a small form in their place. It says first what happens: "Nothing more runs in this session, reading too. It takes up to 15 seconds, or longer when the computer is offline. A command that runs already goes on." Then come the reason (10 to 300 letters) and one button in `stopped` with the same words. There is no second question.
+- When it is about the reader, the form says before the button: "This is about you. Only somebody else in the security team can let it go on."
+- Afterwards the same place says "Stopped", by whom, since when and why, and has "Let it go on", which asks for a reason too. For a stop about the reader there is no such button, but the sentence: "This stop is about you, so only somebody else can let it go on."
+
+**Stops**, `/stops`, belong to the incidents and are reached from there. First the ones that hold now, then the lifted ones, which are quiet and say who lifted them and when. A stop for the whole company is first and stands on `stopped-bg`, with "Everybody" in large type, because it hits everybody. At the end is the form "Stop an agent for everybody": a list of the agents of the last 90 days, nothing chosen, the reason, and the sentence "This stops it for everybody in Acme, also for you."
+
+**The person who was stopped** reads at the top of the story, on `stopped-bg`: "The security team stopped this session." and "Nothing more runs in it. Ask the security team. Only they can let it go on." The reason and the name are not there, because only the security team gets them. The line is there while the last thing that was tried was stopped like this.
+
 ### Agents
 
 One block for each connector: its name, one sentence about what its level means, and a bar of its devices by level. The level is a word with a sign: a full shield, a half shield or an eye. A partly protected agent is never shown as safe.
@@ -288,7 +366,7 @@ Motion answers one question: where am I, and what changed?
 | Story opens | The strokes of the rhythm rise from left to right | 400 ms in total |
 | Scrolling a story | The beam follows the step that is being read | Tied to the scroll position |
 | Opening a step | Height and opacity | 180 ms |
-| Approvals, one request, Slack | None. A decision is made in quiet | |
+| Approvals, one request, Slack, incidents, stops | None. A decision is made in quiet | |
 | Overview | The strokes rise | 500 ms, once |
 
 Easing: `cubic-bezier(0.2, 0, 0, 1)`. Only `transform` and `opacity` are animated, except the height of an opening step.
@@ -313,7 +391,7 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 | Part | Source |
 |---|---|
 | Button, text input, text area, select, switch | Astryx, with our theme |
-| Page frame, navigation, messages, rhythm, story step, group of steps, reason, report of a wrong stop, sentence and decision of a request, code for Slack, protection level, sea chart with beam, bars of the overview | Our own. They are made on the server and need little or no script |
+| Page frame, navigation, messages, rhythm, story step, group of steps, reason, report of a wrong stop, sentence and decision of a request, code for Slack, severity, course and evidence of an incident, stop switch, protection level, sea chart with beam, bars of the overview | Our own. They are made on the server and need little or no script |
 
 ## 9. Experience
 
@@ -330,6 +408,10 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 | Somebody else decided first | "This request was already closed, so your answer did not count." Below it is how it ended |
 | A decision could not be sent | One sentence at the top of the box. The reason stays in the field, and pressing again is safe |
 | A code for Slack could not be made | One sentence below the button that says why |
+| No incidents | "No incident is open.", "You work on no incident." or "No incident is closed." No praise |
+| A change of an incident or a stop did not arrive | One sentence in the same box that says why. What was typed stays, and trying again is safe |
+| Somebody lifted the stop first | "This stop was already lifted." and the state as it is now |
+| The full text cannot be opened | One sentence at its form that says why. The reason stays in the field |
 | A preview is gone | "The text was not kept, or it is gone after 30 days." The server cannot tell the two apart |
 | No access, or no such session | "There is nothing here for you." The same page for both, because the difference would be information. A request for approval has the same page |
 | The server does not answer | What is wrong, a button to try again, and "Your agents are still protected. Each computer keeps its policies." |
@@ -338,7 +420,7 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 
 **Who sees what**
 
-| | Own sessions | All sessions | Agents of the company | Reports | Requests for approval |
+| | Own sessions | All sessions | Agents of the company | Reports, incidents and stops | Requests for approval |
 |---|---|---|---|---|---|
 | Everybody | yes, and may report a stop | no | no, only of their own devices | no | the own ones, and those that their groups decide |
 | `pharos-security` | yes, and may report a stop | yes, each with a reason | yes | yes | the same, and those for the group `security` |
@@ -346,7 +428,7 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 
 A quiet line under the title always says what is shown: "Your own sessions" or "All sessions of Acme".
 
-**Text from an agent is hostile until it is shown.** Prompts, commands, paths, names, the notes of reports, and the targets and reasons of requests are plain text everywhere. Signs that change the direction of text or cannot be seen are shown as a visible code, such as `U+202E`, so that an address cannot look like another one. Many in a row are one code with their number. Nothing in them becomes a link.
+**Text from an agent is hostile until it is shown.** Prompts, commands, paths, names, the notes of reports and incidents, evidence, and the targets and reasons of requests and stops are plain text everywhere. Signs that change the direction of text or cannot be seen are shown as a visible code, such as `U+202E`, so that an address cannot look like another one. Many in a row are one code with their number. Nothing in them becomes a link.
 
 ## 10. Quality bar
 

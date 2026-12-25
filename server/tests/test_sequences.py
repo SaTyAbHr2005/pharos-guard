@@ -26,10 +26,16 @@ PRIVATE = ["confidential"]
 # Raise the version of a rule when it changes, then put its new hash here. An
 # incident names the version, and that has to say which rule it was.
 HASHES = {
+    "gap.bundle_rejected@1": "177fc4c440a164e5ba5a00e9b6b6ae18ccca8868a066d2cc6176afba962145e3",
+    "gap.connector_removed@1": "f586dead54d6c3569b7dc397d7429613f52ccbb9ee06416d667f6baaa2a22705",
+    "gap.events_lost@1": "40afdb5b000d028037928f2054992ad7371b9134b67ca8f0d87760fc8156ef85",
+    "gap.not_enforceable@1": "06e86e887b1f846c1e439818b58f029b5e0dea7aeb1e9cec661e5867c189ea11",
+    "gap.policy_error@1": "3d8adccc972fd208d0fec1a2824b598fef48f52034ec480e66583743939e5431",
     "leak.other_agent@1": "83e45257505678207e9e84421bd80992b828089dd51e6a442784d35c841dadc4",
     "leak.packed@1": "885cdd43630c653a0764e73b37a430920d2480203e98b3a3b479748c8fad5be4",
     "leak.repeated_tries@1": "a961cc764b775a2fe6985b15e605e59124115e27dc5c02d7d6ac2dadaac4394b",
     "takeover.install@1": "0d9d483669a3ca14a82efd708fc815be5c796219cd996e47136b4a20fa682c4f",
+    "tamper.repeated_tries@1": "d79e8d73cc5352fd4de8a996216f4f80a79367cf02af1100dc4b77f95e186d1d",
 }
 
 
@@ -41,7 +47,8 @@ class Day:
 
     def add(
         self, minute, session, *effects, kind="action_decided", decision="allow", outcome=None,
-        added=(), labels=(), user="usr_1", parent=None, action=None,
+        added=(), labels=(), user="usr_1", parent=None, action=None, reason="policy",
+        enforcement="enforced",
     ):  # fmt: skip
         self.events.append(
             {
@@ -51,7 +58,7 @@ class Day:
                 "received_at": None,
                 "device_sequence": len(self.events) + 1,
                 "session": {"id": session, "parent_session_id": parent},
-                "actor": {"user_id": user},
+                "actor": {"user_id": user, "device_id": "dev_1"},
                 "action_id": action or new_id("act"),
                 "effects": [
                     {"type": type_, "target": {"kind": "path", "value": value, "labels": list(has)}}
@@ -59,7 +66,8 @@ class Day:
                 ],
                 "labels": list(labels),
                 "labels_added": list(added),
-                "verdict": {"decision": decision},
+                "verdict": {"decision": decision, "reason_code": reason},
+                "enforcement": enforcement,
                 "outcome": outcome,
             }
         )
@@ -76,8 +84,13 @@ STOPPED = {"decision": "deny", "outcome": {"status": "not_run"}}
 
 
 def test_the_rules_can_be_read_and_have_the_right_version():
+    # Format 1 does not know these fields. So they are no part of its rules.
+    new = {"steps": {"__all__": {"reason_codes", "enforcement", "device"}}}
     found = {
-        rule.name: hashlib.sha256(rule.model_dump_json().encode()).hexdigest() for rule in RULES
+        rule.name: hashlib.sha256(
+            rule.model_dump_json(exclude=new if rule.format == 1 else None).encode()
+        ).hexdigest()
+        for rule in RULES
     }
     assert found == HASHES
 
@@ -184,11 +197,17 @@ def test_many_events_take_a_short_time():
 
 
 def test_broken_rules_are_refused():
-    good = json.loads(RULES[0].model_dump_json())
+    packed = next(rule for rule in RULES if rule.id == "leak.packed")
+    good = json.loads(packed.model_dump_json())
     Rule.model_validate(good)
     step = good["steps"][0]
     for change in (
-        {"format": 2},
+        {"format": 3},
+        {"format": 2},  # nothing in it needs that
+        {"steps": [{"says": "x", "reason_codes": ["policy_error"]}]},
+        {"format": 2, "steps": [{"says": "x", "reason_codes": ["bored"]}]},
+        {"format": 2, "steps": [{"says": "x", "device": ["events_lost"], "count": 2}]},
+        {"format": 2, "steps": [step, {"says": "x", "device": ["events_lost"]}]},
         {"id": "Bad"},
         {"version": 0},
         {"within_minutes": 0},

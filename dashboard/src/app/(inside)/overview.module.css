@@ -19,6 +19,9 @@
   background: none;
   color: var(--stopped);
 }
+.incidents {
+  margin-bottom: 1rem;
+}
 .periods {
   display: flex;
   gap: 0.25rem;

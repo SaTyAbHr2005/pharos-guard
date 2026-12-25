@@ -9,6 +9,8 @@ import {
   HELD_BACK,
   happened,
   REASONS,
+  STOP_ID,
+  STOPPED_BY_TEAM,
   type State,
   stateOf,
   toolWords,
@@ -71,6 +73,7 @@ export interface Reason {
 export function reasonsOf(step: Step, policies: Record<string, PolicyWords>): Reason[] {
   const found: Reason[] = [];
   for (const id of step.policy_ids) {
+    if (id === STOP_ID) found.push({ id, title: null, ...STOPPED_BY_TEAM });
     const words = Object.hasOwn(policies, id) ? policies[id] : undefined;
     if (words?.what && words.why && words.next) {
       found.push({ id, title: words.title, what: words.what, why: words.why, next: words.next });
@@ -100,6 +103,10 @@ export function reasonsOf(step: Step, policies: Record<string, PolicyWords>): Re
     },
   ];
 }
+
+/** Say whether the last thing that was tried here was stopped by the security team. */
+export const stoppedByTeam = (steps: Step[]): boolean =>
+  steps.findLast((step) => step.decision !== null)?.policy_ids.includes(STOP_ID) ?? false;
 
 export interface Part {
   text: string;

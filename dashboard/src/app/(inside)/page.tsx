@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getMe, getOverview, getSessions } from "@/server/api";
+import { countIncidents, getMe, getOverview, getSessions } from "@/server/api";
 import { one, zone } from "@/server/person";
 import { span } from "@/time";
 import { Hostile } from "@/ui/hostile";
@@ -22,7 +22,11 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
   const [me, found] = await Promise.all([getMe(), getOverview(days, zoneName)]);
   if (!found.ok) return <Problem status={found.status} again="/" />;
   const { value } = found;
-  const latest = await getSessions({ stopped: true, limit: 5, from: value.from });
+  const security = me.ok && me.value.roles.includes("pharos-security");
+  const [latest, incidents] = await Promise.all([
+    getSessions({ stopped: true, limit: 5, from: value.from }),
+    security ? countIncidents() : null,
+  ]);
   const together = TOGETHER[days] ?? 1;
   const strokes = value.days.flatMap((first, at) => {
     if (at % together !== 0) return [];
@@ -52,6 +56,17 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
           )}
         </p>
         <Headline sessions={sessions} stopped={stopped} days={days} />
+        {security && (
+          <p className={css.incidents}>
+            <Link href="/incidents" prefetch={false}>
+              {incidents === null
+                ? "Show the incidents. Their number could not be loaded."
+                : incidents === 0
+                  ? "No incident is open."
+                  : `${count(incidents, "incident")} ${incidents === 1 ? "is" : "are"} open.`}
+            </Link>
+          </p>
+        )}
         <nav className={css.periods} aria-label="Time">
           {PERIODS.map((number) => (
             <Link

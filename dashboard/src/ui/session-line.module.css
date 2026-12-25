@@ -60,6 +60,11 @@
   background: var(--good-bg);
   color: var(--good);
 }
+/* What it holds has a look of its own. */
+.state[data-state="plain"] {
+  padding: 0;
+  background: none;
+}
 @media (min-width: 640px) {
   .line {
     grid-template-columns: 5.5rem minmax(0, 1fr) auto;

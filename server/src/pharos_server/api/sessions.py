@@ -4,7 +4,6 @@ import base64
 import re
 from datetime import UTC, datetime
 from typing import Annotated, Any
-from urllib.parse import unquote
 
 from fastapi import APIRouter, Query, Request
 from starlette.exceptions import HTTPException
@@ -14,7 +13,7 @@ from ..history import MOST_EVENTS, Place
 from ..ids import is_valid_id
 from ..signin import Person
 from ..story import build
-from .callers import SECURITY, Services, SignedIn, write_time
+from .callers import SECURITY, Services, SignedIn, read_reason, write_time
 
 router = APIRouter()
 
@@ -107,7 +106,7 @@ async def show_session(
         if not own:
             if len(rows) > 1:
                 raise HTTPException(409, "Several people have this session. Name one: user_id.")
-            opened = (session_id, rows[0]["user_id"], _reason(request))
+            opened = (session_id, rows[0]["user_id"], read_reason(request))
             await write_down(connection, person, "open_session", *opened)
     row = (own or rows)[0]
     found = await outside.history.session(
@@ -162,16 +161,6 @@ def short_report(row: Any) -> dict[str, Any]:
         "result": row["result"],
         "at": write_time(row["at"]),
     }
-
-
-def _reason(request: Request) -> str:
-    try:
-        reason = unquote(request.headers.get("pharos-reason", ""), errors="strict").strip()
-    except UnicodeDecodeError:
-        reason = ""
-    if not 10 <= len(reason) <= 300 or not reason.isprintable():
-        raise HTTPException(403, "Say why, in the header Pharos-Reason with 10 to 300 characters.")
-    return reason
 
 
 async def write_down(

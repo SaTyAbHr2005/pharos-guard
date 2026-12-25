@@ -7,6 +7,27 @@ x-small: &small
   restart: "no"
   security_opt: ["no-new-privileges:true"]
 
+# The programs of Pharos itself, only with: py -3.11 scripts/dev.py images
+x-server: &server
+  <<: *small
+  restart: on-failure
+  profiles: ["images"]
+  build: { context: .., dockerfile: deploy/server.Dockerfile }
+  image: pharos-server
+  depends_on:
+    postgres: { condition: service_healthy }
+    nats: { condition: service_healthy }
+    clickhouse: { condition: service_healthy }
+  read_only: true
+  cap_drop: ["ALL"]
+  mem_limit: 512m
+
+x-store: &store
+  PHAROS_STORE_URL: http://store:8333
+  PHAROS_STORE_HTTP_HOST: store
+  PHAROS_STORE_KEY: ${PHAROS_STORE_KEY:?run scripts/dev.py}
+  PHAROS_STORE_SECRET: ${PHAROS_STORE_SECRET:?run scripts/dev.py}
+
 services:
   postgres:
     <<: *small
@@ -86,6 +107,7 @@ services:
       - "127.0.0.1:47617:47615" # the API below, which shares this network address
       - "127.0.0.1:47620:47620" # and the dashboard
     volumes: ["./keycloak:/opt/keycloak/data/import:ro"]
+    networks: ["default", "store"] # the second one only for the API below
     mem_limit: 1g
     healthcheck:
       # The image has no curl or wget.
@@ -94,7 +116,43 @@ services:
       timeout: 5s
       retries: 60
 
-  # The programs of Pharos itself, only with: py -3.11 scripts/dev.py images
+  # Only the S3 port is for others. Everything else of SeaweedFS listens inside of the
+  # container. One more port cannot be switched off, 18333: it changes who may use S3. It
+  # needs the admin secret, it is not published, and only the worker, the API and what shares
+  # its address are in this network. See docs/connectors.md, section 14.
+  store:
+    <<: *small
+    image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
+    command:
+      - server
+      - -ip=127.0.0.1
+      - -ip.bind=127.0.0.1
+      - -s3
+      - -s3.ip.bind=0.0.0.0
+      - -s3.port=8333
+      - -s3.port.iceberg=0
+      - -s3.port.lance=0
+      - -s3.iam=false
+      - -s3.autoCreateBucket=false
+      - -master.telemetry=false
+    environment:
+      AWS_ACCESS_KEY_ID: ${PHAROS_STORE_KEY:?run scripts/dev.py}
+      AWS_SECRET_ACCESS_KEY: ${PHAROS_STORE_SECRET:?run scripts/dev.py}
+      WEED_JWT_FILER_SIGNING_KEY: ${PHAROS_STORE_ADMIN_SECRET:?run scripts/dev.py}
+    ports: ["127.0.0.1:${PHAROS_STORE_PORT:-47614}:8333"]
+    volumes: ["store:/data"]
+    networks: ["store"]
+    user: "1000:1000" # the user "seaweed" of the image
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 2s
+      timeout: 5s
+      retries: 45
+
   decision:
     <<: *small
     profiles: ["images"]
@@ -106,12 +164,8 @@ services:
     cap_drop: ["ALL"]
     mem_limit: 256m
 
-  worker: &server
-    <<: *small
-    restart: on-failure
-    profiles: ["images"]
-    build: { context: .., dockerfile: deploy/server.Dockerfile }
-    image: pharos-server
+  worker:
+    <<: *server
     command: ["python", "-m", "pharos_server.workers.store"]
     environment:
       PHAROS_DATABASE_URL: postgresql://pharos_app:${PHAROS_POSTGRES_APP_PASSWORD:?run scripts/dev.py}@postgres:5432/pharos
@@ -121,13 +175,8 @@ services:
       PHAROS_CLICKHOUSE_URL: http://clickhouse:8123
       PHAROS_CLICKHOUSE_USER: pharos_writer
       PHAROS_CLICKHOUSE_PASSWORD: ${PHAROS_CLICKHOUSE_WRITER_PASSWORD:?run scripts/dev.py}
-    depends_on:
-      postgres: { condition: service_healthy }
-      nats: { condition: service_healthy }
-      clickhouse: { condition: service_healthy }
-    read_only: true
-    cap_drop: ["ALL"]
-    mem_limit: 512m
+      <<: *store
+    networks: ["default", "store"]
 
   # Only with a chat file, see docs/chat.md
   chat:
@@ -177,6 +226,8 @@ services:
       PHAROS_ORDERS_MODEL: /models/orders
       PHAROS_DASHBOARD_URL: http://127.0.0.1:47620
       PHAROS_CHAT_FILE: ${PHAROS_CHAT_FILE:+/run/secrets/chat}
+      <<: *store
+      PHAROS_EVIDENCE_SECRET: ${PHAROS_EVIDENCE_SECRET:?run scripts/dev.py}
     network_mode: "service:keycloak"
     # On Linux, only the person who made the key file can read it.
     user: ${PHAROS_USER:-10001}
@@ -225,3 +276,7 @@ volumes:
   postgres:
   nats:
   clickhouse:
+  store:
+
+networks:
+  store:

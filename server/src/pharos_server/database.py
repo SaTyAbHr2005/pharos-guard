@@ -40,6 +40,10 @@ class Database:
         """Return the company whose login service this is."""
         return await self._pool.fetchval("SELECT tenant_of_issuer($1)", issuer)
 
+    async def companies_with_old_evidence(self) -> list[str]:
+        """Return the companies whose evidence needs tidying up."""
+        return [row[0] for row in await self._pool.fetch("SELECT tenants_with_old_evidence()")]
+
     async def check(self) -> None:
         """Fail when the database does not answer."""
         await self._pool.fetchval("SELECT 1")

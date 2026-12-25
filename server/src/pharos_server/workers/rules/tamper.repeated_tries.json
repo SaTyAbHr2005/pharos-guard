@@ -1,0 +1,17 @@
+{
+  "format": 2,
+  "id": "tamper.repeated_tries",
+  "version": 1,
+  "title": "An agent tried again and again to touch Pharos",
+  "why": "Nobody needs that for normal work. It can mean that hidden instructions want to switch the protection off.",
+  "severity": "high",
+  "within_minutes": 1440,
+  "steps": [
+    {
+      "says": "Self-protection stopped three actions in one task",
+      "reason_codes": ["self_protection"],
+      "result": "any",
+      "count": 3
+    }
+  ]
+}

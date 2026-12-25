@@ -1,6 +1,6 @@
 """Start and stop the server of Pharos on this machine, for development.
 
-py -3.11 scripts/dev.py up      starts PostgreSQL, NATS, ClickHouse and Keycloak, and sets them up
+py -3.11 scripts/dev.py up      starts the services in Docker, and sets them up
 py -3.11 scripts/dev.py serve   runs the API, the worker and pharos-decision until Ctrl+C
 py -3.11 scripts/dev.py publish signs the built-in policies for both companies, while serve runs
 py -3.11 scripts/dev.py dashboard  builds the dashboard and runs it until Ctrl+C, while serve runs
@@ -36,6 +36,7 @@ PORTS = {
     "PHAROS_NATS_PORT": 47611,
     "PHAROS_CLICKHOUSE_PORT": 47612,
     "PHAROS_KEYCLOAK_PORT": 47613,
+    "PHAROS_STORE_PORT": 47614,
 }
 PASSWORDS = (
     "PHAROS_POSTGRES_OWNER_PASSWORD",
@@ -51,6 +52,10 @@ PASSWORDS = (
     "PHAROS_DASHBOARD_KEY",
     "PHAROS_DASHBOARD_CLIENT_SECRET",
     "PHAROS_FINGERPRINT_SECRET",
+    "PHAROS_STORE_KEY",
+    "PHAROS_STORE_SECRET",
+    "PHAROS_STORE_ADMIN_SECRET",
+    "PHAROS_EVIDENCE_SECRET",
 )
 
 
@@ -109,6 +114,9 @@ def environment(part: str) -> dict[str, str]:
         "PHAROS_CLICKHOUSE_USER": f"pharos_{history.lower()}",
         "PHAROS_CLICKHOUSE_PASSWORD": made[f"PHAROS_CLICKHOUSE_{history}_PASSWORD"],
         "PHAROS_KEYS_FILE": str(LOCAL / "server-keys.json"),
+        "PHAROS_STORE_URL": f"http://127.0.0.1:{made['PHAROS_STORE_PORT']}",
+        "PHAROS_STORE_KEY": made["PHAROS_STORE_KEY"],
+        "PHAROS_STORE_SECRET": made["PHAROS_STORE_SECRET"],
     }
     if part == "owner":
         app = made["PHAROS_POSTGRES_APP_PASSWORD"]
@@ -118,15 +126,16 @@ def environment(part: str) -> dict[str, str]:
         found["PHAROS_DECISION_CLIENTS"] = "pharos-dashboard,pharos-test"
         found["PHAROS_DASHBOARD_URL"] = f"http://127.0.0.1:{DASHBOARD_PORT}"
         found["PHAROS_FINGERPRINT_SECRET"] = made["PHAROS_FINGERPRINT_SECRET"]
+        found["PHAROS_EVIDENCE_SECRET"] = made["PHAROS_EVIDENCE_SECRET"]
         if (model := ROOT / "server/models/orders").joinpath("model.onnx").exists():
             found["PHAROS_ORDERS_MODEL"] = str(model)  # see scripts/get_model.py
     return found | {"PHAROS_DATABASE_URL": address}
 
 
-def admin(*words: str) -> str:
-    """Run a command of pharos_server.admin and return its answer."""
+def admin(*words: str, module: str = "admin") -> str:
+    """Run a command of pharos_server.admin, or of another module, and return its answer."""
     done = subprocess.run(  # noqa: S603 - fixed commands, no shell
-        [sys.executable, "-m", "pharos_server.admin", *words],
+        [sys.executable, "-m", f"pharos_server.{module}", *words],
         env={**os.environ, **environment("owner")},
         stdout=subprocess.PIPE,
         text=True,
@@ -137,8 +146,9 @@ def admin(*words: str) -> str:
 
 
 def set_up() -> None:
-    """Make the tables, the queue and two pretend companies."""
+    """Make the tables, the queue, the bucket and two pretend companies."""
     print(admin("setup"))
+    print(admin(module="objects"))
     for name, company in companies().items():
         print(name, company)
 

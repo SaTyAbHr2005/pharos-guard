@@ -4,8 +4,9 @@
 .wrong > p:not(:empty) {
   margin-bottom: 0.5rem;
 }
-/* Quiet: the reason above it matters more. */
-.wrong > details > summary {
+/* Quiet: the reason above it matters more. :first-child makes it stronger than the lines
+   of the story, whatever file comes first. */
+.wrong > details > summary:first-child {
   display: inline-flex;
   align-items: center;
   min-height: 2rem;
@@ -17,10 +18,10 @@
   list-style: none;
   cursor: pointer;
 }
-.wrong > details > summary::-webkit-details-marker {
+.wrong > details > summary:first-child::-webkit-details-marker {
   display: none;
 }
-.wrong > details > summary:hover {
+.wrong > details > summary:first-child:hover {
   background: var(--sunken);
 }
 .wrong form {

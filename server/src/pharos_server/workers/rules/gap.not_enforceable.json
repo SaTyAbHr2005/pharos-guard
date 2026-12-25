@@ -1,0 +1,16 @@
+{
+  "format": 2,
+  "id": "gap.not_enforceable",
+  "version": 1,
+  "title": "Something should have been stopped, but this agent cannot be stopped",
+  "why": "Pharos could only watch. What the policy forbids has probably happened.",
+  "severity": "high",
+  "within_minutes": 1440,
+  "steps": [
+    {
+      "says": "The agent could not do what Pharos decided",
+      "enforcement": ["not_enforceable"],
+      "result": "any"
+    }
+  ]
+}

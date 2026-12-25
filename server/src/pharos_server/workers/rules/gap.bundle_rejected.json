@@ -1,0 +1,15 @@
+{
+  "format": 2,
+  "id": "gap.bundle_rejected",
+  "version": 1,
+  "title": "A device refused the policies of the company",
+  "why": "It goes on with the old ones. The new ones are broken, or somebody changed them on the way.",
+  "severity": "high",
+  "within_minutes": 1440,
+  "steps": [
+    {
+      "says": "The device could not use a policy bundle",
+      "device": ["bundle_rejected"]
+    }
+  ]
+}

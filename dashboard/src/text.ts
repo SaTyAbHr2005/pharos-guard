@@ -15,6 +15,18 @@ export interface Piece {
 /** Say whether a text holds letters that nobody can see. */
 export const hasHidden = (text: string): boolean => pieces(text).some((one) => one.hidden);
 
+/** Bring the reason for something serious into one line, and say what is wrong with it. */
+export function readReason(typed: string): { text: string; problem: string | null } {
+  const text = typed.trim().replace(/\s+/g, " ");
+  const letters = [...text].length;
+  const problem = hasHidden(text)
+    ? "The reason holds letters that nobody can see. Type it again."
+    : letters < 10 || letters > 300
+      ? "Write 10 to 300 letters."
+      : null;
+  return { text, problem };
+}
+
 /** The first letters of a text. An emoji is never cut in half. */
 export function start(text: string, letters: number): string {
   let found = "";

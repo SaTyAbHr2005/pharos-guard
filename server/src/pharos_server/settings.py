@@ -43,6 +43,19 @@ class Settings:
     chat_file: str = ""
     # The file with the addresses and passwords for alerts. Without it nothing is sent.
     alerts_file: str = ""
+    # The object store for evidence. Without its address, evidence is off for every company.
+    store_url: str = ""
+    store_region: str = "us-east-1"
+    store_bucket: str = "pharos-evidence"
+    store_key: str = field(default="", repr=False)
+    store_secret: str = field(default="", repr=False)
+    # The one host that may be asked without https, such as a service of the same compose file.
+    # This computer always may. What is stored is encrypted before.
+    store_http_host: str = ""
+    # Behind the keys of evidence. The old ones, with commas, can only read. An old one is
+    # needed for a year after it was replaced.
+    evidence_secret: str = field(default="", repr=False)
+    evidence_old_secrets: str = field(default="", repr=False)
 
     def __post_init__(self) -> None:
         """Refuse an address that somebody on the way could change."""
@@ -50,6 +63,11 @@ class Settings:
             raise SettingsError(
                 "PHAROS_DASHBOARD_URL needs an https address without a path. "
                 "Only for this computer it can be http"
+            )
+        if self.store_url and not _is_origin(self.store_url, self.store_http_host):
+            raise SettingsError(
+                "PHAROS_STORE_URL needs an https address without a path. It can be http for "
+                "this computer, and for the host that PHAROS_STORE_HTTP_HOST names"
             )
 
     def need(self, *names: str) -> "Settings":
@@ -60,13 +78,13 @@ class Settings:
         return self
 
 
-def _is_origin(address: str) -> bool:
+def _is_origin(address: str, http_host: str = "") -> bool:
     try:
         parts = urlsplit(address)
         host, port = parts.hostname, parts.port
     except ValueError:
         return False
-    here = host in ("127.0.0.1", "::1", "localhost")
+    here = host in ("127.0.0.1", "::1", "localhost") or (http_host and host == http_host)
     if not host or not (parts.scheme == "https" or (parts.scheme == "http" and here)):
         return False
     # Built again from its parts, it has to be the same. So nothing else is in it.

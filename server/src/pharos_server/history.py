@@ -71,6 +71,30 @@ AND user_id = {user_id:String}
 AND event_type IN ('prompt_submitted', 'action_decided', 'action_finished')
 AND JSONExtractString(body, 'action_id') = {action_id:String}
 ORDER BY occurred_at, device_sequence LIMIT 100"""
+# The steps of an incident. The column with the previews is not read. An event can hold up to
+# 1 MB of effects, so 200 of them would not fit into one answer.
+_STEPS = """
+SELECT event_id, event_type, session_id, JSONExtractString(body, 'occurred_at') AS moment,
+    JSONExtractString(body, 'agent', 'product') AS agent,
+    JSONExtractString(body, 'action_id') AS action, JSONExtractRaw(body, 'tool') AS tool,
+    arraySlice(JSONExtractArrayRaw(body, 'effects'), 1, if(size > 30000, 2, 20)) AS effects,
+    JSONExtractString(body, 'verdict', 'decision') AS decision,
+    JSONExtractString(body, 'verdict', 'reason_code') AS reason_code,
+    arraySlice(JSONExtract(body, 'verdict', 'policy_ids', 'Array(String)'), 1, 50) AS policy_ids,
+    JSONExtractString(body, 'outcome', 'status') AS outcome
+FROM pharos.events FINAL
+WHERE tenant_id = {tenant_id:String} AND session_id IN {session_ids:Array(String)}
+AND user_id = {user_id:String} AND event_id IN {event_ids:Array(String)}
+ORDER BY occurred_at, device_id, device_sequence, event_id LIMIT 200"""
+# How the actions of these steps ended. An incident can name only the event before.
+_ENDS = """
+SELECT session_id, JSONExtractString(body, 'action_id') AS action,
+    JSONExtractString(body, 'outcome', 'status') AS outcome
+FROM pharos.events FINAL
+WHERE tenant_id = {tenant_id:String} AND session_id IN {session_ids:Array(String)}
+AND user_id = {user_id:String} AND event_type = 'action_finished'
+AND JSONExtractString(body, 'action_id') IN {action_ids:Array(String)}
+LIMIT 1000"""
 # Every number counts once, so doubles do not matter here.
 _NUMBERS = """
 SELECT uniqExact(device_sequence) AS found FROM pharos.events
@@ -207,6 +231,37 @@ class History:
             for row in await self.find(tenant_id, _ACTION, **who)
         ]
 
+    async def steps(
+        self, tenant_id: str, user_id: str, session_ids: list[str], event_ids: list[str]
+    ) -> list[dict[str, Any]]:
+        """Return these events of one person, oldest first and without their previews. An event
+        that belongs to no session, only to a device, has the session ID ''."""
+        who = {"user_id": user_id, "session_ids": _array(session_ids or [""])}
+        rows = await self.find(tenant_id, _STEPS, **who, event_ids=_array(event_ids))
+        actions = sorted({row["action"] for row in rows if row["event_type"] == "action_decided"})
+        ends = {}
+        if actions:
+            found = await self.find(tenant_id, _ENDS, **who, action_ids=_array(actions))
+            ends = {(row["session_id"], row["action"]): row["outcome"] for row in found}
+        return [
+            {
+                "event_id": row["event_id"],
+                "event_type": row["event_type"],
+                "session_id": row["session_id"] or None,
+                "at": row["moment"],
+                "agent": row["agent"] or None,
+                "action_id": row["action"] or None,
+                "tool": json.loads(row["tool"] or "null"),
+                "effects": [json.loads(one) for one in row["effects"]],
+                "decision": row["decision"] or None,
+                "reason_code": row["reason_code"] or None,
+                "policy_ids": row["policy_ids"],
+                "outcome": row["outcome"] or None,
+                "end": ends.get((row["session_id"], row["action"])),
+            }
+            for row in rows
+        ]
+
     async def check(self) -> None:
         """Fail when ClickHouse does not answer."""
         await self._send({}, b"SELECT 1")
@@ -222,6 +277,13 @@ class History:
             code = answer.headers.get("X-ClickHouse-Exception-Code", "")
             raise HistoryRefused(f"ClickHouse: status {answer.status_code}, code {code}")
         return answer.content
+
+
+def _array(ids: list[str]) -> str:
+    """Write a list of IDs as ClickHouse reads it."""
+    if not all(one.replace("_", "").isalnum() for one in ids if one):
+        raise HistoryError("this is not an ID")
+    return "[" + ",".join(f"'{one}'" for one in ids) + "]"
 
 
 def _row(tenant_id: str, received_at: str, event: dict[str, Any]) -> dict[str, Any]:

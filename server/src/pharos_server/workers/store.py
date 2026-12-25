@@ -17,7 +17,9 @@ import asyncpg
 
 from ..approvals import APPROVAL_KEPT
 from ..database import Database
+from ..evidence import keep_tidy, open_cleaner
 from ..history import History, HistoryError, HistoryRefused
+from ..incidents import FORGET as FORGET_INCIDENTS
 from ..queue import Batch, Delivery, Queue, QueueError
 from ..settings import read_settings
 from . import sequences
@@ -114,14 +116,16 @@ class Worker:
         for tenant_id, events in by_company.items():
             rows = [(tenant_id, *row) for row in summaries(events)]
             changes = [(tenant_id, *row) for row in levels(events)]
-            if rows or changes:
+            if rows or changes or any(one["event_type"] == "edge_health" for one in events):
                 async with self._database.company(tenant_id) as connection:
+                    await sequences.check_devices(connection, tenant_id, self._rules, events)
                     await connection.executemany(_SAVE, rows)
                     await connection.executemany(_SAVE_LEVEL, changes)
                     # The API does the same, but only when somebody uses the reports.
                     await connection.execute(_FORGET_REPORTS, tenant_id)
                     await connection.execute(_EXPIRE_APPROVALS, tenant_id)
                     await connection.execute(_FORGET_APPROVALS, tenant_id)
+                    await connection.execute(FORGET_INCIDENTS, tenant_id)
 
 
 def summaries(events: list[dict[str, Any]]) -> list[tuple]:
@@ -196,6 +200,7 @@ async def _main() -> None:
     history = History(
         settings.clickhouse_url, settings.clickhouse_user, settings.clickhouse_password
     )
+    cleaner = open_cleaner(settings, database)
     stop = asyncio.Event()
     for one in (signal.SIGINT, signal.SIGTERM):
         try:
@@ -203,9 +208,14 @@ async def _main() -> None:
         except NotImplementedError:  # Windows ends the program right away, which is fine too
             pass
     await database.open()
+    # On its own, because the object store can be slow, and events must not wait for it.
+    tidying = asyncio.create_task(keep_tidy(cleaner)) if cleaner else None
     try:
         await Worker(database, queue, history).run(stop)
     finally:
+        if tidying:
+            tidying.cancel()
+            await cleaner.close()
         await queue.close()
         await history.close()
         await database.close()

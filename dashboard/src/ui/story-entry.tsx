@@ -221,7 +221,7 @@ function Reasons({ reasons }: { reasons: ReturnType<typeof reasonsOf> }) {
 const MOST = 12; // effects that are seen at once
 const MORE = 28; // and after opening the list. The others are only counted
 
-const StepEffects = ({ step }: { step: Step }) => {
+export const StepEffects = ({ step }: { step: Step }) => {
   const ran = happened(step);
   return (
     <Effects effects={step.effects}>

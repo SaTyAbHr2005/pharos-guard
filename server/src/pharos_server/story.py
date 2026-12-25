@@ -65,6 +65,26 @@ def _result(event: dict[str, Any]) -> str:
     return "unknown"
 
 
+def incident_step(event: dict[str, Any]) -> dict[str, Any]:
+    """Return one step of an incident, from what History.steps says about an event."""
+    kind = _KINDS.get(event["event_type"], event["event_type"])  # what a device says about itself
+    result = None
+    if kind == "action":
+        result = _result(
+            {
+                "event_type": event["event_type"],
+                "outcome": {"status": event["outcome"]},
+                "verdict": {"decision": event["decision"]},
+            }
+        )
+        if result in ("asked", "unknown") and event["end"]:
+            ran = "failed" if event["end"] == "failed" else "ran"
+            result = "confirmed" if (result, ran) == ("asked", "ran") else ran
+    names = ("event_id", "at", "session_id", "agent", "action_id", "tool", "effects")
+    names += ("decision", "reason_code", "policy_ids")
+    return {**{name: event[name] for name in names}, "kind": kind, "result": result}
+
+
 def _finish(step: dict[str, Any], event: dict[str, Any]) -> None:
     ran = _result(event)
     step["result"] = "confirmed" if step["result"] == "asked" and ran == "ran" else ran

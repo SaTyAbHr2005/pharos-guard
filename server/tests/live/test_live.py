@@ -363,8 +363,42 @@ def attempts(company, device, session, action_id, report_id, wanted):
     }
 
 
+def attempts_on_incidents(incident_id, stop_id, evidence_id, session, user_id):
+    def send(method, path, content):
+        return lambda p: httpx.request(
+            method,
+            p.server.url + path,
+            json=content,
+            headers={"Authorization": f"Bearer {p.token}"},
+            timeout=20,
+        )
+
+    one, stop = "/api/v1/incidents/" + incident_id, f"/api/v1/stops/{stop_id}/lift"
+    new = {"kind": "session", "session_id": session, "user_id": user_id, "reason": REASON}
+    return {
+        "GET /api/v1/incidents": lambda p: p.get("/api/v1/incidents", status="all"),
+        "GET /api/v1/incidents/{incident_id}": lambda p: p.get(one),
+        "PATCH /api/v1/incidents/{incident_id}": send("PATCH", one, {"status": "working"}),
+        "POST /api/v1/incidents/{incident_id}/notes": send("POST", one + "/notes", {"text": "x"}),
+        "GET /api/v1/incidents/{incident_id}/evidence/{evidence_id}": lambda p: p.get(
+            f"{one}/evidence/{evidence_id}", REASON
+        ),
+        # A device of the other company, with a real sign-in.
+        "POST /api/v1/evidence/{evidence_id}": lambda p: httpx.post(
+            f"{p.server.url}/api/v1/evidence/{evidence_id}",
+            json={"held": False},
+            headers={"Authorization": f"Bearer {p.enroll().token()}"},
+            timeout=20,
+        ),
+        "GET /api/v1/stops": lambda p: p.get("/api/v1/stops", status="all"),
+        "POST /api/v1/stops": send("POST", "/api/v1/stops", new),
+        "POST /api/v1/stops/{stop_id}/lift": send("POST", stop, {"reason": REASON}),
+    }
+
+
 OWN = {"GET /api/v1/me", "GET /api/v1/overview", "GET /api/v1/agents", "GET /api/v1/files"}
 OWN |= {"GET /api/v1/reports", "GET /api/v1/approvals", "GET /api/v1/chat-account"}
+OWN |= {"GET /api/v1/incidents", "GET /api/v1/stops"}
 
 
 def company_of(person):
@@ -443,6 +477,35 @@ def test_no_endpoint_shows_another_company(server, people):
     )
     assert waiting.status_code == 200, waiting.text
     tries = attempts(device.tenant_id, device, session, action["action_id"], report_id, wanted)
+    incident_id, stop_id, evidence_id = new_id("inc"), new_id("stp"), new_id("evd")
+    sql(
+        """INSERT INTO incidents (tenant_id, incident_id, user_id, rules, severity, session_ids,
+               event_ids, first_at, last_at)
+           VALUES ($1, $2, $3, '{leak.packed@1}', 'high', '{}', '{}', now(), now())""",
+        device.tenant_id,
+        incident_id,
+        device.user_id,
+    )
+    sql(
+        """INSERT INTO stops (tenant_id, stop_id, kind, session_id, user_id, reason, made_by)
+           VALUES ($1, $2, 'session', $3, $4, $5, $4)""",
+        device.tenant_id,
+        stop_id,
+        session,
+        device.user_id,
+        mark,
+    )
+    sql(
+        """INSERT INTO evidence (tenant_id, evidence_id, incident_id, event_id, user_id, device_id)
+           VALUES ($1, $2, $3, $4, $5, $6)""",
+        device.tenant_id,
+        evidence_id,
+        incident_id,
+        new_id("evt"),
+        device.user_id,
+        device.id,
+    )
+    tries |= attempts_on_incidents(incident_id, stop_id, evidence_id, session, device.user_id)
     # A new endpoint without an entry above fails here.
     assert set(tries) == endpoints()
     for name, attempt in tries.items():
@@ -462,6 +525,11 @@ def test_no_endpoint_shows_another_company(server, people):
     assert len(found["steps"]) == 1  # the forged one is not there
     assert found["reports"] == {action["action_id"]: made.json()}  # and nobody closed the report
     assert sql("SELECT status FROM approvals") == [("pending",)]
+    assert sql("SELECT status FROM incidents WHERE incident_id = $1", incident_id) == [("new",)]
+    assert sql("DELETE FROM stops WHERE stop_id = $1 RETURNING lifted_at", stop_id) == [(None,)]
+    gone = "DELETE FROM evidence WHERE evidence_id = $1 RETURNING status"
+    assert sql(gone, evidence_id) == [("wanted",)]
+    sql("DELETE FROM incidents WHERE incident_id = $1", incident_id)
     listed = people["gita"].get("/api/v1/sessions", limit=200).json()["sessions"]
     assert device.user_id not in {one["user"]["id"] for one in listed}
 
@@ -491,6 +559,7 @@ def test_the_databases_separate_companies_by_themselves(server, people):
     tables = ["tenants", "users", "devices", "sessions", "bundles", "incidents", "sequence_events"]
     tables += ["registered_files", "file_fingerprints", "reports"]
     tables += ["approvals", "approval_decisions", "approval_news", "chat_accounts", "chat_codes"]
+    tables += ["incident_history", "incident_news", "stops", "evidence"]
 
     async def ask():
         connection = await asyncpg.connect(api["PHAROS_DATABASE_URL"])
@@ -506,7 +575,13 @@ def test_the_databases_separate_companies_by_themselves(server, people):
             for command in (
                 "SELECT * FROM access_log",
                 "DELETE FROM users",
-                "DELETE FROM incidents",
+                "DELETE FROM incident_history",
+                "UPDATE incident_history SET text = 'x'",
+                "DELETE FROM incident_news",
+                "DELETE FROM stops",
+                "UPDATE stops SET reason = 'x'",
+                "UPDATE evidence SET device_id = 'x'",
+                "UPDATE tenants SET evidence_hours = 1",
                 "UPDATE incidents SET user_id = 'x'",
                 "UPDATE reports SET user_id = 'x'",
                 "UPDATE approvals SET requested_by = 'x'",

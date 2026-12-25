@@ -1,0 +1,186 @@
+.page {
+  display: grid;
+  gap: 2rem;
+  max-width: 47.5rem;
+  overflow-wrap: anywhere;
+}
+.main {
+  display: grid;
+  gap: 2rem;
+  min-width: 0;
+}
+.head {
+  display: grid;
+  gap: 1rem;
+}
+.where {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+.large,
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 2.5rem;
+}
+.large dt,
+.facts dt {
+  color: var(--ink-quiet);
+  font-size: 0.875rem;
+}
+.large dd {
+  font-family: var(--font-title), sans-serif;
+  font-stretch: 112%;
+  font-weight: 600;
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+.page h2 {
+  margin-bottom: 0.35rem;
+}
+.rules {
+  display: grid;
+  gap: 0.75rem;
+}
+.rules p + p {
+  margin-top: 0.1rem;
+}
+.times {
+  columns: 9rem;
+  margin-top: 0.25rem;
+}
+.more > summary {
+  padding: 0.75rem 0;
+  cursor: pointer;
+}
+.evidence > li {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--hair);
+}
+.ask > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 0.875rem;
+  list-style: none;
+  cursor: pointer;
+}
+.ask > summary::-webkit-details-marker {
+  display: none;
+}
+.ask > summary:hover {
+  background: var(--sunken);
+}
+.ask form {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 34rem;
+  margin-top: 0.75rem;
+}
+.frame {
+  max-height: 24rem;
+  margin: 0;
+  overflow: auto;
+  padding: 0.75rem 0.9rem;
+  border-radius: 6px;
+  background: var(--sunken);
+  font-family: var(--font-code), monospace;
+  font-size: 0.875rem;
+  line-height: 1.57;
+  white-space: pre-wrap;
+}
+.side {
+  display: grid;
+  align-content: start;
+  gap: 1.5rem;
+  min-width: 0;
+}
+.side > section {
+  padding: 1rem;
+  border-radius: 10px;
+  background: var(--surface);
+}
+.work {
+  display: grid;
+  gap: 0.9rem;
+}
+.told:empty {
+  display: none;
+}
+.told[data-problem] {
+  color: var(--error);
+}
+.work[aria-busy="true"] button {
+  opacity: 0.6;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+/* With large text, a long name needs two lines. */
+.page button {
+  max-width: 100%;
+  height: auto;
+  min-height: 2rem;
+  white-space: normal;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.choices legend {
+  margin-bottom: 0.35rem;
+  padding: 0;
+}
+.targets {
+  display: grid;
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+.note {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 34rem;
+}
+.history {
+  margin-top: 1rem;
+}
+.history li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--hair);
+}
+.quote {
+  margin: 0.25rem 0 0;
+  padding-left: 0.9rem;
+  border-left: 2px solid var(--line);
+  white-space: pre-wrap;
+}
+@media (min-width: 1024px) {
+  .page {
+    grid-template-columns: minmax(0, 47.5rem) minmax(14rem, 17.5rem);
+    grid-template-rows: auto 1fr;
+    gap: 2rem 3rem;
+    max-width: none;
+  }
+  .side {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .jump {
+    display: none;
+  }
+}

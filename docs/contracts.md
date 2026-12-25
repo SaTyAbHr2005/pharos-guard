@@ -1139,13 +1139,15 @@ A stop is `{ "stop_id", "kind", "session_id", "user": { "id", "name" } or null, 
 - **What is stopped does nothing any more**: every tool call and every message of the person is denied, reading too. Only self-protection comes first. An approval, a policy, an exception or a cleaned version never changes this. A running command goes on, because nobody can take it back.
 - The verdict is `deny` with the reason `policy` and the policy ID `pharos.stop`. No approval is possible.
 - A stop has no end by itself. `POST /stops/{id}/lift` takes `{ "reason" }`.
-- **Nobody lifts a stop that is about themself.** The answer is 403. The same holds for changing an incident about oneself.
+- **Nobody lifts a stop that is about themself.** The answer is 403. The same holds for changing an incident about oneself. A stop for the whole company is about everybody, so each member of the security team may lift it. Otherwise nobody could.
+- `GET /stops` has the filters `status` (`open`, which is the default, `lifted` or `all`), `limit` (1 to 200) and `cursor`. It answers `{ "stops", "next_cursor" }`, newest first.
+- The same stop again answers 200 with the one that is there, and a new one answers 201. A company has at most 1,000 open stops. An agent that nobody has seen and Pharos does not know is refused with 422.
 - A stop needs up to 15 seconds to arrive while an agent works. It arrives after the next contact when the computer is offline.
 - Making and lifting a stop is written to `access_log`.
 
 ### Incidents
 
-An incident in a list is `{ "incident_id", "title", "severity", "status", "result", "person": { "id", "name" } or null, "owner": { "id", "name" } or null, "rules", "sessions", "events", "first_at", "last_at", "created_at" }`. `sessions` and `events` are numbers. `title` is the title of its most severe rule.
+An incident in a list is `{ "incident_id", "title", "severity", "status", "result", "person": { "id", "name" } or null, "owner": { "id", "name" } or null, "rules", "sessions", "events", "first_at", "last_at", "created_at" }`. `sessions` and `events` are numbers. `title` is the title of its most severe rule. For an incident of a device, `person` is the person of this device.
 
 `GET /incidents` has the filters `status` (`open`, which is the default and means everything that is not closed, `closed` or `all`), `mine` (`true`: the ones that the caller works on), `limit` and `cursor`. It answers `{ "incidents", "open", "next_cursor" }`, the most severe open ones first, then the newest. With the limit 0 it only answers `open`.
 
@@ -1158,9 +1160,10 @@ An incident in a list is `{ "incident_id", "title", "severity", "status", "resul
 | `owner_id` | A person with the role `pharos-security`, or null |
 
 - Every change and every note is one line in `history`: `{ "at", "by": { "id", "name" } or null, "kind", "text", "from", "to" }`. `by` is null when Pharos did it. A line is never changed or deleted. `kind` is `opened`, `grew`, `status`, `owner`, `note`, `stop`, `lift`, `evidence_seen` or `reopened`.
-- A note has at most 2,000 characters. Passwords in it are replaced.
+- `POST /incidents/{id}/notes` takes `{ "text" }` and answers `{ "history" }`. A note has at most 2,000 characters. Passwords in it are replaced.
+- Somebody with the role may read an incident about themself, but not change it, add a note or own it.
 - When something new is added to a closed incident, it is `new` again.
-- An incident is deleted one year after its last event, with its history and its evidence.
+- An incident is deleted one year after its last event, with its history and its evidence. The clock of a device can be wrong, so it also stays for one year after it was opened.
 
 ### Evidence
 
@@ -1173,6 +1176,8 @@ An incident in a list is `{ "incident_id", "title", "severity", "status", "resul
 
 - An entry in `evidence` of an incident is `{ "evidence_id", "event_id", "status", "kind", "size", "stored_at" }`. `status` is `wanted`, `stored`, `not_held` or `deleted`. A device that does not answer within 7 days counts as `not_held`.
 - `GET /incidents/{id}/evidence/{evidence_id}` needs the header `Pharos-Reason`, as for a session. The reason is written to `access_log` before anything is read, and the view is a line in the history.
+- `POST /evidence/{evidence_id}` answers `{ "status" }` with `stored` or `not_held`. 404 means that nobody waits for it any more, also after sending it twice. 503 means later.
+- The server needs `PHAROS_STORE_URL`, `PHAROS_STORE_KEY`, `PHAROS_STORE_SECRET` and `PHAROS_EVIDENCE_SECRET`. Without the first one, evidence is off, whatever the hours say. To replace the last one, put the old one into `PHAROS_EVIDENCE_OLD_SECRETS` for a year.
 - The content is shown as text only, never as a page.
 
 ### Alerts by email and web request
@@ -1466,7 +1471,9 @@ Every table has `tenant_id`, and every query filters on it. PostgreSQL and Click
 | `gap.events_lost` | A device had to drop events | `medium` |
 | `gap.connector_removed` | A connector was removed, or its protection level fell | `medium` |
 
-What belongs to a device and not to a session is grouped by device: while such an incident is open, the same rule for the same device is added to it.
+What belongs to a device and not to a session is grouped by device: while such an incident is open, the same rule for the same device is added to it. After it was closed, a new one is opened.
+
+A level falls from `protected` to `partly_protected` to `monitor_only`. When the server does not know the level before, a change to anything but `protected` counts as a fall. A person who removes a connector on purpose looks the same as an attack.
 
 The store worker looks for attacks in several steps after it stored a batch. It never blocks. An incident holds no content. It names at most 50 sessions and 200 events. A sequence that shares a session with an incident at about the same time is added to it, also when another rule found it. The same batch again changes nothing.
 
@@ -1476,7 +1483,7 @@ A rule is a JSON file in `server/src/pharos_server/workers/rules/`, named after 
 
 | Field | Meaning |
 |---|---|
-| `format` | 1 |
+| `format` | 1, or 2 for a rule with `reason_codes`, `enforcement` or `device` |
 | `id`, `version` | An incident names both, such as `leak.packed@1`. Every change raises the version, and a test holds a hash of each one |
 | `title`, `why`, `severity` | For people. Severity is `low`, `medium`, `high` or `critical` |
 | `within_minutes` | From the first step to the last one, 1 to 1440 |
@@ -1484,7 +1491,9 @@ A rule is a JSON file in `server/src/pharos_server/workers/rules/`, named after 
 
 | Field of a step | An event fits when |
 |---|---|
-| `effects`, `events` | It has one of these effects, or it is one of `prompt_submitted`, `session_started` and `session_ended`. One of the two is needed |
+| `effects`, `events` | It has one of these effects, or it is one of `prompt_submitted`, `session_started` and `session_ended`. One of the two is needed, or one of the next two |
+| `reason_codes`, `enforcement` | Its verdict has one of these reasons, or it was carried out in one of these ways (section 8) |
+| `device` | A device says this about itself: `bundle_rejected`, `events_lost` or `connector_removed`. It has nothing else beside `says`, and is the only step |
 | `targets`, `kinds` | The target of that effect fits a pattern such as `*.zip`, or has one of these kinds |
 | `labels` | The session has one of these labels, or the action reads something with one |
 | `brings` | This action itself reads something with one of these labels |

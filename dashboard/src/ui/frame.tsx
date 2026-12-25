@@ -1,5 +1,5 @@
 import { type ReactNode, Suspense } from "react";
-import { countWaiting, type Me } from "@/server/api";
+import { countIncidents, countWaiting, type Me } from "@/server/api";
 import css from "./frame.module.css";
 import { Hostile } from "./hostile";
 import { Places } from "./places";
@@ -22,6 +22,13 @@ const Logo = () => (
 /** The number of requests that wait for this person. The page does not wait for it. */
 async function Waiting() {
   const number = await countWaiting();
+  return <Count number={number} words={`${number === 1 ? "waits" : "wait"} for you`} />;
+}
+
+/** The number of incidents that are not closed. */
+const Incidents = async () => <Count number={(await countIncidents()) ?? 0} words="open" />;
+
+function Count({ number, words }: { number: number; words: string }) {
   if (number < 1) return null;
   return (
     <>
@@ -30,7 +37,7 @@ async function Waiting() {
       </span>
       <span className="unseen">
         {" "}
-        ({number.toLocaleString("en")} {number === 1 ? "waits" : "wait"} for you)
+        ({number.toLocaleString("en")} {words})
       </span>
     </>
   );
@@ -38,6 +45,7 @@ async function Waiting() {
 
 /** The frame around every page of a signed-in person. */
 export function Frame({ me, children }: { me: Me | null; children: ReactNode }) {
+  const security = me?.roles.includes("pharos-security") ?? false;
   return (
     <>
       <a href="#main" className={css.skip}>
@@ -48,20 +56,25 @@ export function Frame({ me, children }: { me: Me | null; children: ReactNode }) 
           <Logo />
           <SignOut />
         </header>
-        <nav className={css.bar} aria-label="Pages">
+        <nav className={css.bar} aria-label="Pages" data-many={security || undefined}>
           <div className={css.brand}>
             <Logo />
           </div>
           <Places
             className={css.place}
-            security={me?.roles.includes("pharos-security") ?? false}
-            waiting={
-              me && (
+            security={security}
+            numbers={{
+              "/approvals": me && (
                 <Suspense fallback={null}>
                   <Waiting />
                 </Suspense>
-              )
-            }
+              ),
+              "/incidents": security && (
+                <Suspense fallback={null}>
+                  <Incidents />
+                </Suspense>
+              ),
+            }}
           />
           <div className={css.person}>
             {me && (

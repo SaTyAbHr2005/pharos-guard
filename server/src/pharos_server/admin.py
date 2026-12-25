@@ -185,6 +185,22 @@ async def revoke(settings: Settings, tenant_id: str, device_id: str) -> str:
     return found
 
 
+async def set_evidence(settings: Settings, tenant_id: str, hours: int) -> str:
+    """Say for how many hours the devices of a company keep the full content. 0 is off."""
+    connection = await _owner(settings)
+    try:
+        found = await connection.fetchval(
+            "UPDATE tenants SET evidence_hours = $2 WHERE tenant_id = $1 RETURNING tenant_id",
+            tenant_id,
+            hours,
+        )
+    finally:
+        await connection.close()
+    if found is None:
+        raise AdminError("there is no such company")
+    return f"evidence: {hours} hours" if hours else "evidence: off"
+
+
 async def _owner(settings: Settings) -> asyncpg.Connection:
     settings.need("database_owner_url")
     return await asyncpg.connect(settings.database_owner_url, timeout=5, command_timeout=30)
@@ -207,6 +223,9 @@ def main(words: list[str] | None = None) -> int:
     device = commands.add_parser("revoke-device", help="take a device out")
     device.add_argument("company")
     device.add_argument("device")
+    evidence = commands.add_parser("evidence", help="keep the full content on the devices")
+    evidence.add_argument("company")
+    evidence.add_argument("hours", type=int, choices=range(73), metavar="hours")
     given = parser.parse_args(words)
     settings = read_settings()
     work = {
@@ -216,6 +235,7 @@ def main(words: list[str] | None = None) -> int:
         ),
         "publish": lambda: publish(settings, given.company, given.policies, given.settings),
         "revoke-device": lambda: revoke(settings, given.company, given.device),
+        "evidence": lambda: set_evidence(settings, given.company, given.hours),
     }[given.command]
     try:
         answer = asyncio.run(work())

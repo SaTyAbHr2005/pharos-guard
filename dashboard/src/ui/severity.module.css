@@ -1,0 +1,17 @@
+.severity {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+.severity svg {
+  flex: none;
+  height: 1em;
+  width: auto;
+}
+.severity[data-severity="critical"] {
+  padding: 0 0.4em;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--bg);
+}

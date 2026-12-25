@@ -1,7 +1,17 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { byType, byWeight, entries, manyWords, reasonsOf, sentence } from "@/story";
-import { agentName, FEWER_CHECKS, HELD_BACK, REASONS, stateOf, titleOf, toolWords } from "@/words";
+import {
+  agentName,
+  FEWER_CHECKS,
+  HELD_BACK,
+  REASONS,
+  STOP_ID,
+  STOPPED_BY_TEAM,
+  stateOf,
+  titleOf,
+  toolWords,
+} from "@/words";
 import { POLICIES, step, stopped, story } from "./make";
 
 const say = (...args: Parameters<typeof sentence>) =>
@@ -211,6 +221,10 @@ describe("the reasons", () => {
       const name = code === "degraded" ? "`degraded`, denied" : `\`${code}\``;
       expect(contract).toContain(`| ${name} | ${words.what} | ${words.why} | ${words.next} |`);
     }
+    const { what, why, next } = STOPPED_BY_TEAM;
+    expect(contract).toContain(
+      `| \`policy\`, policy ID \`${STOP_ID}\` | ${what} | ${why} | ${next} |`,
+    );
     for (const words of [HELD_BACK, FEWER_CHECKS]) {
       expect(contract).toContain(`| ${words.what} | ${words.why} | ${words.next} |`);
     }

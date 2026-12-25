@@ -24,6 +24,7 @@ BUNDLE = "application/vnd.pharos.bundle+json"
 ENROLLMENT = "application/vnd.pharos.enrollment+json"
 EVENT_BATCH = "application/vnd.pharos.event-batch+json"
 APPROVAL_ANSWER = "application/vnd.pharos.approval-answer+json"
+DEVICE_ORDERS = "application/vnd.pharos.device-orders+json"
 _MAX_SIGNATURES = 10
 
 
@@ -145,6 +146,10 @@ class ServerKeys:
     def sign_answer(self, payload: bytes) -> bytes:
         """Sign what a device hears about a request for an approval."""
         return self._sign(APPROVAL_ANSWER, payload)
+
+    def sign_orders(self, payload: bytes) -> bytes:
+        """Sign what a device has to stop, and which evidence it should send."""
+        return self._sign(DEVICE_ORDERS, payload)
 
     def _sign(self, payload_type: str, payload: bytes) -> bytes:
         signers = [(hashlib.sha256(raw_public(key)).hexdigest()[:16], key) for key in self.signing]

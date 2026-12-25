@@ -1,4 +1,5 @@
-"""Find attacks that are spread over several harmless-looking steps.
+"""Find attacks that are spread over several harmless-looking steps, and single events
+that need somebody.
 
 The rules are the JSON files in the folder rules/. The store worker calls check()
 for every batch that it has stored. This never blocks anything: it opens an
@@ -13,7 +14,7 @@ import sys
 from bisect import bisect_left
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field, replace
+from copy import copy
 from datetime import datetime, timedelta
 from fnmatch import fnmatchcase
 from importlib import resources
@@ -23,16 +24,16 @@ from typing import Annotated, Any, Literal, NamedTuple
 import asyncpg
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from ..contracts import EffectType, Label
+from ..contracts import EffectType, Label, ReasonCode
 from ..database import Database
 from ..ids import new_id
+from ..incidents import KEPT, MOST_EVENTS, MOST_SESSIONS, SEVERITIES, Incident, save
 from ..queue import Batch
 
 _MOST_FACTS = 5000  # of one person and one rule that are read together
-_MOST_EVENTS = 200  # in one incident
-_MOST_SESSIONS = 50
 _KEEP = timedelta(days=2)  # longer than any rule looks back
-_SEVERITIES = ("low", "medium", "high", "critical")
+# From the best level to the worst one
+_LEVELS = ("protected", "partly_protected", "monitor_only")
 
 _Text = Annotated[str, Field(min_length=1, max_length=300)]
 
@@ -50,14 +51,22 @@ class Step(BaseModel):
     kinds: tuple[Literal["path", "domain", "email", "command", "tool", "record"], ...] = ()
     labels: tuple[Label, ...] = ()  # the session has it, or the action reads it
     brings: tuple[Label, ...] = ()  # this action itself reads it
+    reason_codes: tuple[ReasonCode, ...] = ()  # of the verdict
+    enforcement: tuple[Literal["enforced", "downgraded", "not_enforceable"], ...] = ()
+    # What a device says about itself. It belongs to no session and to no action.
+    device: tuple[Literal["bundle_rejected", "events_lost", "connector_removed"], ...] = ()
     result: Literal["ran", "stopped", "any"] = "ran"
     session: Literal["same", "other", "any"] = "same"  # compared with the step before
     count: Annotated[int, Field(ge=1, le=100)] = 1  # different actions in one session
 
     @model_validator(mode="after")
     def _is_about_something(self) -> "Step":
-        if not self.effects and not self.events:
-            raise ValueError("a step needs effects or events")
+        if self.device:
+            if set(self.model_dump(exclude_defaults=True)) != {"says", "device"}:
+                raise ValueError("a step about a device has nothing else")
+            return self
+        if not (self.effects or self.events or self.reason_codes or self.enforcement):
+            raise ValueError("a step needs effects, events, reason_codes or enforcement")
         if (self.targets or self.kinds) and not self.effects:
             raise ValueError("targets and kinds need effects")
         return self
@@ -68,7 +77,8 @@ class Rule(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    format: Literal[1]
+    # 2 has steps with reason_codes, enforcement or device.
+    format: Literal[1, 2]
     id: Annotated[str, Field(pattern=r"^[a-z0-9_]+(\.[a-z0-9_]+)+$", max_length=100)]
     version: Annotated[int, Field(ge=1)]
     title: _Text
@@ -76,6 +86,15 @@ class Rule(BaseModel):
     severity: Literal["low", "medium", "high", "critical"]
     within_minutes: Annotated[int, Field(ge=1, le=1440)]
     steps: Annotated[tuple[Step, ...], Field(min_length=1, max_length=6)]
+
+    @model_validator(mode="after")
+    def _has_the_right_format(self) -> "Rule":
+        new = [one for one in self.steps if one.reason_codes or one.enforcement or one.device]
+        if bool(new) != (self.format == 2):
+            raise ValueError("only format 2 has these steps")
+        if len(self.steps) > 1 and any(one.device for one in self.steps):
+            raise ValueError("what a device says about itself is no part of a sequence")
+        return self
 
     @property
     def name(self) -> str:
@@ -109,21 +128,7 @@ class Fact(NamedTuple):
     step: int
     action_id: str
     session_id: str
-
-
-@dataclass
-class Incident:
-    """What was found, without any content."""
-
-    incident_id: str
-    user_id: str
-    rules: list[str]
-    severity: str
-    session_ids: list[str]
-    event_ids: list[str]
-    first_at: datetime
-    last_at: datetime
-    changed: bool = field(default=False, compare=False)
+    device_id: str = ""
 
 
 def facts_in(rule: Rule, event: dict[str, Any], received_at: str) -> list[Fact]:
@@ -131,23 +136,33 @@ def facts_in(rule: Rule, event: dict[str, Any], received_at: str) -> list[Fact]:
     session = event["session"]
     if session is None:
         return []
-    # A clock that is ahead must not put a step behind the ones that follow.
-    at = min(datetime.fromisoformat(event["occurred_at"]), datetime.fromisoformat(received_at))
     return [
         Fact(
-            at,
+            _time(event, received_at),
             event["device_sequence"],
             event["event_id"],
             number,
             event["action_id"] or event["event_id"],
             session["id"],
+            event["actor"]["device_id"],
         )
         for number, step in enumerate(rule.steps)
         if _fits(step, event)
     ]
 
 
+def _time(event: dict[str, Any], received_at: str) -> datetime:
+    # A clock that is ahead must not put a step behind the ones that follow.
+    return min(datetime.fromisoformat(event["occurred_at"]), datetime.fromisoformat(received_at))
+
+
 def _fits(step: Step, event: dict[str, Any]) -> bool:
+    if step.device:
+        return False
+    if step.reason_codes and (event["verdict"] or {}).get("reason_code") not in step.reason_codes:
+        return False
+    if step.enforcement and event["enforcement"] not in step.enforcement:
+        return False
     brings = set(event["labels_added"])
     for effect in event["effects"]:
         if effect["type"] in ("read", "fetch_external"):
@@ -158,6 +173,8 @@ def _fits(step: Step, event: dict[str, Any]) -> bool:
         return False
     if step.result != "any" and step.result != _result(event):
         return False
+    if not step.effects and not step.events:
+        return True
     return event["event_type"] in step.events or any(
         effect["type"] in step.effects
         and (not step.kinds or effect["target"]["kind"] in step.kinds)
@@ -231,36 +248,171 @@ def chains(
     return complete
 
 
-def add(known: list[Incident], rule: Rule, user_id: str, chain: list[Fact]) -> None:
+def add(
+    known: list[Incident], rule: Rule, user_id: str, chain: list[Fact], roots: Mapping[str, str]
+) -> None:
     """Add a sequence to the incident that it belongs to, or make one.
 
     It belongs to one that shares a session with it at about the same time, also when
-    another rule found that one. So one attack is one incident.
+    another rule found that one. So one attack is one incident. A sub-agent and its parent
+    are the same here as well.
     """
-    sessions = {one.session_id for one in chain}
+    sessions = {roots.get(one.session_id, one.session_id) for one in chain}
     first, last = chain[0].at, chain[-1].at
     for incident in known:
         if (
-            sessions.intersection(incident.session_ids)
+            sessions.intersection(roots.get(one, one) for one in incident.session_ids)
             and first <= incident.last_at + rule.within
             and last >= incident.first_at - rule.within
         ):
             break
     else:
-        incident = Incident(new_id("inc"), user_id, [], rule.severity, [], [], first, last, True)
+        incident = Incident(new_id("inc"), user_id, [], rule.severity, [], [], first, last)
         known.append(incident)
-    before = replace(incident)
+    _grow(incident, rule, chain)
+
+
+def _grow(incident: Incident, rule: Rule, facts: list[Fact]) -> None:
     incident.rules = sorted({*incident.rules, rule.name})
-    incident.session_ids = _more(incident.session_ids, chain, "session_id", _MOST_SESSIONS)
-    incident.event_ids = _more(incident.event_ids, chain, "event_id", _MOST_EVENTS)
-    incident.severity = max(incident.severity, rule.severity, key=_SEVERITIES.index)
-    incident.first_at = min(incident.first_at, first)
-    incident.last_at = max(incident.last_at, last)
-    incident.changed = incident.changed or incident != before
+    sessions = _more(incident.session_ids, (one.session_id for one in facts), MOST_SESSIONS)
+    # The steps of an incident are looked up by its sessions. So each event needs its own there.
+    facts = [one for one in facts if one.session_id in sessions or not one.session_id]
+    incident.session_ids = sessions
+    incident.event_ids = _more(incident.event_ids, (one.event_id for one in facts), MOST_EVENTS)
+    incident.sources |= {one.event_id: one.device_id for one in facts}
+    incident.severity = max(incident.severity, rule.severity, key=SEVERITIES.index)
+    if facts:
+        incident.first_at = min(incident.first_at, *(one.at for one in facts))
+        incident.last_at = max(incident.last_at, *(one.at for one in facts))
 
 
-def _more(known: list[str], chain: list[Fact], name: str, most: int) -> list[str]:
-    return list(dict.fromkeys([*known, *(getattr(one, name) for one in chain)]))[:most]
+def _more(known: list[str], new: Iterable[str], most: int) -> list[str]:
+    return list(dict.fromkeys([*known, *filter(None, new)]))[:most]
+
+
+def _loaded(row: Iterable[Any]) -> Incident:
+    incident = Incident(*row)
+    incident.before = copy(incident)  # adding makes new lists, so this one stays as it is
+    return incident
+
+
+# What a device says about itself
+
+Levels = dict[tuple[str, str], tuple[str | None, datetime]]  # of a device and a connector
+
+
+def device_facts(
+    rules: Iterable[Rule], events: Iterable[dict[str, Any]], levels: Levels
+) -> dict[str, list[tuple[Rule, Fact]]]:
+    """Return the problems that devices report, by the ID of the device.
+
+    levels holds the last known level of each connector, and when it began. It is brought
+    up to date here.
+    """
+    by_kind = {kind: rule for rule in rules for kind in rule.steps[0].device}
+    found: dict[str, list[tuple[Rule, Fact]]] = {}
+    for event in events:
+        device_id, name = event["actor"]["device_id"], None
+        if event["event_type"] == "edge_health":
+            if event["details"]["kind"] == "bundle_rejected":
+                name = "bundle_rejected"
+            elif event["details"]["events_dropped"]:
+                name = "events_lost"
+        elif event["event_type"] == "connector_changed" and _fell(event, levels):
+            name = "connector_removed"
+        if name in by_kind:
+            at = _time(event, event["received_at"] or event["occurred_at"])
+            number, event_id = event["device_sequence"], event["event_id"]
+            fact = Fact(at, number, event_id, 0, event_id, "", device_id)
+            found.setdefault(device_id, []).append((by_kind[name], fact))
+    return found
+
+
+def _fell(event: dict[str, Any], levels: Levels) -> bool:
+    """Say whether a connector is gone or protects less than before.
+
+    The event does not say what was before. An event that is not newer than what is known
+    comes a second time or too late, so nothing can be compared with it.
+    """
+    what, at = event["details"], datetime.fromisoformat(event["occurred_at"])
+    level = None if what["change"] == "removed" else what["protection_level"]
+    changed = what["change"] == "level_changed"
+    name = (event["actor"]["device_id"], what["connector"])
+    before, since = levels.get(name, (None, None))
+    late = since is not None and at <= since
+    if not late:
+        levels[name] = (level, at)
+    if level is None or (changed and level == _LEVELS[-1]):
+        return True  # nothing is worse, so the level before does not matter
+    if late:
+        return False
+    if before is None:
+        # A change that nobody knows the start of. The stricter answer is that it fell.
+        return changed and level != _LEVELS[0]
+    return _LEVELS.index(level) > _LEVELS.index(before)
+
+
+def add_to_device(known: list[Incident], rule: Rule, fact: Fact) -> None:
+    """Add a problem to the open incident of the same rule and device, or make one."""
+    same = [one for one in known if rule.id in (name.partition("@")[0] for name in one.rules)]
+    for one in same:
+        full = len(one.event_ids) >= MOST_EVENTS and fact.at <= one.last_at
+        if fact.event_id in one.event_ids or full:
+            return  # it came a second time
+    for one in same:
+        if one.status != "closed":
+            break
+    else:
+        one = Incident(new_id("inc"), None, [], rule.severity, [], [], fact.at, fact.at)
+        one.device_id = fact.device_id
+        known.append(one)
+    _grow(one, rule, [fact])
+
+
+_LEVELS_NOW = """
+SELECT device_id, connector, protection_level, changed_at FROM connectors
+WHERE tenant_id = $1 AND device_id = ANY ($2)"""
+_COLUMNS = """incident_id, user_id, rules, severity, session_ids, event_ids, first_at, last_at,
+    status, device_id"""
+_OF_DEVICE = f"""
+SELECT {_COLUMNS} FROM incidents AS incident
+WHERE tenant_id = $1 AND device_id = $2 AND {KEPT}
+AND (status <> 'closed' OR event_ids && $3 OR cardinality(event_ids) >= {MOST_EVENTS})
+ORDER BY created_at, incident_id FOR UPDATE"""  # noqa: S608
+
+
+async def check_devices(
+    connection: asyncpg.Connection,
+    tenant_id: str,
+    rules: tuple[Rule, ...],
+    events: list[dict[str, Any]],
+) -> None:
+    """Look for problems that devices report. Call it in the transaction that stores the new
+    levels, and before that. Otherwise nobody could see any more that a level fell."""
+    events = [
+        one
+        for one in events
+        if one["event_type"] == "connector_changed"
+        or (one["event_type"] == "edge_health" and one["details"]["kind"] != "heartbeat")
+    ]
+    if not events:
+        return
+    devices = sorted({one["actor"]["device_id"] for one in events})
+    for device_id in devices:  # always in the same order, so that two workers never block
+        await connection.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 21))", f"{tenant_id}/{device_id}"
+        )
+    levels = {
+        (row["device_id"], row["connector"]): (row["protection_level"], row["changed_at"])
+        for row in await connection.fetch(_LEVELS_NOW, tenant_id, devices)
+    }
+    for device_id, facts in sorted(device_facts(rules, events, levels).items()):
+        names = [fact.event_id for _, fact in facts]
+        rows = await connection.fetch(_OF_DEVICE, tenant_id, device_id, names)
+        known = [_loaded(row) for row in rows]
+        for rule, fact in facts:
+            add_to_device(known, rule, fact)
+        await save(connection, tenant_id, known)
 
 
 async def check(database: Database, rules: tuple[Rule, ...], batches: list[Batch]) -> None:
@@ -283,27 +435,21 @@ async def check(database: Database, rules: tuple[Rule, ...], batches: list[Batch
 
 _ADD_FACT = """
 INSERT INTO sequence_events (tenant_id, user_id, rule, step, event_id, action_id, session_id, at,
-    device_sequence)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING"""
+    device_sequence, device_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING"""
 _FACTS = """
-SELECT at, device_sequence, event_id, step, action_id, session_id FROM sequence_events
+SELECT at, device_sequence, event_id, step, action_id, session_id, COALESCE(device_id, '')
+FROM sequence_events
 WHERE tenant_id = $1 AND user_id = $2 AND rule = $3 AND at BETWEEN $4 AND $5
 ORDER BY at"""
 _PARENTS = """
 SELECT session_id, parent_session_id FROM sessions
 WHERE tenant_id = $1 AND user_id = $2 AND session_id = ANY($3) AND parent_session_id IS NOT NULL"""
-_INCIDENTS = """
-SELECT incident_id, user_id, rules, severity, session_ids, event_ids, first_at, last_at
-FROM incidents WHERE tenant_id = $1 AND user_id = $2 AND last_at >= $3 AND first_at <= $4
-ORDER BY first_at, incident_id"""
-_SAVE = """
-INSERT INTO incidents (tenant_id, incident_id, user_id, rules, severity, session_ids, event_ids,
-    first_at, last_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-ON CONFLICT (tenant_id, incident_id) DO UPDATE SET
-    rules = excluded.rules, severity = excluded.severity, session_ids = excluded.session_ids,
-    event_ids = excluded.event_ids, first_at = excluded.first_at, last_at = excluded.last_at,
-    updated_at = now()"""
+# Somebody can close one at this moment, so this waits for them.
+_INCIDENTS = f"""
+SELECT {_COLUMNS} FROM incidents AS incident
+WHERE tenant_id = $1 AND user_id = $2 AND last_at >= $3 AND first_at <= $4 AND {KEPT}
+ORDER BY first_at, incident_id FOR UPDATE"""  # noqa: S608
 
 
 async def _check_person(
@@ -322,18 +468,21 @@ async def _check_person(
         tenant_id,
         _KEEP,
     )
+    known: dict[str, Incident] = {}
     for name in sorted(new):
         rule, facts = rules[name], new[name]
         await connection.executemany(
             _ADD_FACT,
             [
                 (tenant_id, user_id, name, f.step, f.event_id, f.action_id, f.session_id, f.at,
-                 f.device_sequence)
+                 f.device_sequence, f.device_id)
                 for f in facts
             ],
         )  # fmt: skip
         for first, last in spans([one.at for one in facts], rule.within):
-            await _check_span(connection, tenant_id, user_id, rule, first, last)
+            await _check_span(connection, tenant_id, user_id, rule, first, last, known)
+    # All rules together, so that one batch writes one line of history and not several.
+    await save(connection, tenant_id, known.values())
 
 
 def spans(times: list[datetime], within: timedelta) -> list[tuple[datetime, datetime]]:
@@ -358,9 +507,10 @@ async def _check_span(
     rule: Rule,
     first: datetime,
     last: datetime,
+    known: dict[str, Incident],
 ) -> None:
     """Read the facts from the oldest one on, a part at a time, so that none is left out."""
-    known: list[Incident] | None = None
+    loaded, roots = False, {}
     before: list[Fact] = []
     cursor = await connection.cursor(_FACTS, tenant_id, user_id, rule.name, first, last)
     while rows := await cursor.fetch(_MOST_FACTS):
@@ -368,23 +518,21 @@ async def _check_span(
         # Facts of the same moment can be in two parts, so this looks at them again.
         ends = [one for one in before if one.at == part[0].at] + part
         near = before + part
-        roots = await _roots(connection, tenant_id, user_id, {one.session_id for one in near})
+        roots |= await _roots(connection, tenant_id, user_id, {one.session_id for one in near})
         if complete := chains(rule, near, roots, ends):
-            if known is None:
+            if not loaded:
+                loaded = True
                 asked = (tenant_id, user_id, first - rule.within, last + rule.within)
-                known = [Incident(*row) for row in await connection.fetch(_INCIDENTS, *asked)]
+                for row in await connection.fetch(_INCIDENTS, *asked):
+                    known.setdefault(row["incident_id"], _loaded(row))
+                sessions = {one for incident in known.values() for one in incident.session_ids}
+                roots |= await _roots(connection, tenant_id, user_id, sessions - set(roots))
+            incidents = list(known.values())
             for chain in complete:
-                add(known, rule, user_id, chain)
+                add(incidents, rule, user_id, chain, roots)
+            known |= {one.incident_id: one for one in incidents}
         oldest = part[-1].at - rule.within
         before = [one for one in near if one.at >= oldest][-_MOST_FACTS:]
-    await connection.executemany(
-        _SAVE,
-        [
-            (tenant_id, i.incident_id, i.user_id, i.rules, i.severity, i.session_ids,
-             i.event_ids, i.first_at, i.last_at)
-            for i in known or () if i.changed
-        ],
-    )  # fmt: skip
 
 
 async def _roots(
@@ -429,7 +577,12 @@ def check_events(rules: tuple[Rule, ...], events: list[dict[str, Any]]) -> list[
         known: list[Incident] = []
         for rule in rules:
             for chain in chains(rule, names[rule.name], roots):
-                add(known, rule, user_id, chain)
+                add(known, rule, user_id, chain, roots)
+        found += known
+    for facts in device_facts(rules, events, {}).values():
+        known = []
+        for rule, fact in facts:
+            add_to_device(known, rule, fact)
         found += known
     return found
 

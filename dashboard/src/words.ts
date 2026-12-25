@@ -195,6 +195,14 @@ export const REASONS: Record<string, { what: string; why: string; next: string }
   },
 };
 
+/** Stands in the place of a policy when the security team stopped something. */
+export const STOP_ID = "pharos.stop";
+export const STOPPED_BY_TEAM = {
+  what: "Pharos stopped this action.",
+  why: "The security team has stopped this task or this agent.",
+  next: "Ask the security team. Only they can let it go on.",
+};
+
 /** The same for an answer that was held back, and for a check that was not complete. */
 export const HELD_BACK = {
   what: "Pharos held back the answer of a tool.",
@@ -313,6 +321,7 @@ const POLICY_TITLES: Record<string, string> = {
   "persist.powershell_profile": "Do not change a PowerShell profile",
   "prompt.no_secrets": "Do not send secrets to an agent",
   "result.no_secrets": "Do not show secrets to an agent",
+  [STOP_ID]: "The security team stopped it",
 };
 /** The title of a policy, or its ID when the title is not known here. */
 export const policyName = (id: string): string =>
