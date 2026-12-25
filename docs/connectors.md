@@ -620,7 +620,7 @@ Slack and Microsoft Teams are no agents. Pharos sends messages about approvals t
 
 No agent either. Evidence is kept in a store that speaks S3 (M20, D-065). Every line was read on **25 December 2026** and is **Verified**, unless it says otherwise. The code is `server/src/pharos_server/objects.py`.
 
-**Not tested with a running store yet.** The client was tested with the published signatures and a simulator. The settings of the container were read in the documentation and the source code. `server/tests/live/test_live_evidence.py` tests both.
+**Tested on 25 December 2026** with SeaweedFS 4.59 in the container of `deploy/compose.yaml`: `server/tests/live/test_live_evidence.py`. No other store was tried.
 
 ### S3: signing a request
 

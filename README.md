@@ -36,7 +36,9 @@ This was [tested in real sessions](docs/testing.md#4-the-marker-test) of Claude 
 
 **For a company there is a server.** People enrol their computer once with the company's own login. From then on the computer gets signed policies from the server and sends what the agents do, without passwords and keys. The server keeps each session as one story, and one company can never see another one. In a test, five parts of it were killed while 10,000 events came in, and each event was stored exactly once.
 
-**With a server, detectors look closer.** They read Python, SQL and hidden commands without running them, look for personal data such as phone numbers, Aadhaar and PAN, and recognise files that the company registered as confidential. Several harmless-looking steps that add up to a leak become one incident. There is no screen for incidents yet. A small model also looks for orders to the agent in the texts that it reads. After such a text, Pharos asks you before risky actions. The model can be wrong and can be tricked, so it never blocks anything alone.
+**When something goes wrong, the security team has a place to work.** Related events are one incident, with a timeline, notes and an owner. The team can stop one session or one agent, and then its next action does not run. A company can switch on that the full text behind an incident is kept, encrypted. It opens only with a reason, and every view is written down. Alerts go out [by email or web request](docs/alerts.md). They were tested with a mail server and a receiver on this machine only.
+
+**With a server, detectors look closer.** They read Python, SQL and hidden commands without running them, look for personal data such as phone numbers, Aadhaar and PAN, and recognise files that the company registered as confidential. Several harmless-looking steps that add up to a leak become one incident. A small model also looks for orders to the agent in the texts that it reads. After such a text, Pharos asks you before risky actions. The model can be wrong and can be tricked, so it never blocks anything alone.
 
 **There is a dashboard to read it.** Each session is a story that starts with one sentence: what was asked, what the agent did, and what was stopped. The data in these pictures is made up.
 
@@ -227,6 +229,7 @@ Good to know before you start:
 - Without a server, nobody but you can be asked. An action that needs somebody else's approval is blocked.
 - With a server, a stopped action comes with a link to a page. There, somebody who may decide sees what would happen and says yes or no. A yes counts for exactly this action, once. The agent then has to run it again.
 - An approver can get a message in Slack or Microsoft Teams ([how to set it up](docs/chat.md)). It was tested with a simulator only.
+- The security team of your company can stop a session or an agent. It reaches a computer in up to 15 seconds while an agent works, and later when the computer is offline. A command that already runs goes on.
 - It keeps its settings, policies and events in the folder `.pharos` in your home folder.
 - For messages in Hindi, add `"language": "hi"` to `settings.json` in that folder and start Pharos again. Nobody who speaks Hindi has checked these texts yet. The dashboard is in English.
 - When an action is stopped only because of a password in it, you also see a version without the password. Pharos never runs it by itself.

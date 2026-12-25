@@ -122,6 +122,14 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-91 | Somebody takes over a Slack account, or connects the one of somebody else | The code comes from the dashboard and is typed in Slack, so both accounts are proven. It works once. **Who takes over a connected account can decide.** Deciding in Slack is off by default | M19 |
 | T-92 | An agent starts a program in the place of the server, which says that an action is approved | The answer is signed by the server and names the request, the action and the device. The edge believes nothing else | M19 |
 | T-93 | A yes for a harmless action counts for a harmful one, because a file was changed that the hash does not hold | Files are found by the effects and by every word of the command, in each folder where it can run. What nobody can know cannot be approved. **What a program loads by itself stays unseen**, such as the parts of a script or a `Makefile` | M19 |
+| T-94 | Somebody of the security team reads the full content of a colleague out of curiosity | Evidence is off until an operator switches it on, and exists only for incidents. Opening it needs the role, the dashboard and a reason. The access log and the history have the line before anything is read | M20 |
+| T-95 | Somebody who has the object store or the database reads evidence, or swaps two texts | Each text has its own random key. The key is in the database, encrypted with a key of the company that comes from a secret of the server. Each text is bound to its company, incident and event. **Who has the server itself can read all of it** | M20 |
+| T-96 | An agent reads the evidence that waits on its computer | It is encrypted, without passwords, and ends after at most 72 hours. An agent runs as the same person, so it could read the key. It is about what this person and their agents did | M20 |
+| T-97 | An agent gets rid of a stop: with an old answer, a deleted file, a new enrolment, a restart or a new parent session | Orders are signed, name the device and have to be newer. When they are lost, only reading is possible until the server answers. The first parent of a session counts. The person can still cut the connection before the stop arrives, and an administrator can remove Pharos | M20 |
+| T-98 | Somebody of the security team lifts a stop about themself, or closes the incident about themself | Both are refused, also with an incident of their own computer. Every change has a name and stays in the history | M20 |
+| T-99 | Somebody hides an attack in an incident that is full, closed or old | Something new opens a closed incident again, and a new one is made when the closed one is full. Nobody closes what grew after they opened the page. A wrong clock does not make an incident old | M20 |
+| T-100 | An alert tells an outside service something private, or somebody sends false alerts | Only the title of a rule, numbers and a link, and names only when the operator wants that. Only TLS, no redirects, and a signature with a time | M20 |
+| T-101 | A program in the network changes who may use the object store, through port 18333 of SeaweedFS that cannot be switched off | It is not published, needs a secret of its own, and has a separate network with the worker, the API and what shares its address. What is stored is encrypted before | M20 |
 
 When a module adds a new way in, add a row here.
 
@@ -170,7 +178,7 @@ Before comparing a path with a rule, handle all of these: relative parts such as
 | Device key | Enrolment | The operating system's key store | Signing event batches |
 | Bundle signing key | Server setup | Outside the database. In production, a key service | Signing policy bundles |
 | Fingerprint key | Company setup. In standalone mode, first start of the edge | The server, and sent to its devices. In standalone mode, next to the buffer key | The keyed hash in events |
-| Evidence key | Company setup | A key service | Encrypting evidence |
+| Evidence secret | Server setup | The settings of the API only. In production, a key service | Encrypting the key of each evidence. Old ones stay for reading, for a year |
 
 Each key must be replaceable. While a signing key is being replaced, the edge accepts the old and the new one.
 
@@ -181,7 +189,8 @@ Each key must be replaceable. While a signing key is being replaced, the edge ac
 | Full prompts, tool input and results | Memory, while the decision is made | Not kept |
 | The same, when a company switched evidence on | The computer of the person, encrypted, without passwords | At most 72 hours |
 | Redacted preview | Events | 30 days |
-| Evidence for an incident | Object store, encrypted | 1 year |
+| Evidence for an incident | Object store, encrypted | 1 year after the last event of the incident |
+| Incidents, with their notes and history | PostgreSQL | 1 year after the last event |
 | Access log | PostgreSQL | As long as the company's rules require |
 
 1. Tell people what is recorded and why, and show each person their own record.

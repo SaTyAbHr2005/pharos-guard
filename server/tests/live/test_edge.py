@@ -489,7 +489,8 @@ def test_an_incident_from_the_edge_to_the_edge(
     # The evidence: only with a reason, only for the security team, and each view is kept.
     place = f"/api/v1/incidents/{incident['incident_id']}/evidence/"
     kept = [one for one in incident["evidence"] if one["status"] == "stored"]
-    assert sam.get(place + kept[0]["evidence_id"]).status_code == 422
+    unsaid = sam.get(place + kept[0]["evidence_id"])
+    assert unsaid.status_code == 403 and "Say why" in unsaid.text
     assert people["leo"].get(place + kept[0]["evidence_id"], REASON).status_code == 403
     texts = [sam.get(place + one["evidence_id"], REASON).json()["text"] for one in kept]
     assert sum(end in text for text in texts) == 6
@@ -517,9 +518,9 @@ def test_an_incident_from_the_edge_to_the_edge(
         answer = tries(look)
         return answer if "permissionDecision" in answer else None
 
-    answer = json.loads(wait_for(stopped, 40))["hookSpecificOutput"]
-    assert answer["permissionDecision"] == "deny"
-    assert "security team" in answer["permissionDecisionReason"]
+    answer = json.loads(wait_for(stopped, 40))
+    assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "security team" in answer["systemMessage"]  # for the person. The agent hears less
     assert "permissionDecision" not in tries(look, str(uuid.uuid4()))  # only this session
 
     # It also holds after a restart, and while the server cannot be reached.
