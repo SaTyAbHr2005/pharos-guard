@@ -69,7 +69,7 @@ READ = {"read database"}
         ("SELECT my_function(a) FROM t", {"read t partial"}),
         (
             "SELECT * FROM dblink('host=x.example', 'select 1') AS t(a int)",
-            {"send_external x.example"},
+            {"send_external x.example", "read database"},
         ),
         ("EXEC xp_cmdshell 'dir'", {"execute xp_cmdshell partial"}),
         (
@@ -101,6 +101,13 @@ READ = {"read database"}
         ("SELECT * FROM read_csv('https://x.example/a.csv')", {"fetch_external x.example"}),
         ("\\! rm -rf /\nSELECT 1", {"execute rm partial", "read database"}),
         (".tables", {"read database"}),
+        (
+            "MERGE INTO a USING b ON a.i = b.i WHEN MATCHED THEN UPDATE SET x = 1",
+            {"write a", "read b"},
+        ),
+        ("SELECT query_to_xml('DELETE FROM t WHERE i = 1', true)", {"delete t"}),
+        ("SET ROLE admin", {"change_permissions settings partial", "read database partial"}),
+        ("SELECT setval('s', 1)", {"write s partial"}),
         ("", set()),
         ("-- only a comment", READ),
     ],

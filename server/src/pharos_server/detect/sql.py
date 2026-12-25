@@ -71,6 +71,7 @@ _FUNCTIONS: dict[str, tuple[str, str, int]] = {
     "pg_terminate_backend": ("execute", "command", -1),
     "pg_reload_conf": ("execute", "command", -1),
     "set_config": ("write", "record", 0),
+    "setval": ("write", "record", 0),
     "read_csv": ("read", "path", 0),
     "read_csv_auto": ("read", "path", 0),
     "read_parquet": ("read", "path", 0),
@@ -122,6 +123,9 @@ _QUIET_LINES = frozenset(
     "d dt dn du df di dv l x c connect conninfo timing q quit pset a t echo h encoding r p "
     "tables schema headers mode databases indexes width exit help nullvalue separator show "
     "stats timer".split()
+)
+_STARTS = re.compile(
+    r"\s*(SELECT|WITH|INSERT|UPDATE|DELETE|DROP|TRUNCATE|ALTER|CREATE|GRANT|CALL|EXEC)\s", re.I
 )
 _BAD_WORDS = re.compile(r"\b(DROP|TRUNCATE|DELETE\s+FROM|UPDATE|GRANT|xp_cmdshell)\b", re.I)
 _HOST = re.compile(
@@ -315,7 +319,10 @@ class _Reader:
         nodes = list(tree.walk())
         for node in nodes:
             if isinstance(node, exp.Anonymous):
-                certainty = self._function(node, dialect, certainty)
+                certainty = self._function(node, certainty)
+                for one in node.expressions:  # query_to_xml('DELETE FROM pay')
+                    if isinstance(one, exp.Literal) and _STARTS.match(one.name):
+                        self.text(one.name, depth + 1, at)
             elif isinstance(node, exp.Dot):
                 self._package(node)
         for node in nodes:
@@ -343,9 +350,9 @@ class _Reader:
         if isinstance(tree, exp.Pragma) and "=" in tree.sql(dialect="sqlite").split("(")[0]:
             self.add("write", "record", "settings", "partial")
         if isinstance(tree, exp.Set):
-            self._set(tree)
+            self._set(tree.sql())
         if not self.effects:
-            self.add("read", "record", "database")  # it only asks for a value
+            self.add("read", "record", "database", certainty)  # it only asks for a value
 
     def _targets(
         self, node: exp.Expression, at: tuple[int, int]
@@ -357,8 +364,9 @@ class _Reader:
             if node.args.get("overwrite"):
                 yield "delete", node.this
         elif isinstance(node, exp.Update):
-            self._filter(node, "changes", at)
-            yield "write", node.this
+            if node.this is not None:  # a part of a MERGE names no table
+                self._filter(node, "changes", at)
+                yield "write", node.this
         elif isinstance(node, exp.Delete):
             self._filter(node, "deletes", at)
             for table in node.args.get("tables") or [node.this]:
@@ -435,7 +443,7 @@ class _Reader:
         else:
             self.add(typ, "path", value)
 
-    def _function(self, node: exp.Anonymous, dialect: str, certainty: str) -> str:
+    def _function(self, node: exp.Anonymous, certainty: str) -> str:
         name = str(node.this).lower()
         known = _FUNCTIONS.get(name)
         if known is None:
@@ -531,8 +539,8 @@ class _Reader:
         self.found |= {key: one for key, one in inner.found.items() if key not in self.found}
         self.complete = self.complete and inner.complete
 
-    def _set(self, tree: exp.Set) -> None:
-        text = tree.sql().upper()
+    def _set(self, text: str) -> None:
+        text = text.upper()
         if re.match(r"SET\s+(PASSWORD|ROLE|SESSION\s+AUTHORIZATION|DEFAULT\s+ROLE)", text):
             self.add("change_permissions", "record", "settings", "partial")
         elif re.match(r"SET\s+(GLOBAL|PERSIST|@@GLOBAL)", text):
@@ -572,7 +580,11 @@ class _Reader:
             self._body(body[2], depth, at)
         elif verb == "kill":
             self.add("execute", "command", "kill", "partial")
+        elif verb in ("comment", "refresh"):
+            self.add("write", "record", words[-1] if verb == "refresh" and words else "", "partial")
         elif verb in _HARMLESS:
+            if verb == "set":
+                self._set("SET " + text.strip())
             self.add("read", "record", "database", "partial")
         else:
             raise _Unreadable
