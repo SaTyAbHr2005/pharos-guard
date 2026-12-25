@@ -222,8 +222,11 @@ func load(source contracts.Policy, checker *validate.Validator) (*cedar.Policy, 
 	}
 	// Written again by Cedar, every way to write the name looks the same.
 	text := policy.MarshalCedar()
-	if bytes.Contains(text, []byte("orders_suspected")) && notes.strictness != needsApproval {
-		return nil, rule{}, errors.New(`context.orders_suspected needs forbid and @on_deny("ask_approval"), because a model can be wrong`)
+	if bytes.Contains(text, []byte("orders_suspected")) && (notes.strictness != needsApproval || notes.approver != "self") {
+		return nil, rule{}, errors.New(`context.orders_suspected needs forbid, @on_deny("ask_approval") and @approver("self"), because a model can be wrong`)
+	}
+	if bytes.Contains(text, []byte(orders)) {
+		return nil, rule{}, errors.New("injected_instructions is never in finding_categories. Use context.orders_suspected")
 	}
 	return policy, notes, nil
 }

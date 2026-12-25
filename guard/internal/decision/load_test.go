@@ -210,6 +210,8 @@ func TestTheWarningOfAModelCanOnlyAsk(t *testing.T) {
 		"blocks":                  {words + `forbid` + scope + `context.orders_suspected };`, false},
 		"blocks, in brackets":     {words + `forbid` + scope + `context["orders_suspected"] };`, false},
 		"blocks, in other signs":  {words + `forbid` + scope + `context["\u{6f}rders_suspected"] };`, false},
+		"asks nobody who answers": {`@on_deny("ask_approval") ` + words + `forbid` + scope + `context.orders_suspected };`, false},
+		"with the other name":     {`@on_deny("ask_approval") @approver("self") ` + words + `forbid` + scope + `context.finding_categories.contains("injected_instructions") };`, false},
 		"cleans":                  {`@on_deny("redact") ` + words + `forbid` + scope + `context.orders_suspected };`, false},
 		"allows only without one": {`permit` + scope + `!context.orders_suspected };`, false},
 	} {
