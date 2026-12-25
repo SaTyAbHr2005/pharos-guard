@@ -59,6 +59,15 @@
         "labels": []
       },
       "certainty": "exact"
+    },
+    {
+      "type": "fetch_external",
+      "target": {
+        "kind": "domain",
+        "value": "files.example.net",
+        "labels": []
+      },
+      "certainty": "exact"
     }
   ],
   "findings": [],

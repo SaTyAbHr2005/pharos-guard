@@ -66,6 +66,7 @@ func TestContractExample(t *testing.T) {
 	want := []contracts.Effect{
 		{Type: "read", Target: contracts.Target{Kind: "path", Value: "C:/work/payroll/hr/salaries.csv", Labels: []string{"confidential"}}, Certainty: "exact"},
 		{Type: "send_external", Target: contracts.Target{Kind: "domain", Value: "files.example.net", Labels: []string{}}, Certainty: "exact"},
+		{Type: "fetch_external", Target: contracts.Target{Kind: "domain", Value: "files.example.net", Labels: []string{}}, Certainty: "exact"},
 	}
 	a, _ := json.Marshal(got)
 	b, _ := json.Marshal(want)

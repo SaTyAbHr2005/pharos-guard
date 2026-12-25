@@ -896,6 +896,7 @@ func (r *reader) visit(address string, sends bool, certainty string) {
 	}
 	if sends {
 		r.send(u.Hostname(), certainty)
+		r.fetch(u.Hostname(), certainty, true) // the answer comes back to the agent
 		return
 	}
 	carries := u.RawQuery != "" || u.Fragment != ""
