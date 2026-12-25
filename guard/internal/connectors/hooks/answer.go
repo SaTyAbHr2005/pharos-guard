@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/words"
 )
 
 // maxCleaned keeps an answer below the 10,000 characters that agents show.
@@ -61,7 +62,7 @@ func Cleaned(transform *contracts.Transform) (string, bool) {
 // Offer returns what stands below the message about a stopped tool call: the
 // cleaned version, when there is one. It is only for the person. The agent wrote
 // this text, so one with signs that could hide or move something is left out.
-func Offer(verdict contracts.Verdict, tool *contracts.Tool) string {
+func Offer(language string, verdict contracts.Verdict, tool *contracts.Tool) string {
 	if verdict.Transform == nil || verdict.Transform.Target != "tool_input" {
 		return ""
 	}
@@ -84,10 +85,12 @@ func Offer(verdict contracts.Verdict, tool *contracts.Tool) string {
 	}) {
 		return ""
 	}
-	return below(text)
+	return below(language, text)
 }
 
-func below(text string) string { return "\n\nCleaned version:\n" + text }
+func below(language, text string) string {
+	return "\n\n" + words.More(language).Cleaned + "\n" + text
+}
 
 // Print returns the reply as JSON, or nothing when it says nothing.
 func (r Reply) Print() ([]byte, error) {
@@ -98,10 +101,10 @@ func (r Reply) Print() ([]byte, error) {
 }
 
 // BlockPrompt stops a message of the person and offers the cleaned version.
-func BlockPrompt(verdict contracts.Verdict) Reply {
+func BlockPrompt(language string, verdict contracts.Verdict) Reply {
 	reply := Reply{Decision: "block", Reason: Sentence(verdict.Message)}
 	if text, ok := Cleaned(verdict.Transform); ok {
-		reply.Reason += below(text)
+		reply.Reason += below(language, text)
 	}
 	return reply
 }

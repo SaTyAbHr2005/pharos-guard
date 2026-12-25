@@ -148,6 +148,7 @@ func TestTheExampleOfTheContract(t *testing.T) {
 	got := start(t, nil).decide(t, action)
 	// Standalone mode has no approval. IDs, the bundle and the time are never the same.
 	want.Approval, want.ReasonCode = nil, "approval_unavailable"
+	want.Message.Next = "Remove the private parts, or send it yourself if you are allowed to."
 	want.VerdictID, want.BundleVersion, want.DecisionMS = got.VerdictID, 0, got.DecisionMS
 	if a, b := string(text(got)), string(text(want)); a != b {
 		t.Errorf("got  %s\nwant %s", a, b)

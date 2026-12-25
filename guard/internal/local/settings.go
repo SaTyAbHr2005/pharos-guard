@@ -9,11 +9,15 @@ import (
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/words"
 )
 
 type settingsFile struct {
 	contracts.Settings
 	Port int `json:"port"`
+	// Language belongs to the person, so no bundle has it. Any value is read here,
+	// because a wrong one must not keep a hook from asking the edge. Read refuses it.
+	Language any `json:"language,omitzero"`
 }
 
 func makeSettings(path string) error {
@@ -40,6 +44,10 @@ func parseSettings(files *Files, data []byte) error {
 		return err
 	}
 	files.Settings, files.Port = read.Settings, read.Port
+	files.Language = words.English
+	if read.Language != nil {
+		files.Language, _ = read.Language.(string) // something else is no language
+	}
 	return nil
 }
 

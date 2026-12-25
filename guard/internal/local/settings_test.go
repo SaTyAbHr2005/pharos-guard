@@ -4,11 +4,13 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/words"
 )
 
 const fullSettings = `{
@@ -152,7 +154,7 @@ func FuzzFiles(f *testing.F) {
 			return
 		}
 		if which == 0 {
-			again, err := json.Marshal(settingsFile{files.Settings, files.Port})
+			again, err := json.Marshal(settingsFile{files.Settings, files.Port, files.Language})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -162,4 +164,39 @@ func FuzzFiles(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestLanguage(t *testing.T) {
+	t.Parallel()
+	files := open(t)
+	path := filepath.Join(files.Folder, "settings.json")
+	first := read(t, path)
+	if files.Language != words.English || strings.Contains(first, "language") {
+		t.Errorf("a new folder has the language %q", files.Language)
+	}
+	with := func(value string) string {
+		return strings.Replace(first, `"port"`, `"language": `+value+`, "port"`, 1)
+	}
+	for _, language := range words.Languages() {
+		text := with(`"` + language + `"`)
+		write(t, path, text)
+		if files, err := Open(files.Folder); err != nil || files.Language != language {
+			t.Errorf("%s: got %+v, %v", language, files, err)
+		}
+		if read(t, path) != text {
+			t.Errorf("%s: the settings were written again", language)
+		}
+	}
+	// The edge says what is wrong. A hook goes on, and its texts are English.
+	for _, value := range []string{`"hunter"`, `""`, `7`, `["hunter"]`} {
+		write(t, path, with(value))
+		_, err := Read(files.Folder)
+		want := "settings.json: language must be one of: " + strings.Join(words.Languages(), ", ")
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: got %v, want %s", value, err, want)
+		}
+		if caller, err := ReadForCaller(files.Folder); err != nil || caller.Port != files.Port || caller.Token != files.Token {
+			t.Errorf("%s: a hook cannot ask the edge: %v", value, err)
+		}
+	}
 }

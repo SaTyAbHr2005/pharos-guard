@@ -16,7 +16,7 @@ func Answer(message hooks.Message, verdict contracts.Verdict) ([]byte, error) {
 	case "PreToolUse", "PreSkillShellCommand":
 		offer := "" // for the person, never for the agent
 		if message.Action != nil {
-			offer = hooks.Offer(verdict, message.Action.Tool)
+			offer = hooks.Offer(message.Language, verdict, message.Action.Tool)
 		}
 		switch {
 		case verdict.Decision == "transform" && verdict.Transform != nil && event == "PreToolUse":
@@ -32,7 +32,7 @@ func Answer(message hooks.Message, verdict contracts.Verdict) ([]byte, error) {
 		}
 	case "UserPromptSubmit":
 		if denied || verdict.Decision == "transform" {
-			out = hooks.BlockPrompt(verdict)
+			out = hooks.BlockPrompt(message.Language, verdict)
 			// The message must not show the password again.
 			out.Specific = &hooks.Detail{Event: event, SuppressPrompt: true}
 		}

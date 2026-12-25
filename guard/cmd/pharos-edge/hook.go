@@ -55,6 +55,7 @@ func runHook(ctx context.Context, from agent, in io.Reader, out, problems io.Wri
 	if err != nil {
 		return refuse()
 	}
+	message.Language = files.Language
 	reply, err := from.answer(message, verdict)
 	if err != nil {
 		return refuse()

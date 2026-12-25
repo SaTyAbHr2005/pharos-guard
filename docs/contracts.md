@@ -714,17 +714,17 @@ With `approval_unavailable`, the person sees the message of the policy that stop
 
 ### Words and languages
 
-All these texts are in `guard/internal/words/<language>.json`, and `en.json` is the one that counts. The notes of a built-in policy and the English file hold the same text, and a test compares them. A file has these parts:
+All these texts, except the ones that the Python kit has for itself, are in `guard/internal/words/<language>.json`, and `en.json` is the one that counts. The notes of a built-in policy and the English file hold the same text, and a test compares them. A file has these parts:
 
 | Part | Holds |
 |---|---|
 | `language`, `name`, `reviewed` | `hi`, the name in its own language, and whether somebody who speaks it has read the file |
 | `policies` | For each built-in policy: `what`, `why`, `next`, and `alone` when it asks for approval. `alone` replaces `next` when nobody can approve |
 | `fixed` | The same for each text that does not come from a policy. `{agent}` and `{version}` are places for names |
-| `found` | One short sentence for each finding category. It is added to `why` when the action itself has such a finding that is not `low`, and only when it fits into the limit |
+| `found` | One short sentence for each finding category. It is added to `why` when the action itself has such a finding that is not `low`, and only when it fits into the limit. It is left out when the text already says it, and in texts about Pharos itself or about the answer of a tool |
 | `more` | Other short texts |
 
-- The person chooses a language with `language` in `settings.json` on the own computer. It is optional, and English when it is missing. An unknown language is an error. It is not in the bundle, because it belongs to a person and not to a company.
+- The person chooses a language with `language` in `settings.json` on the own computer. It is optional, and English when it is missing. An unknown language is an error. A new one counts for the edge after its next start. It is not in the bundle, because it belongs to a person and not to a company.
 - **Only the words change, after the verdict is made and recorded.** A language never changes a decision. Events hold no words.
 - A text of a company that is not in the English file stays as the company wrote it.
 - A text for the model (`agent_note`) stays English.

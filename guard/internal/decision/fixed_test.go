@@ -1,6 +1,8 @@
 package decision
 
 import (
+	"encoding/json/v2"
+	"os"
 	"slices"
 	"testing"
 
@@ -51,6 +53,39 @@ func TestStricter(t *testing.T) {
 					t.Errorf("%d and %d: got %+v", i, j, got)
 				}
 			}
+		}
+	}
+}
+
+// The engine says these texts, and the English file is where they are translated
+// from. A text that differs would stay English for everybody.
+func TestFixedTextsAreInTheFile(t *testing.T) {
+	data, err := os.ReadFile("../words/en.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type entry struct {
+		contracts.Message
+		Alone string `json:"alone"`
+	}
+	var file struct {
+		Fixed map[string]entry `json:"fixed"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatal(err)
+	}
+	asks := []string{"no_matching_policy", "unreadable_action"}
+	for key, message := range map[string]contracts.Message{
+		"policy_error": policyError, "no_matching_policy": *noMatch.message, "unreadable_action": unreadable,
+		"self_protection": selfProtection, "degraded_deny": degradedDeny, "degraded_notice": degradedNotice,
+		"not_running_deny": notRunningDeny, "not_running_notice": notRunningNotice, "secret_in_message": secretInMessage,
+		"secret_in_result": secretInResult, "unchecked_result": uncheckedResult,
+	} {
+		if file.Fixed[key].Message != message {
+			t.Errorf("%s: the file says %q, the engine %q", key, file.Fixed[key].Message, message)
+		}
+		if (file.Fixed[key].Alone != "") != slices.Contains(asks, key) {
+			t.Errorf("%s: alone is %q", key, file.Fixed[key].Alone)
 		}
 	}
 }

@@ -32,6 +32,8 @@ var (
 type Message struct {
 	Event  string
 	Action *contracts.Action
+	// Language is the one of the person. The vendor does not send it.
+	Language string
 }
 
 // Vendor names the agent that a message comes from.

@@ -15,6 +15,7 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/decision"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/envelope"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/words"
 )
 
 func newKey(t *testing.T) (ed25519.PrivateKey, string) {
@@ -81,9 +82,16 @@ func TestEnrolledFiles(t *testing.T) {
 	if levels, err := ReadNote(folder, LevelsNote); err != nil || levels != nil {
 		t.Errorf("the server would never hear of the connectors: %s, %v", levels, err)
 	}
+	// The language belongs to the person, also on a device of a company.
+	path := filepath.Join(folder, "settings.json")
+	chosen := words.Languages()[len(words.Languages())-1]
+	write(t, path, strings.Replace(read(t, path), `"port"`, `"language": "`+chosen+`", "port"`, 1))
 	files, err := Read(folder)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if files.Language != chosen || files.ForCaller().Language != chosen {
+		t.Errorf("the language is %q", files.Language)
 	}
 	if files.DeviceID != server.DeviceID || files.TenantID() != server.TenantID || !bytes.Equal(files.FingerprintKey, fingerprint) ||
 		!files.Server.Key.Equal(server.Key) || files.Actor().UserID != server.UserID || files.Actor().IdentitySource != "enrolled" {
@@ -121,7 +129,7 @@ func TestEnrolledFiles(t *testing.T) {
 	}
 
 	// Somebody changes a file. The edge must not start with other policies.
-	path := filepath.Join(folder, "bundle.json")
+	path = filepath.Join(folder, "bundle.json")
 	data, _ := os.ReadFile(path)
 	if err := os.WriteFile(path, bytes.Replace(data, []byte(`"payload":"e`), []byte(`"payload":"f`), 1), 0o600); err != nil {
 		t.Fatal(err)

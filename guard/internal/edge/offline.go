@@ -80,5 +80,7 @@ func Offline(files local.Files, program string, action contracts.Action) (contra
 			return contracts.Verdict{}, err
 		}
 	}
-	return newVerdict(action, answer, effects, findings, transform, true, start)
+	verdict, err := newVerdict(action, answer, effects, findings, transform, true, start)
+	verdict.Message = forPerson(files.Language, action, verdict)
+	return verdict, err
 }

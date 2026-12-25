@@ -31,6 +31,7 @@ const (
 type Options struct {
 	Folder   string // of Pharos
 	DeviceID string
+	Language string // of the person
 	Config   Config
 	// Decide asks the edge, or the risk rule when it does not answer. An error
 	// means that nobody checked the action.

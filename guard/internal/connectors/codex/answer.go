@@ -23,7 +23,7 @@ func Answer(message hooks.Message, verdict contracts.Verdict) ([]byte, error) {
 			if out.SystemMessage != "" {
 				reason += " " + out.SystemMessage
 			}
-			out.SystemMessage += hooks.Offer(verdict, message.Action.Tool) // only for the person
+			out.SystemMessage += hooks.Offer(message.Language, verdict, message.Action.Tool) // only for the person
 			out.Specific = &hooks.Detail{Event: message.Event, Permission: "deny", Reason: reason}
 			break
 		}
@@ -39,7 +39,7 @@ func Answer(message hooks.Message, verdict contracts.Verdict) ([]byte, error) {
 		}
 	case "UserPromptSubmit":
 		if verdict.Decision != "allow" {
-			out = hooks.BlockPrompt(verdict)
+			out = hooks.BlockPrompt(message.Language, verdict)
 		}
 	case "SessionEnd":
 		return nil, nil // nobody sees it

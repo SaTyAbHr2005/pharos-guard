@@ -155,7 +155,6 @@
     "injected_instructions": "A text in this task seems to give orders to the agent."
   },
   "more": {
-    "cleaned": "Cleaned version:",
-    "offer": "You can use the cleaned version below instead."
+    "cleaned": "Cleaned version:"
   }
 }

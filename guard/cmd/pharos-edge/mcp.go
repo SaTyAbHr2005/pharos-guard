@@ -68,7 +68,7 @@ func manageGateway(ctx context.Context, args []string, in io.Reader, out, proble
 
 func gatewayOptions(files *local.Files, config mcpgateway.Config, problems io.Writer) mcpgateway.Options {
 	return mcpgateway.Options{
-		Folder: files.Folder, DeviceID: files.DeviceID, Config: config,
+		Folder: files.Folder, DeviceID: files.DeviceID, Language: files.Language, Config: config,
 		Decide: func(ctx context.Context, action contracts.Action) (contracts.Verdict, error) {
 			return decide(ctx, files, true, action)
 		},

@@ -17,6 +17,7 @@ import (
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/words"
 )
 
 // DefaultPort is where the local API listens when the settings name no port.
@@ -40,6 +41,7 @@ type Files struct {
 	Folder         string // absolute
 	Settings       contracts.Settings
 	Port           int
+	Language       string // of the texts for the person. ReadForCaller does not check it
 	Policies       []contracts.Policy
 	Token          string
 	DeviceID       string
@@ -121,6 +123,9 @@ func Read(folder string) (*Files, error) {
 	files, err := readParts(folder, "")
 	if err != nil {
 		return nil, err
+	}
+	if err := words.Check(files.Language); err != nil {
+		return nil, named("settings.json", err)
 	}
 	policies := filepath.Join(files.Folder, "policies")
 	if err := checkPrivate(policies, fs.ModeDir); err != nil {

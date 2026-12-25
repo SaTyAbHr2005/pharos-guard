@@ -147,6 +147,22 @@ func TestHookWithoutTheEdge(t *testing.T) {
 			t.Errorf("%s: exit code %d, %q, %q", name, code, out, problems)
 		}
 	}
+	// A language that does not exist does not stop a hook.
+	settings := filepath.Join(m.home, ".pharos", "settings.json")
+	before, err := os.ReadFile(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings, bytes.Replace(before, []byte(`"port"`), []byte(`"language": "nobody", "port"`), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, problems := m.hook(t, message(t, "pre_bash", command("cat notes.txt"))); code != 0 || !strings.Contains(out, `{"systemMessage":"Pharos is not running`) {
+		t.Errorf("an unknown language: exit code %d, %q, %q", code, out, problems)
+	}
+	key := "AKIA" + strings.Repeat("Q7", 8)
+	if code, out, problems := m.hook(t, message(t, "prompt", map[string]any{"prompt": "use " + key})); code != 0 || !strings.Contains(out, `\n\nCleaned version:\nuse [SECRET]`) || strings.Contains(out, key) {
+		t.Errorf("a message with a key: exit code %d, %q, %q", code, out, problems)
+	}
 	// Even without its folder, nothing risky goes through.
 	empty := machine{home: t.TempDir()}
 	if code, out, _ := empty.hook(t, message(t, "pre_bash", command("rm notes.txt"))); code != 0 || !strings.Contains(out, `"deny"`) {

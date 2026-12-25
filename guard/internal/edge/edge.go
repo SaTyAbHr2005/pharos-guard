@@ -32,6 +32,7 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/mcpgateway"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/store"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/words"
 )
 
 const (
@@ -201,7 +202,18 @@ func (e *Edge) Decide(ctx context.Context, action contracts.Action) (contracts.V
 	e.adopt(ctx, &action)
 	verdict, err := e.decide(ctx, now, action)
 	verdict.BundleVersion = now.version
+	verdict.Message = forPerson(e.files.Language, action, verdict)
 	return verdict, err
+}
+
+// forPerson returns the message of a verdict in the language of the person. It
+// comes after the decision and the record, so it changes neither.
+func forPerson(language string, action contracts.Action, verdict contracts.Verdict) *contracts.Message {
+	var found []string
+	if action.Checkpoint != "post_tool_call" { // there the findings are about the answer
+		found = categories(verdict.Findings)
+	}
+	return words.Final(language, verdict.Message, verdict.ReasonCode == "approval_unavailable", found)
 }
 
 func (e *Edge) decide(ctx context.Context, now *rules, action contracts.Action) (contracts.Verdict, error) {
