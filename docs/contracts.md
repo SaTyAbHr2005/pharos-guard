@@ -345,7 +345,7 @@ The engine's answer to one action.
 | Field | Rule |
 |---|---|
 | `decision` | `allow`, `transform` or `deny` |
-| `approval` | Only with `deny`. Null means no approval is possible |
+| `approval` | Only with `deny`. Null means no approval is possible. `approval_id`, `url` and `expires_at` are null when the agent asks the person itself |
 | `approval.approvers` | `["self"]`, or the names of the groups that must **all** approve |
 | `transform` | `{ "target", "value", "changes" }`. Target is `tool_input`, `tool_result` or `content`. `value` is the complete new object, not only the changed part. With the decision `transform`, the connector uses it. With `deny`, it is a cleaned version that the person can send instead. Otherwise null |
 | `message` | For the person. Required unless the result is a plain `allow`. `what` has at most 160 characters, `why` 170 and `next` 168, so the three joined by spaces never pass 500 |
@@ -363,7 +363,7 @@ The engine's answer to one action.
 | `unreadable_action` | The vendor message or the command could not be understood |
 | `degraded` | Something was unavailable, so the risk rule decided |
 | `approved` | An approval allowed it |
-| `approval_unavailable` | Approval was needed but cannot be requested here. It replaces every other reason except `degraded` |
+| `approval_unavailable` | Approval was needed but cannot be requested here, or somebody said no. It replaces every other reason except `degraded` |
 
 After a tool ran, there is nothing left to stop. The answer to `post_tool_call` is then a plain `allow` with the reason `policy` and no policy IDs. It carries the findings in the result and all labels of the session.
 
@@ -531,7 +531,7 @@ SHA-256 over this object, written as canonical JSON (RFC 8785):
 
 ```json
 {
-  "hash_version": 1,
+  "hash_version": 2,
   "tenant_id": "ten_01MAH2YAY8G7WRS80YJJNESXWN",
   "user_id": "usr_01MAH2YAZDHSNH30P2FYN1FW2C",
   "agent_product": "claude_code",
@@ -540,24 +540,50 @@ SHA-256 over this object, written as canonical JSON (RFC 8785):
   "mcp_server": null,
   "tool_input": { "command": "python report.py" },
   "cwd": "C:/work/payroll",
+  "declared": null,
   "files": { "C:/work/payroll/report.py": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" }
 }
 ```
 
-`files` holds every local file the action reads or runs, by its resolved path. The effects that a developer stated are not part of the hash yet. M19 has to add them before a function can be approved.
+`files` holds every local file the action reads or runs, by its resolved path. `declared` holds the effects and labels that a developer stated for a function, as `{ "effects", "labels" }`, each sorted and without repeats. Otherwise it is null.
+
+- A folder counts with every file in it. More than 200 files, or more than 64 MiB together, cannot be approved.
+- A file that does not exist, a path with a pattern such as `*.csv`, a device, and a link that leads to another place while it is read, cannot be approved.
+- **What a program loads by itself is not seen**, such as a module that a script imports. The approval page says so for each action that Pharos cannot read completely.
 
 Files are included so that a script cannot be changed between approval and use. If a file cannot be hashed, approval is not possible. The same holds for a whole number beyond 2^53 - 1 in the input: canonical JSON would round it, and two different actions could share one hash.
 
 ### Approval rules
 
 1. One approval allows one run of one exact action by the person who asked.
-2. The server marks an approval as used in one atomic step, before the edge lets the action run.
+2. **The edge keeps nothing that says "approved".** It asks the server each time, and the server marks the approval as used in one atomic step, before the edge lets the action run. When the answer gets lost, the approval is lost too.
 3. Nobody approves their own request, unless `approvers` is `["self"]`.
-4. `self` means the person who asked confirms it. Where the connector has `can_ask_user`, the agent's own prompt is used and no approval record is made. Elsewhere the person opens a link on the server and signs in.
-5. An agent must never be able to approve. `pharos-edge` has no approve command and the local API has no approve endpoint.
-6. In standalone mode there is no server, so only `self` together with `can_ask_user` works. Everything else becomes a plain block: `approval` is null and `reason_code` is `approval_unavailable`. An enrolled device behaves the same way until M19 adds approvals, and whenever the server cannot be reached.
-7. The edge makes the approval ID itself and sends the request in the background, so the answer to the agent is not delayed.
-8. When approval is possible but no policy names an approver, the approver is `security`.
+4. `self` means the person who asked confirms it. Where the connector has `can_ask_user`, the agent's own prompt is used and no approval record is made. Elsewhere the person opens a page of the server and signs in.
+5. An agent must never be able to approve. `pharos-edge` has no approve command, the local API has no approve endpoint, and the server refuses a decision from a device.
+6. In standalone mode, and whenever the server cannot be reached, only `self` together with `can_ask_user` works. Everything else becomes a plain block: `approval` is null and `reason_code` is `approval_unavailable`. The same holds when the action cannot be hashed, and when somebody rejected this exact action less than `approval_request_hours` ago.
+7. When approval is possible but no policy names an approver, the approver is `security`.
+8. A verdict with the reason `degraded`, `policy_error` or `self_protection` can never be approved.
+9. A person who is in several groups that have to approve decides for all of them at once.
+
+### How it works
+
+1. The edge decides. When the answer needs approval, it makes the hash and calls `POST /approvals`. It waits at most 2 seconds, and no other action waits for that.
+2. The server looks for the newest approval of this person with this hash, and does one of these in one step:
+
+| It finds | It does | `status` in the answer |
+|---|---|---|
+| One that is approved and not expired | Marks it as used | `used` |
+| One that is pending and not expired | Nothing. The same request, however often the agent tries | `pending` |
+| One that was rejected, and whose request time is not over | Nothing | `rejected` |
+| Nothing, or an old one | Stores the new request | `pending` |
+
+3. With `used`, the edge decides again, because labels can have changed. It also makes the hash again. When the hash is the same, and the approval covers every group that is needed now, the verdict is `allow` with the reason `approved`. Otherwise it is a `deny`, and the approval is lost.
+4. With `pending`, the verdict is `deny`, and `approval` has the ID, the address of the page and the end. The action did not run (`not_run`). The agent hears that it may run exactly the same action again when the user says that it is approved.
+5. With `rejected`, the verdict is `deny` with the reason `approval_unavailable` and its own text.
+6. **An approved action that Pharos cannot read** marks the session with `confidential`, `personal_data`, `secret` and `untrusted_content`, because it could have touched all of that.
+7. The event about the action has the `approval_id` in its verdict. The edge records `approval_updated` when a new request was made (`pending`) and when an approval was used (`used`).
+
+The answer of `POST /approvals` never has the status `approved`, so a device cannot ask whether somebody approved something without using it.
 
 ## 10. Connector abilities
 
@@ -957,9 +983,12 @@ All paths start with `/api/v1`. Errors use `application/problem+json` (RFC 9457)
 | `GET /reports`, `PATCH /reports/{id}` | Lists such reports, and closes one | `pharos-security` | M18 |
 | `POST /detect` | Returns findings for a piece of content | Edge | M13 |
 | `GET /files`, `PUT /files/{file_id}`, `DELETE /files/{file_id}` | Lists, registers and removes confidential files, by their fingerprints | `pharos-security` | M14 |
-| `POST /approvals` | Creates a request | Edge | M19 |
-| `POST /approvals/{id}/decision` | Approves or rejects | A signed-in person | M19 |
-| `POST /approvals/{id}/use` | Marks an approval as used, once | Edge | M19 |
+| `POST /approvals` | Uses an approval once, or creates a request | Edge | M19 |
+| `GET /approvals` | Lists requests | A signed-in person | M19 |
+| `GET /approvals/{id}` | Shows one request | The person who asked, or one who may decide | M19 |
+| `POST /approvals/{id}/decision` | Approves or rejects | A signed-in person who may decide | M19 |
+| `GET /chat-account`, `POST /chat-account/code`, `DELETE /chat-account` | Connects the own Slack account, and removes it | A signed-in person | M19 |
+| `POST /slack/actions` | Takes a press on a button in Slack | Slack, checked by its signature | M19 |
 | `GET /incidents`, `PATCH /incidents/{id}` | Lists and updates incidents | Dashboard | M20 |
 | `GET /me/activity` | Shows what is recorded about the caller | Any employee | M21 |
 | `GET /policies`, `POST /policies` | Lists and drafts policies | Dashboard | M22 |
@@ -1037,6 +1066,7 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
   "policy_ids": ["flow.private_data_out"],
   "result": "stopped",
   "asked": false,
+  "approval_id": null,
   "answer": null,
   "degraded": false,
   "duration_ms": null,
@@ -1065,6 +1095,55 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
 `policies` holds the words of the policies in these steps: `{ "<policy ID>": { "title", "what", "why", "next" } }`. The last three are null for a policy without a message. The words are the newest published ones, so they can be newer than the action. A policy that was never published by this server is left out.
 
 `events_missing` counts the numbers that are missing between the first and the last event of the session on its device. Those events were lost, or are still on their way. They can belong to another session of the same device, and nobody can say where in the story they were. One answer has at most `limit` events (1 to 5,000, and 5,000 when left out) and about 16 MB. When there are more, `truncated` is true, and `next_cursor` gets the next part with `cursor`. An action and its result can then be in two parts, as two steps. Previews are deleted after 30 days.
+
+### Approvals
+
+`POST /approvals` takes `{ "approval", "context" }`. `approval` is an Approval (section 9) with the status `pending`, no decisions and `used_at` null. `context` is `{ "agent", "tool", "effects", "labels", "message" }`: the name of the product, the tool as in an event, the effects as in a verdict (secrets replaced), the labels of the session, and the three parts of the English message. It holds no input and no content of files. The answer is `{ "approval_id", "status", "approvers", "url", "expires_at" }`. `approval_id` is the one that counts, which can be an older one.
+
+- The server takes the company, the person and the device from the token of the device. When the request names others, the answer is 422.
+- `approval_request_hours` and `approval_use_hours` come from the newest bundle of the company, and are 24 and 8 without one. The server sets `requested_at` and `expires_at` itself.
+- At most 20 open requests and 200 new ones in 24 hours for each person, then 429. The edge then answers as if the server was away.
+- An expired request counts as expired from that moment on, also when no program has changed the row yet.
+
+`GET /approvals` has the filters `box` (`to_decide`, which is the default, `mine` or `decided`), `limit` (1 to 200, 50 when left out) and `cursor`. It answers `{ "approvals", "open", "next_cursor" }`, newest first. `open` is the number of requests that the caller can decide now. `to_decide` holds pending requests that the caller may decide, `mine` the own ones, and `decided` the ones that the caller decided.
+
+`GET /approvals/{id}` answers one: `{ "approval_id", "status", "person": { "id", "name" }, "session_id", "action_id", "summary", "agent", "tool", "effects", "labels", "message", "policies", "approvers", "decisions", "requested_at", "expires_at", "used_at", "may_decide" }`. In the list, each has the same fields. `policies` is `[{ "id", "title" }]`. An entry of `decisions` has `{ "approver", "person": { "id", "name" }, "decision", "reason", "decided_at", "from" }`, and `from` is `dashboard` or `slack`. The hash is never shown. Everybody else gets the same 404 as for a request that does not exist.
+
+`POST /approvals/{id}/decision` takes `{ "decision", "reason" }`. `decision` is `approved` or `rejected`. `reason` may be null, has at most 500 characters, and passwords in it are replaced. It answers the request as above.
+
+| Who may decide | Rule |
+|---|---|
+| A group | The person has this group in the token. For the group `security`, the role `pharos-security` counts as well. The person who asked can never decide |
+| `self` | Only the person who asked |
+
+- 404 for everybody else, also when the request exists. 409 when it is not pending any more, or when all groups of this person have decided.
+- One rejection rejects the request. It is approved when every group has approved. `expires_at` is then `approval_use_hours` later.
+- Showing a request of somebody else and deciding are written to `access_log`.
+- A request is deleted 400 days after it was made.
+
+### Messages in Slack and Microsoft Teams
+
+A new request writes one line for each group into the table `approval_news`, in the same step. The worker `pharos_server.workers.chat` sends them. So no request is lost when Slack is away, and none is announced that was not stored. A message can arrive twice, never zero times, within the time of the request. A request with the approver `self` is not sent.
+
+The channels are in a file that `PHAROS_CHAT_FILE` names. It holds passwords, so it is never in the database, the repository or a log:
+
+```json
+{
+  "ten_01MAH2YAY8G7WRS80YJJNESXWN": {
+    "slack": { "team_id": "T0EXAMPLE", "bot_token": "...", "signing_secret": "...", "channels": { "security": "C0EXAMPLE" }, "details": false },
+    "teams": { "channels": { "security": "https://..." }, "details": false }
+  }
+}
+```
+
+| `details` | The message holds |
+|---|---|
+| `false`, and when left out | Who asks, which agent, the kind of the action, and a button that opens the page. Nothing that names a file, an address or a customer |
+| `true` | Also the summary and the message of the policy. In Slack, it has the buttons Approve and Reject as well, because now there is enough to decide |
+
+**Deciding in Slack:** the account in Slack has to be connected with the person first. The person signs in to the dashboard and gets a code, which works once and for 10 minutes. The first press on a button in Slack asks for that code. In this direction nobody can be tricked into connecting the account of somebody else. The rules for who may decide are the same. The groups of the person must be from a sign-in in the last 7 days, otherwise the answer is to sign in again. After a decision, the buttons disappear from the message.
+
+**Teams has no buttons for deciding.** Its message has a link to the page. Buttons need a bot that is registered with Microsoft, and that is not built.
 
 ### Reports that a stop was wrong
 
@@ -1259,10 +1338,11 @@ The full tables are in `server/src/pharos_server/migrations`.
 | PostgreSQL | `incidents`, `sequence_events` | M15. M20 adds more columns to `incidents` |
 | PostgreSQL | `registered_files`, `file_fingerprints` | M14 |
 | PostgreSQL | `reports` | M18 |
-| PostgreSQL | `approvals`, `evidence`, `policies`, `policy_versions` | M19 to M22 |
+| PostgreSQL | `approvals`, `approval_decisions`, `approval_news`, `chat_accounts`, `chat_codes` | M19 |
+| PostgreSQL | `evidence`, `policies`, `policy_versions` | M20 to M22 |
 | ClickHouse | `events` | M9 |
 | NATS subjects | `pharos.events.<tenant_id>` in the stream `PHAROS_EVENTS`. One message holds one accepted batch | M9 |
-| NATS subjects | `pharos.incidents.<tenant_id>`, `pharos.approvals.<tenant_id>` | M19, M20 |
+| NATS subjects | `pharos.incidents.<tenant_id>` | M20 |
 | Object store | `evidence/<tenant_id>/<evidence_id>` | M20 |
 
 Every table has `tenant_id`, and every query filters on it. PostgreSQL and ClickHouse check it a second time with row rules: without a company, a query finds nothing.

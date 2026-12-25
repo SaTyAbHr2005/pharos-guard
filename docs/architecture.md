@@ -199,7 +199,7 @@ The exact rule is in [contracts.md](contracts.md) section 10, and the facts are 
 | Event buffer full | Keep deciding, drop the oldest events that were allowed, never drop a deny, and raise an alert |
 | Policy bundle has a bad signature or older version | Reject it, keep the current one, raise an alert |
 
-**Risk rule when degraded:** `read` and `fetch_external` are allowed with a notice. Every other effect is denied, with approval possible.
+**Risk rule when degraded:** `read` and `fetch_external` are allowed with a notice. Every other effect is denied. It cannot be approved, because a part of the check is missing.
 
 ## 8. The slow path
 

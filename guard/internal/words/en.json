@@ -139,6 +139,11 @@
       "what": "This version of {agent} is too old for Pharos.",
       "why": "Some of its actions do not reach Pharos, so they are not checked.",
       "next": "Update {agent} to {version} or later."
+    },
+    "approval_rejected": {
+      "what": "Pharos stopped this action.",
+      "why": "Somebody who may decide about it said no.",
+      "next": "Ask that person why, or give the agent another task. The answer is on the approval page."
     }
   },
   "found": {
@@ -155,6 +160,8 @@
     "injected_instructions": "A text in this task seems to give orders to the agent."
   },
   "more": {
-    "cleaned": "Cleaned version:"
+    "cleaned": "Cleaned version:",
+    "requested": "Approval was requested. Follow it here:",
+    "confirm": "If you want this, sign in here and say yes:"
   }
 }

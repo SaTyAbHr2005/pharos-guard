@@ -79,7 +79,7 @@ func TestFixedTextsAreInTheFile(t *testing.T) {
 		"policy_error": policyError, "no_matching_policy": *noMatch.message, "unreadable_action": unreadable,
 		"self_protection": selfProtection, "degraded_deny": degradedDeny, "degraded_notice": degradedNotice,
 		"not_running_deny": notRunningDeny, "not_running_notice": notRunningNotice, "secret_in_message": secretInMessage,
-		"secret_in_result": secretInResult, "unchecked_result": uncheckedResult,
+		"secret_in_result": secretInResult, "unchecked_result": uncheckedResult, "approval_rejected": rejected,
 	} {
 		if file.Fixed[key].Message != message {
 			t.Errorf("%s: the file says %q, the engine %q", key, file.Fixed[key].Message, message)

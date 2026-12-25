@@ -25,6 +25,20 @@ var (
 	}
 )
 
+// rejected is for an action that somebody was asked about.
+var rejected = contracts.Message{
+	What: "Pharos stopped this action.",
+	Why:  "Somebody who may decide about it said no.",
+	Next: "Ask that person why, or give the agent another task. The answer is on the approval page.",
+}
+
+// Rejected is the answer when somebody who may approve the action said no.
+func Rejected(answer Answer) Answer {
+	message := rejected
+	answer.Decision, answer.Approvers, answer.ReasonCode, answer.Message = "deny", nil, "approval_unavailable", &message
+	return answer
+}
+
 // Texts for the hook command, which decides alone when the edge does not answer.
 var (
 	notRunningDeny = contracts.Message{

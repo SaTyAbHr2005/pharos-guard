@@ -74,6 +74,8 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-059](#d-059-agentdojo-is-replayed-without-a-model) | AgentDojo is replayed without a model | Default |
 | [D-060](#d-060-the-words-of-a-message-are-data-and-a-language-belongs-to-a-person) | The words of a message are data, and a language belongs to a person | Default |
 | [D-061](#d-061-a-report-that-a-stop-was-wrong-changes-nothing-by-itself) | A report that a stop was wrong changes nothing by itself | Default |
+| [D-062](#d-062-the-server-is-the-only-place-that-knows-an-approval) | The server is the only place that knows an approval | Default |
+| [D-063](#d-063-slack-may-decide-only-for-a-connected-account-and-teams-only-links-to-the-page) | Slack may decide only for a connected account, and Teams only links to the page | Default |
 
 ---
 
@@ -781,6 +783,26 @@ Both are only in the memory of the edge. When it starts again, there are more qu
 **Why:** otherwise an attacker, or an agent on the computer of the person, could switch a policy off with reports.
 
 **Cost:** somebody has to read the reports. On a computer without a server there is nobody to tell, so there is no button.
+
+## D-062: The server is the only place that knows an approval
+
+**Date:** 25 December 2026
+
+**Meaning:** the edge asks the server each time an action needs approval. The same request either uses an approval or creates one, in one step. The edge stores nothing about it.
+
+**Why:** the edge runs on the computer of the person, where the agent runs as well. A file that says "approved" could be written by the agent. With one step on the server, two retries at the same moment cannot both win.
+
+**Cost:** an action that needs approval waits for the server, at most 2 seconds. When an answer is lost, somebody has to approve again. Without a server, nobody else can approve.
+
+## D-063: Slack may decide only for a connected account, and Teams only links to the page
+
+**Date:** 25 December 2026
+
+**Meaning:** by default, a chat message only says that somebody waits, and has a link. A company can switch details on. Then Slack also has buttons for deciding. A person connects the account with a code from the dashboard.
+
+**Why:** a decision without knowing the action is worthless, and details of an action leave the company when they go to Slack. The company has to choose that. A code from the dashboard proves both accounts at once.
+
+**Cost:** who takes over a connected Slack account can approve for that person. Teams has no buttons, because a bot has to be registered with Microsoft, which was not possible here.
 
 ---
 

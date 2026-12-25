@@ -44,7 +44,7 @@ func second(t testing.TB, change func(*file)) []byte {
 	for key, text := range one.Found {
 		one.Found[key] = "~" + text
 	}
-	one.More = Others{"~" + one.More.Cleaned}
+	one.More = Others{"~" + one.More.Cleaned, "~" + one.More.Requested, "~" + one.More.Confirm}
 	if change != nil {
 		change(&one)
 	}

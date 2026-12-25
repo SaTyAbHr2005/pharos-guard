@@ -54,7 +54,9 @@ type entry struct {
 
 // Others are short texts that are no message.
 type Others struct {
-	Cleaned string `json:"cleaned"`
+	Cleaned   string `json:"cleaned"`
+	Requested string `json:"requested"` // stands before the address of an approval
+	Confirm   string `json:"confirm"`   // the same when the person alone has to say yes
 }
 
 func (e entry) message() contracts.Message {
@@ -81,7 +83,7 @@ var order = []string{
 // These texts never name a finding. They are about the answer of a tool, about
 // the agent, or about Pharos itself.
 var plain = []string{
-	"result.no_secrets", "secret_in_result", "unchecked_result", "changed_command", "old_agent",
+	"result.no_secrets", "secret_in_result", "unchecked_result", "changed_command", "old_agent", "approval_rejected",
 	"self_protection", "degraded_deny", "degraded_notice", "not_running_deny", "not_running_notice",
 }
 
@@ -210,7 +212,10 @@ func (f file) check(english file) error {
 			return err
 		}
 	}
-	return fits("cleaned", f.More.Cleaned, english.More.Cleaned, maxNext)
+	return errors.Join(
+		fits("cleaned", f.More.Cleaned, english.More.Cleaned, maxNext), fits("requested", f.More.Requested, english.More.Requested, maxNext),
+		fits("confirm", f.More.Confirm, english.More.Confirm, maxNext),
+	)
 }
 
 func sameKeys[T any](got, want map[string]T) error {
