@@ -65,6 +65,7 @@ PolicyIds = Annotated[list[PolicyId], Field(max_length=1000), AfterValidator(_di
 Sha256 = Annotated[str, Field(pattern="^sha256:[0-9a-f]{64}$")]
 PublicKey = Annotated[str, Field(pattern="^[A-Za-z0-9+/]{43}=$")]
 Name = Annotated[str, Field(min_length=1, max_length=256)]
+Version = Annotated[str, Field(pattern=r"^1\.(0|[1-9][0-9]{0,3})$")]  # readers accept every 1.x
 ShortText = Annotated[str, Field(min_length=1, max_length=300)]
 LongText = Annotated[str, Field(min_length=1, max_length=500)]
 Pointer = Annotated[str, Field(max_length=1024, pattern="^(/([^~/]|~[01])*)*$")]
@@ -197,7 +198,7 @@ _NEEDS = {  # checkpoint: the parts that must be present. The others must be nul
 class Action(Contract):
     """What a connector sends to the decision engine."""
 
-    schema_version: Literal["0.6"]
+    schema_version: Version
     action_id: ActionId
     checkpoint: Checkpoint
     occurred_at: Time
@@ -263,7 +264,7 @@ class DetectPart(_Model):
 class DetectRequest(Contract):
     """What a device asks the detectors."""
 
-    schema_version: Literal["0.6"]
+    schema_version: Version
     parts: Annotated[list[DetectPart], Field(min_length=1, max_length=50)]
 
 
@@ -300,7 +301,7 @@ class Message(_Model):
 class Verdict(Contract):
     """The engine's answer to one action."""
 
-    schema_version: Literal["0.6"]
+    schema_version: Version
     verdict_id: VerdictId
     action_id: ActionId
     decision: Decision
@@ -404,7 +405,7 @@ _DETAILS = {
 class Event(Contract):
     """The permanent record of something that happened."""
 
-    schema_version: Literal["0.6"]
+    schema_version: Version
     event_id: EventId
     event_type: Literal[
         "session_started", "prompt_submitted", "action_decided", "action_finished", "output_sent",
@@ -462,7 +463,7 @@ class ApprovalDecision(_Model):
 class Approval(Contract):
     """A request to allow one exact action once."""
 
-    schema_version: Literal["0.6"]
+    schema_version: Version
     approval_id: ApprovalId
     status: ApprovalStatus
     tenant_id: TenantId
@@ -504,7 +505,7 @@ class AbilitySet(_Model):
 class Abilities(Contract):
     """What one connector can do."""
 
-    schema_version: Literal["0.6"]
+    schema_version: Version
     connector: ConnectorName
     abilities: AbilitySet
 
@@ -540,6 +541,7 @@ class Settings(_Model):
     path_labels: Annotated[list[PathLabel], Field(max_length=10000)]
     mcp_tools: Annotated[list[McpTool], Field(max_length=10000)]
     detector_timeout_ms: Annotated[int, Field(ge=10, le=2000)]
+    ask_detectors: bool = True
     approval_request_hours: Hours
     approval_use_hours: Hours
 
@@ -547,7 +549,7 @@ class Settings(_Model):
 class Bundle(Contract):
     """Policies and settings that a device downloads."""
 
-    schema_version: Literal["0.6"]
+    schema_version: Version
     tenant_id: TenantId
     bundle_version: Number
     created_at: Time

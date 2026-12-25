@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.6",
+  "schema_version": "1.0",
   "connector": "langchain",
   "abilities": {
     "sees_prompt": "yes",

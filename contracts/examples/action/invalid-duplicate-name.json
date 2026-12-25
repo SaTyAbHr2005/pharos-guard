@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.6",
+  "schema_version": "1.0",
   "action_id": "act_01MAH2YB2WMTB8V4HKF3WM3TB9",
   "checkpoint": "input",
   "checkpoint": "pre_tool_call",

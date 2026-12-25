@@ -298,7 +298,7 @@ def attempts(company, device, session):
         ),
         "POST /api/v1/detect": lambda p: httpx.post(
             p.server.url + "/api/v1/detect",
-            json={"schema_version": "0.6", "parts": []},
+            json={"schema_version": "1.0", "parts": []},
             headers={
                 "Authorization": f"Bearer {p.enroll().token(iss=f'{company}/{device.id}')}",
             },

@@ -321,6 +321,7 @@ type Settings struct {
 	PathLabels           []PathLabel `json:"path_labels"`
 	MCPTools             []MCPTool   `json:"mcp_tools"`
 	DetectorTimeoutMS    int64       `json:"detector_timeout_ms"`
+	AskDetectors         *bool       `json:"ask_detectors,omitzero"` // nil means yes
 	ApprovalRequestHours int64       `json:"approval_request_hours"`
 	ApprovalUseHours     int64       `json:"approval_use_hours"`
 }

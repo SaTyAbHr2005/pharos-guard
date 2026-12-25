@@ -18,6 +18,12 @@ SCHEMAS = {
     path.name.removesuffix(".schema.json"): json.loads(path.read_text(encoding="utf-8"))
     for path in sorted((ROOT / "contracts/schemas").glob("*.schema.json"))
 }
+# The version that this project writes. Go, the Python kit and the server have to agree.
+VERSION = re.search(
+    r'^const Version = "(.+)"$',
+    (ROOT / "guard/internal/contracts/contracts.go").read_text(encoding="utf-8"),
+    re.MULTILINE,
+).group(1)
 KINDS = {kind.__name__.lower(): kind for kind in contracts.Contract.__subclasses__()}
 VALID = sorted((ROOT / "contracts/examples").glob("*/valid-*.json"))
 INVALID = sorted((ROOT / "contracts/examples").glob("*/invalid-*.json"))
@@ -136,12 +142,12 @@ def test_document_samples_follow_the_schemas():
 
 def test_changed_schema_needs_a_new_version():
     versions = json.loads((ROOT / "contracts/versions.json").read_text(encoding="utf-8"))
-    current = SCHEMAS["common"]["$defs"]["schema_version"]["const"]
+    current = VERSION
     # Parsed and sorted first, so only a real change counts.
     digest = hashlib.sha256(json.dumps(SCHEMAS, sort_keys=True).encode()).hexdigest()
     assert versions.get(current) == digest, (
-        f"The schemas changed but the version is still {current}. Raise schema_version in "
-        f"common.schema.json and add it to contracts/versions.json with {digest}"
+        f"The schemas changed but the version is still {current}. Raise it in guard, the kit "
+        f"and admin.py, and add it to contracts/versions.json with {digest}"
     )
     assert list(versions)[-1] == current
     assert len(set(versions.values())) == len(versions)
@@ -191,3 +197,16 @@ def test_shared_action_hashes(case):
             contracts.action_hash(action, case["files"])
     else:
         assert contracts.action_hash(action, case["files"]) == case["hash"]
+
+
+def test_versions_of_the_same_first_number_are_read():
+    text = (ROOT / "contracts/examples/abilities").glob("valid-*.json")
+    message = json.loads(next(iter(sorted(text))).read_text(encoding="utf-8"))
+    assert message["schema_version"] == VERSION
+    for writer in ("sdk/python/src/pharos_guard/_edge.py", "server/src/pharos_server/admin.py"):
+        assert f'"{VERSION}"' in (ROOT / writer).read_text(encoding="utf-8")
+    for version in ("1.0", "1.1", "1.27"):
+        contracts.from_value(contracts.Abilities, message | {"schema_version": version})
+    for version in ("0.6", "2.0", "1", "1.01", "1.0.0", "1.0\n", "", 1.0, None):
+        with pytest.raises(ContractError):
+            contracts.from_value(contracts.Abilities, message | {"schema_version": version})

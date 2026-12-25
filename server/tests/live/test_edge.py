@@ -221,7 +221,7 @@ def test_the_detectors_answer(server, people):
     device = people["priya"].enroll()
     _, _, code = CODE.partition("\n")
     part = {"field": "/tool/input/command", "kind": "python", "text": code.removesuffix("END")}
-    body = {"schema_version": "0.6", "parts": [part]}
+    body = {"schema_version": "1.0", "parts": [part]}
     url = server.url + "/api/v1/detect"
 
     def ask(token):

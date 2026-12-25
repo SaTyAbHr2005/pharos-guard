@@ -297,7 +297,7 @@ func TestBackground(t *testing.T) {
 }
 
 // Only a person decides if Pharos starts by itself. The files and the registry
-// entry are not protected yet, see T-57 in docs/security.md.
+// entry are tested in internal/edge/protect_test.go.
 func TestAgentsCannotTurnAutostartOff(t *testing.T) {
 	m := newMachine(t)
 	m.run(t, io.Discard)

@@ -66,7 +66,7 @@ def token(company=COMPANY, device=DEVICE, key=KEY, **changes):
 
 def body(*parts, **changes):
     parts = parts or ({"field": "/content/text", "kind": "text", "text": "hunter2"},)
-    return json.dumps({"schema_version": "0.6", "parts": parts} | changes)
+    return json.dumps({"schema_version": "1.0", "parts": parts} | changes)
 
 
 def ask(api, data, bearer=None):

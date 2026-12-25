@@ -99,6 +99,7 @@ func TestWhenNothingIsSent(t *testing.T) {
 		"without a bundle":              func(s setup) { s.rules.Load().version = 0 },
 		"while the server is away":      func(s setup) { s.contact.Store(&contact{problem: "the server does not answer"}) },
 		"without anybody to ask at all": func(s setup) { s.detectors = nil },
+		"when the company says no":      func(s setup) { s.rules.Load().files.AskDetectors = new(bool) },
 	} {
 		s, server := withServer(t, Seen{})
 		change(s)

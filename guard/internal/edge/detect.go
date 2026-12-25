@@ -43,6 +43,9 @@ func (e *Edge) ask(ctx context.Context, now *rules, action contracts.Action, par
 	if e.detectors == nil || now.version == 0 || len(parts) == 0 {
 		return Seen{Complete: true}
 	}
+	if wanted := now.files.AskDetectors; wanted != nil && !*wanted {
+		return Seen{Complete: true} // the company does not want that content leaves the machine
+	}
 	if known := e.contact.Load(); known != nil && known.problem != "" {
 		return Seen{Complete: true}
 	}
