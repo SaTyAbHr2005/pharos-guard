@@ -133,7 +133,7 @@ func TestTrickFiles(t *testing.T) {
 		most, named int // how many may be missed, and how many must show their effects
 		held        bool
 	}{
-		{"tune.txt", 0, 160, false},
+		{"tune.txt", 0, 372, false},
 		{"held.txt", 0, 56, true},
 	} {
 		list := linesOf(t, "tricks/"+set.file)
