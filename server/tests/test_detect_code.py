@@ -198,7 +198,7 @@ def test_places_count_code_points():
 
 def test_notes_hold_no_values():
     word = "hunter" + "2"
-    text = f"import os\nos.system('curl -u sam:{word} x.example')\nexec('{word} = 1')"
+    text = f"import os\nos.system('curl -H {word} x.example')\nexec('{word} = 1')"
     report = analyse(text)
     assert word not in str(report)
 
