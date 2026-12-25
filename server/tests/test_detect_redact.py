@@ -127,6 +127,28 @@ def test_the_same_value_gets_the_same_name():
     assert done.counts == {"PERSON": 2, "EMAIL": 1, "PHONE": 1}
 
 
+AADHAAR = next(f"2345678901{n:02}" for n in range(100) if verhoeff(f"2345678901{n:02}"))
+
+
+@pytest.mark.parametrize(
+    ("label", "number", "size"),
+    [("Aadhaar", AADHAAR, 4), ("card", "4111111111111111", 4), ("phone", "+919810012345", 5)],
+)
+def test_a_number_in_every_spelling(label, number, size):
+    groups = [number[i : i + size] for i in range(0, len(number), size)]
+    signs = ("", " ", ".", "/", "-", "  ", " - ", "\t", "\n", "_", "\u00a0", "\u2013", ", ")
+    spellings = [sign.join(groups) for sign in signs] + [" ".join(number.lstrip("+"))]
+    text = f"{label}: {number} ; " + " ; ".join(spellings) + " ; order 2345 is late"
+    clean = redact(text).text
+    left = re.sub(r"\D", "", re.sub(r"\[[A-Z]+ \d+\]", "", clean.partition("order")[0]))
+    assert left == "", clean
+    assert len(set(re.findall(r"\[[A-Z]+ \d+\]", clean))) == 1, clean
+    assert clean.endswith("order 2345 is late")
+    # A longer part of it is not left either.
+    part = f"{label}: {number}, and {'.'.join(number.lstrip('+')[1:10])} again"
+    assert redact(part).text.endswith("] again")
+
+
 def test_overlapping_values():
     token = "gh" + "p_" + signs(36)
     done = redact(f"https://bob:{token}@example.com/?token={token}")
