@@ -76,6 +76,7 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-061](#d-061-a-report-that-a-stop-was-wrong-changes-nothing-by-itself) | A report that a stop was wrong changes nothing by itself | Default |
 | [D-062](#d-062-the-server-is-the-only-place-that-knows-an-approval) | The server is the only place that knows an approval | Default |
 | [D-063](#d-063-slack-may-decide-only-for-a-connected-account-and-teams-only-links-to-the-page) | Slack may decide only for a connected account, and Teams only links to the page | Default |
+| [D-064](#d-064-only-the-dashboards-own-sign-in-can-decide) | Only the dashboard's own sign-in can decide | Default |
 
 ---
 
@@ -710,7 +711,7 @@ Versions and licences were looked up in the npm registry on 24 December 2026. On
 
 **Why:** outside text already makes risky actions ask (D-007). But a text from inside the company, such as a shared file or a ticket, can hold orders too, and has no label. A model can notice many of them.
 
-**Meaning:** the model is [Horizon-Labs/prompt-injection-guard-small](https://huggingface.co/Horizon-Labs/prompt-injection-guard-small), Apache-2.0, pinned by its hashes. Five open models were compared ([results](benchmarks/orders.md)). The server asks it beside the normal way, so no action waits for it. Its warning has a place of its own in the policies. A policy that uses it has to ask the person, and Pharos refuses every other one. Where the agent cannot ask (Codex, the MCP gateway and the Python kit today), the warning is only written down.
+**Meaning:** the model is [Horizon-Labs/prompt-injection-guard-small](https://huggingface.co/Horizon-Labs/prompt-injection-guard-small), Apache-2.0, pinned by its hashes. Five open models were compared ([results](benchmarks/orders.md)). The server asks it beside the normal way, so no action waits for it. Its warning has a place of its own in the policies. A policy that uses it has to ask the person, and Pharos refuses every other one. Where the agent cannot ask (Codex, the MCP gateway and the Python kit), the person says yes on the approval page since M19. When no request can be made, the warning is only written down.
 
 **Not used:**
 
@@ -803,6 +804,16 @@ Both are only in the memory of the edge. When it starts again, there are more qu
 **Why:** a decision without knowing the action is worthless, and details of an action leave the company when they go to Slack. The company has to choose that. A code from the dashboard proves both accounts at once.
 
 **Cost:** who takes over a connected Slack account can approve for that person. Teams has no buttons, because a bot has to be registered with Microsoft, which was not possible here.
+
+## D-064: Only the dashboard's own sign-in can decide
+
+**Date:** 25 December 2026
+
+**Meaning:** the server takes a decision only with a token that the login service made for the dashboard. The dashboard proves itself there with a secret, and does not start without one.
+
+**Why:** the agent runs on the computer of the person. It can open the sign-in of `pharos-edge` in the browser. When the person is still signed in at the login service, no password is asked, and the agent gets a token of this person. With it, it could approve its own actions.
+
+**Cost:** each company has to register the dashboard with a secret. An agent that controls the whole browser is not stopped by this (T-87).
 
 ---
 

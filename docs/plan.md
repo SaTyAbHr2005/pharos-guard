@@ -508,7 +508,7 @@ Some rules were written after seeing the open attacks, so only the held-out part
 - `TestOrdersAloneNeverBlock` asks with every connector. `TestTheWarningOfAModelCanOnlyAsk` shows that a policy that would block with the warning is refused.
 - A text of 1,000 letters needs 72 ms on a normal processor, and one of 10,000 letters 1.3 seconds. No agent waits for that.
 
-**Not done here:** agents that cannot ask the person (Codex, the MCP gateway, the Python kit) only write the warning down, until M19 brings approvals. The pretend company does not run with the model yet (M17).
+**Not done here:** agents that cannot ask the person (Codex, the MCP gateway, the Python kit) only wrote the warning down. Since M19 they ask on the approval page. The pretend company does not run with the model yet (M17).
 
 ## M17: Stage 2 check and benchmarks
 
@@ -580,19 +580,23 @@ Some rules were written after seeing the open attacks, so only the held-out part
 
 **Tasks**
 
-- [ ] M19.1 Add the approvals endpoints and status rules
-- [ ] M19.2 Connect the edge: request, wait, retry and use once. An approved action that Pharos cannot read must still mark the session with every label it could have touched
-- [ ] M19.3 Build the approval page with enough context to decide
-- [ ] M19.4 Add Slack
-- [ ] M19.5 Add Microsoft Teams
-- [ ] M19.6 Add the effects that a developer stated for a function to the action hash
-- [ ] M19.7 Send each request to every group it needs, and expire old ones
+- [x] M19.1 Add the approvals endpoints and status rules
+- [x] M19.2 Connect the edge: request, wait, retry and use once. An approved action that Pharos cannot read must still mark the session with every label it could have touched
+- [x] M19.3 Build the approval page with enough context to decide
+- [x] M19.4 Add Slack
+- [x] M19.5 Add Microsoft Teams
+- [x] M19.6 Add the effects that a developer stated for a function to the action hash
+- [x] M19.7 Send each request to every group it needs, and expire old ones
 
 **Done when**
 
 - Changing one character of the action, or one byte of a script it runs, makes the approval useless.
 - Two retries at the same moment use the approval only once.
 - An agent that tries to approve itself fails in every way that was tested.
+
+**Proven by:** `test_an_approval_from_the_edge_to_the_edge` with the real edge, server and login service, `TestWhatMakesAnApprovalUseless`, `TestManyRetriesUseOneApproval` and `TestAnAgentCannotApproveItself` in `guard/internal/edge`, and the tests in `server/tests/live/test_live_approvals.py`.
+
+**Not tested here:** Slack and Teams with a real account, only with a simulator. The approval link in real sessions of Claude Code and Codex.
 
 ## M20: Incidents
 

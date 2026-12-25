@@ -223,8 +223,10 @@ Good to know before you start:
 - Do not move the program after installing. If you do, install again, and run `autostart on` again.
 - Use hooks **or** the gateway for one agent, not both. Hooks see more: the gateway only sees tools of MCP servers, and not what the agent does by itself.
 - Tools from MCP servers are blocked until you list them in `settings.json`, because Pharos cannot know what they do.
-- Codex cannot ask you from a hook, so an action that only needs your yes is blocked there. It also starts PowerShell for each hook, which costs about 0.6 seconds for each tool call.
+- Codex cannot ask you from a hook. With a server, you say yes on the approval page. Without one, such an action is blocked. It also starts PowerShell for each hook, which costs about 0.6 seconds for each tool call.
 - Without a server, nobody but you can be asked. An action that needs somebody else's approval is blocked.
+- With a server, a stopped action comes with a link to a page. There, somebody who may decide sees what would happen and says yes or no. A yes counts for exactly this action, once. The agent then has to run it again.
+- An approver can get a message in Slack or Microsoft Teams ([how to set it up](docs/chat.md)). It was tested with a simulator only.
 - It keeps its settings, policies and events in the folder `.pharos` in your home folder.
 - For messages in Hindi, add `"language": "hi"` to `settings.json` in that folder and start Pharos again. Nobody who speaks Hindi has checked these texts yet. The dashboard is in English.
 - When an action is stopped only because of a password in it, you also see a version without the password. Pharos never runs it by itself.

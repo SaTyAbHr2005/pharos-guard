@@ -123,7 +123,7 @@ Each scenario runs through every connector. A connector that cannot do a step sa
 
 **Result on Windows 11, 24 December 2026:** of 75 pairs of a connector and a scenario, 69 gave the expected result. Three differ: in scenario 7, Codex, the gateway and the Python kit cannot ask the person, so they stop the action with `approval_unavailable`. Three cannot be done: the Python kit has no command that cannot be read (8), and the gateway and the Python kit never see the message of a person (15). The edge and the code of each connector were real. The agents were not: a stand-in sends their messages and obeys the answer. The scenarios are in [contracts/scenarios](../contracts/scenarios/README.md).
 
-Approval by other people arrives in M19. Until then, and always in standalone mode, only the person at the keyboard can confirm, and only where the agent can ask them. Scenarios 4, 6 and 8 then give a plain `deny` with `approval_unavailable`, and so does scenario 7 on connectors without `can_ask_user`.
+In these scenarios there is no server. So only the person at the keyboard can confirm, and only where the agent can ask them. Scenarios 4, 6 and 8 then give a plain `deny` with `approval_unavailable`, and so does scenario 7 on connectors without `can_ask_user`.
 
 ## 6. Test data
 

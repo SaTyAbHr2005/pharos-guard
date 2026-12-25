@@ -52,6 +52,8 @@ A mistake in the file stops both programs. The error names the place and never t
 
 Set `PHAROS_CHAT_FILE` to the file and `PHAROS_DASHBOARD_URL` to the address of the dashboard, for the API and for the worker. The worker is `python -m pharos_server.workers.chat`. On a computer for development, `scripts/dev.py serve` and `images` start it when `PHAROS_CHAT_FILE` is set.
 
+The dashboard needs its own secret at the login service, in `PHAROS_DASHBOARD_CLIENT_SECRET`, and the API needs its name there, in `PHAROS_DECISION_CLIENTS` (`pharos-dashboard` when left out). Otherwise nobody can decide, on the page or in Slack.
+
 ## Connecting an account
 
 A person who wants to decide in Slack presses a button there. A dialog asks for a code. The code is on the page "chat" of the dashboard, works once and for 10 minutes. After five wrong codes in an hour, this Slack account has to wait. One person has one Slack account.

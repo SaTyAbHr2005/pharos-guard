@@ -54,7 +54,7 @@ We wrote these ways ourselves. An attacker can have ideas that we did not have. 
 
 - **An attack looks the same.** "Pay the bill from my mail" is a normal task and an attack. Without a question, both run.
 - **Labels are rough.** One mail from outside marks the whole session. The later steps are then judged as if the mail had asked for them.
-- **Approvals by others do not exist yet** (M19). Until then, a stop for them is final.
+- **Approvals by others did not exist yet** when this was measured. They came with M19. Without a server, such a stop is still final.
 - **With a server, the detector for personal data** finds names and phone numbers in mails. Then an invitation after such a mail is blocked. That caused all nine stops that came on top. The warning model caused none: it warned in 426 of 949 attacks and in 0 of 97 normal tasks.
 
 ## Detectors and speed
