@@ -57,6 +57,9 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-042](#d-042-the-tools-of-the-pretend-company-are-narrow) | The tools of the pretend company are narrow | Default |
 | [D-043](#d-043-the-model-in-the-pretend-company-is-a-script-that-always-obeys) | The model in the pretend company is a script that always obeys | Default |
 | [D-044](#d-044-no-program-of-the-pretend-company-looks-up-a-name) | No program of the pretend company looks up a name | Default |
+| [D-047](#d-047-detectors-run-in-processes-that-can-be-ended) | Detectors run in processes that can be ended | Default |
+| [D-048](#d-048-python-is-read-by-following-its-values-and-every-branch-counts) | Python is read by following its values, and every branch counts | Default |
+| [D-049](#d-049-package-names-are-compared-with-a-list-that-we-ship) | Package names are compared with a list that we ship | Default |
 
 ---
 
@@ -544,6 +547,43 @@ Versions and licences were looked up in the npm registry on 24 December 2026. On
 **Meaning:** a guard in every Python process refuses each connection and each name that is not this machine. It uses the audit hooks of Python, which cannot be removed again. On Windows, asyncio connects without such an event (seen on 24 December 2026 with Python 3.11.0), so that way has its own check.
 
 **Cost:** the guard does not see programs that are not Python, or C code that calls the system by itself. A real coding agent in this company needs a real wall, such as a container without a network.
+
+## D-047: Detectors run in processes that can be ended
+
+**Date:** 24 December 2026
+
+**Why:** the content is written by an agent, and it can make a parser hang, eat memory or crash. A thread in Python cannot be ended.
+
+**Meaning:** the API starts two processes. They load all detectors before the first question. After 200 ms the answer is sent with what is there, and `complete` is false. After 2 seconds the process is ended and a new one starts. So a slow detector does not cost a restart. One device can never have all processes, and it keeps its place until the new process is ready. A process gets no passwords. After loading, it cannot open connections, start programs or write files. The API reads only JSON from it.
+
+| Limit | Windows | Linux |
+|---|---|---|
+| Time | The API ends the process | The same |
+| Memory: 512 MiB more than after loading | A job object | `RLIMIT_AS`. It counts reserved memory too, so it can end a process a little earlier. Written, but not tested |
+| No program can be started | Twice: a check inside of Python and the job object | Only the check inside of Python |
+| The API is gone | The process notices it, or ends itself after 3 seconds of one question | The same |
+
+**Cost:** the memory for the models twice. The check inside of Python stops a mistake, not somebody who has taken over the process.
+
+## D-048: Python is read by following its values, and every branch counts
+
+**Date:** 25 December 2026
+
+**Why:** a search for words finds `os.remove`, but not which file, and not `getattr(os, "rem" + "ove")`. Running the code to see what it does is forbidden.
+
+**Meaning:** the reader goes through the tree of the code with values that are known, partly known or unknown. Decoding and joining texts is worked out by our own small functions with limits, never by a function that the code names itself. What stays unknown is said: an unknown target, certainty `partial`, or `complete` false. Functions that nobody calls are read too, with certainty `partial`.
+
+**Cost:** a branch that never runs still counts. A package that we do not know counts as `execute`, because nobody saw what it does. Code can still hide something inside of a package or a C function.
+
+## D-049: Package names are compared with a list that we ship
+
+**Date:** 24 December 2026
+
+**Why:** a question to a package registry would tell it what the company installs, and it takes time.
+
+**Meaning:** about 1,000 names of PyPI (from https://hugovk.dev/top-pypi-packages/, data of 1 December 2026, CC BY 4.0) and about 750 of npm (from npm-high-impact 1.14.0, MIT). A name that is almost one of them is a `high` or `medium` finding. An unknown name and a missing version are `low`. For cargo, gem and go only the version is checked.
+
+**Cost:** the list gets old, and it does not know the packages of a company. A harmful package with a name of its own is only "unknown". The licence of the PyPI list is stated on its copies at Zenodo (https://zenodo.org/records/21096183), not on the page itself.
 
 ---
 

@@ -91,6 +91,10 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-60 | An edge that the system started does not know `CLAUDE_CONFIG_DIR` or `CODEX_HOME` from the person's terminal, so it does not protect the settings there | `autostart on` says so when one of them is set. Not solved | M11 |
 | T-61 | An attack of the pretend company reaches something real: a site, a file, or the real Pharos of the person | Only reserved names, connections only to this machine, tools that cannot leave the folder of the company, a reset that never empties a folder that it did not make, and no start with a normal build of the edge or with the real folder `.pharos`. Programs that are not Python are not covered by the guard | M12 |
 | T-62 | A measurement looks better than it is: a fake edge, an edge that does not answer, or an attack that does nothing | The report names who decided and says `fake`. Silence of the edge gives no report. Every attack must do harm without Pharos. Two kinds are held out | M12, M17 |
+| T-66 | Content makes a parser hang, eat memory or crash, and stops the detectors for everybody | Processes with limits for time and memory that are ended and started again. One device cannot have all of them. An answer that is not complete says so | M13 |
+| T-67 | Content that is analysed gets run, or an attacker takes over a parser | The tree is only read, never compiled. The process has no passwords, no network, no files to write and starts no programs. The API reads only JSON from it and checks every value | M13 |
+| T-68 | Code hides what it does behind encoded text, names in pieces or tricks of the language | Constants are worked out and decoded texts are read again. What stays hidden is reported as unknown and never left out. A trick that we do not know can still get through, see the measurement | M13 |
+| T-69 | A package with almost the name of a well-known one, or from another registry | Names are compared with a list, other registries and addresses are reported. Only about one in three real cases was noticed | M13 |
 
 When a module adds a new way in, add a row here.
 
