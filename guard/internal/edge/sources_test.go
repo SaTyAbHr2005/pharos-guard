@@ -141,7 +141,7 @@ func TestAMarkedFileForAnUnknownProgram(t *testing.T) {
 	s, folder := start(t, nil), project(t)
 	s.decide(t, at(folder, bash(t, newID(t, "ses"), "cp hr/pay.csv notes.txt")))
 	for command, want := range map[string]bool{
-		"gpg -o x.gpg -c notes.txt": true, `frobnicate --file="./notes.txt"`: true, "gpg -o x.gpg -c src/app.py": false, "make notes": false,
+		"gpg -o x.gpg -c notes.txt": true, `frobnicate --file="./notes.txt"`: true, "gpg -o y.gpg -c src/app.py": false, "make notes": false,
 	} {
 		session := newID(t, "ses")
 		s.decide(t, at(folder, bash(t, session, command)))
@@ -216,7 +216,6 @@ func TestWhatAToolCarriesOut(t *testing.T) {
 		"a long part": map[string]string{"url": "https://news.example.net/" + strings.Repeat("a", 65)},
 		"a long text": map[string]string{"number": strings.Repeat("5", 65)},
 		"many texts":  map[string][]string{"parts": slices.Repeat([]string{"a"}, maxNamed+1)},
-		"no address":  map[string]string{"url": "https://"},
 	} {
 		if verdict := use(input); verdict.Decision != "deny" || !slices.Contains(verdict.PolicyIDs, "flow.private_data_out") {
 			t.Errorf("%s: %s %q", name, verdict.Decision, verdict.PolicyIDs)

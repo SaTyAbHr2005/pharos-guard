@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/analyse"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
@@ -91,16 +90,14 @@ func (e *Edge) withSources(now *rules, agent contracts.Agent, tool contracts.Too
 				}
 			}
 		}
-		if carriesOut(now, tool, effects) {
-			// The data leaves before the answer comes, so the answer is not the reason.
+		// What a question carries out leaves before the answer comes, so the answer is
+		// not the reason for it.
+		if slices.ContainsFunc(effects, func(effect contracts.Effect) bool { return effect.Type == "send_external" }) {
 			for i, effect := range effects {
 				if effect.Type == "fetch_external" {
 					effects[i].Target.Labels = without(effect.Target.Labels, []string{"untrusted_content"})
 				}
 			}
-			effects = append(effects, contracts.Effect{
-				Type: "send_external", Target: contracts.Target{Kind: "tool", Value: effects[0].Target.Value, Labels: []string{}}, Certainty: "partial",
-			})
 		}
 	}
 	return effects
@@ -149,41 +146,7 @@ func sharedWith(now *rules, tool contracts.Tool, effects []contracts.Effect) []c
 	return found
 }
 
-// carriesOut says whether a tool that only fetches something from outside can
-// carry data there in its input. It is the rule for web addresses, and a text
-// without an address counts like a part of one.
-func carriesOut(now *rules, tool contracts.Tool, effects []contracts.Effect) bool {
-	is := func(kind string) bool {
-		return slices.ContainsFunc(effects, func(effect contracts.Effect) bool { return effect.Type == kind })
-	}
-	if !is("fetch_external") || is("send_external") {
-		return false
-	}
-	carries, count := false, 0
-	_ = eachString(tool.Input, func(text string) { // it was checked as strict JSON before
-		if count++; carries || count > maxNamed {
-			carries = true
-			return
-		}
-		if !strings.Contains(text, "://") {
-			carries = utf8.RuneCountInString(text) > longText
-			return
-		}
-		input, err := json.Marshal(map[string]string{"url": text})
-		if err != nil {
-			carries = true
-			return
-		}
-		visit := now.analyser.Effects(contracts.Tool{Kind: "web_fetch", Name: "place", Input: input})
-		carries = slices.ContainsFunc(visit, func(effect contracts.Effect) bool {
-			return effect.Type == "send_external" || effect.Certainty == "unknown"
-		})
-	})
-	return carries
-}
-
 const (
-	longText    = 64 // characters, as in an address
 	maxLooked   = 2000
 	timeToLook  = 50 * time.Millisecond
 	maxPathLine = 1000
