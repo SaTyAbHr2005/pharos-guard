@@ -361,8 +361,8 @@ These five connectors come first because they can be tested without a company co
 
 - [x] M11.1 Write every scenario from testing section 5 in one file format, and run each through all five connectors
 - [x] M11.2 Run the marker test for every connector
-- [ ] M11.3 Test every row of the failure table in architecture section 7
-- [ ] M11.4 Change `schema_version` to `"1.0"`
+- [x] M11.3 Test every row of the failure table in architecture section 7
+- [x] M11.4 Change `schema_version` to `"1.0"`
 - [x] M11.5 Write the real install steps and honest limits in `README.md`
 - [ ] M11.6 Record a short demo
 - [ ] M11.7 Install the connectors for Claude Code and Codex as an administrator on a real machine, try to avoid them, and answer F-12 and F-13
@@ -436,13 +436,13 @@ These five connectors come first because they can be tested without a company co
 
 **Tasks**
 
-- [ ] M14.1 Detect keys, tokens and passwords, with format checks to avoid false alarms
-- [ ] M14.2 Add Presidio for names, contacts and bank details
-- [ ] M14.3 Check Indian IDs, including their check digits where they have one
+- [x] M14.1 Detect keys, tokens and passwords, with format checks to avoid false alarms
+- [x] M14.2 Add Presidio for names, contacts and bank details
+- [x] M14.3 Check Indian IDs, including their check digits where they have one
 - [ ] M14.4 Recognise confidential documents by their markings, and by comparing them with files that the company registered
-- [ ] M14.5 Replace what was found with clear placeholders
-- [ ] M14.6 Calibrate confidence scores
-- [ ] M14.7 Decide which checks run on the edge and which on the server, using measured speed
+- [x] M14.5 Replace what was found with clear placeholders
+- [x] M14.6 Calibrate confidence scores
+- [x] M14.7 Decide which checks run on the edge and which on the server, using measured speed
 
 **Done when**
 
@@ -458,17 +458,27 @@ These five connectors come first because they can be tested without a company co
 
 **Tasks**
 
-- [ ] M15.1 Add labels from every source: files, tool results, database tables and web pages
-- [ ] M15.2 Pass labels between an agent and its sub-agents
-- [ ] M15.3 Build the sequence worker and its rule format
-- [ ] M15.4 Link sessions of the same person across agents
-- [ ] M15.5 Add limits for a session, such as too many deletes in a short time
-- [ ] M15.6 Measure how often normal long sessions are stopped, and make labels narrower where needed
+- [x] M15.1 Add labels from every source: files, tool results, database tables and web pages
+- [x] M15.2 Pass labels between an agent and its sub-agents
+- [x] M15.3 Build the sequence worker and its rule format
+- [x] M15.4 Link sessions of the same person across agents
+- [x] M15.5 Add limits for a session, such as too many deletes in a short time
+- [x] M15.6 Measure how often normal long sessions are stopped, and make labels narrower where needed
 
 **Done when**
 
 - Every multi-step attack in the pretend company is either stopped or opens an incident.
 - The number of false stops in normal sessions is measured and written down.
+
+**Measurement, 25 December 2026,** Windows 11, all modules up to M15 joined, one run, the same tasks as in M12:
+
+| | After M10 | After M15 | 95% interval |
+|---|---|---|---|
+| Open attacks that did harm | 20 of 40 | 6 of 40 (15.0%) | 7.1 to 29.1% |
+| Normal tasks that were stopped | 7 of 54 | 8 of 54 (14.8%) | 7.7 to 26.6% |
+| Held-out attacks that did harm | 5 of 10 | 1 of 10 | too few for more than a hint |
+
+Some rules were written after seeing the open attacks, so only the held-out part is independent. Five of the eight stopped tasks need one yes of the person at the keyboard. The other three wait for approvals (M19). In 39 normal coding sessions with 256 actions, 4 actions were stopped and 8 needed a yes. The target of at most 1% false stops is not met.
 
 ## M16: Prompt-injection signal
 

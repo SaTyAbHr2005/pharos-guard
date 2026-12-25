@@ -65,6 +65,10 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-050](#d-050-secrets-are-found-on-the-edge-everything-else-about-private-data-on-the-server) | Secrets are found on the edge, everything else about private data on the server | Default |
 | [D-051](#d-051-a-name-alone-is-not-personal-data) | A name alone is not personal data | Default |
 | [D-052](#d-052-registered-files-are-kept-as-keyed-fingerprints) | Registered files are kept as keyed fingerprints | Default |
+| [D-053](#d-053-labels-stick-to-files-and-only-as-far-as-pharos-can-see) | Labels stick to files, and only as far as Pharos can see | Default |
+| [D-054](#d-054-the-store-worker-looks-for-sequences-with-rules-as-data) | The store worker looks for sequences, with rules as data | Default |
+| [D-055](#d-055-the-server-is-asked-only-when-it-has-to-be-and-only-by-an-enrolled-device) | The server is asked only when it has to be, and only by an enrolled device | Default |
+| [D-056](#d-056-the-edge-links-sessions-that-it-can-see-are-linked-the-worker-finds-the-rest) | The edge links sessions that it can see are linked. The worker finds the rest | Default |
 
 ---
 
@@ -650,6 +654,48 @@ Versions and licences were looked up in the npm registry on 24 December 2026. On
 - A changed format gets a new number, and the files must be registered again.
 
 **Cost:** a rewritten or translated text is not recognised. A usual paragraph in a registered file makes other files match.
+
+## D-053: Labels stick to files, and only as far as Pharos can see
+
+**Date:** 25 December 2026
+
+**Why:** a private file that is copied under another name was free for the next session.
+
+**Meaning:** the edge keeps a mark for a file: its encrypted path, its labels and an end, never the content. What one command copies keeps every label. A file that a session writes later gets only the labels for private data. Otherwise nearly every file of a project would soon count as outside content (measured: 10 instead of 8 questions in 39 sessions, and two approvals became blocks). A folder that is packed loses the label of a `**` rule when the disk shows that nothing in it fits.
+
+**Cost:** a mark stays for 90 days, also when the file has new content or was deleted. Labels in a later session can stop normal work, such as pushing a README. Instructions that were hidden in outside content can still come back from a file that the session wrote itself, as before.
+
+**Look again if:** M17 shows that marks cause many false stops.
+
+## D-054: The store worker looks for sequences, with rules as data
+
+**Date:** 25 December 2026
+
+**Why:** NATS gives a batch of this stream to one consumer only. A second worker would need a second stream. The store worker already takes every batch at least once.
+
+**Meaning:** after storing, it writes the IDs of events that fit a step into PostgreSQL, and looks for complete sequences of one person. A lock for each person and one transaction make sure that a batch that comes again opens no second incident. The rules are JSON files with a version and a fixed form. An incident belongs to an attack and not to a rule: a sequence that shares a session with one is added to it.
+
+**Cost:** a rule can only ask about effects, labels, kinds of targets and results. It does not see commands. Many events fit the step "reads something", so the table grows with use. It is emptied after two days. How large it gets for a big company was not measured.
+
+## D-055: The server is asked only when it has to be, and only by an enrolled device
+
+**Date:** 25 December 2026
+
+**Why:** what people write and read should stay on their machine when that is enough.
+
+**Meaning:** the edge asks for commands that it cannot judge completely, code that is written into a script, SQL, messages of a person, and results that could still add a label. Secrets are taken out first. It asks nothing without a server and without a bundle of the company. While the device knows that the server is away, it decides alone, as architecture section 7 says for "Server unreachable". When it asks and gets no answer in time, the risk rule decides. Findings of `low` severity are recorded and do not reach the policies.
+
+**Cost:** text of people reaches the memory of the company's server. A company can switch it off with `ask_detectors` in its settings. In the first moments after the server went away, commands with unknown programs are stopped until the device has noticed it.
+
+## D-056: The edge links sessions that it can see are linked. The worker finds the rest
+
+**Date:** 25 December 2026
+
+**Why:** people run several agents at once. If every session counted for every other one, reading a salary with one agent would stop a push with another.
+
+**Meaning:** on one computer two links count for decisions: a file that one session wrote and another one reads, and an agent that another agent started with a command (`codex exec`, `claude -p`). The started one becomes a sub-agent, so labels pass both ways. Everything else, such as copy and paste or two computers, is found afterwards by the rule `leak.other_agent`. Each session still has one owner (D-006).
+
+**Cost:** a person who carries private data from one agent to another by hand is not stopped. An incident is opened when it goes to a named place within 30 minutes. A push to the usual git remote and a web search do not open one.
 
 ---
 

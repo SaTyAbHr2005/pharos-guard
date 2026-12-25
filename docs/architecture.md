@@ -152,7 +152,8 @@ An agent is protected by hooks or by the gateway, not both. Otherwise one tool c
 |---|---|---|
 | `confidential`, `personal_data` or `secret` | `send_external` | Ask for approval |
 | One of those **and** `untrusted_content` | `send_external` | Block |
-| `untrusted_content` | `delete`, `change_permissions` or `install_package` | Ask the person at the keyboard to confirm |
+| `untrusted_content` | `delete`, `change_permissions`, `install_package`, `spend` or `change_persistence` | Ask the person at the keyboard to confirm |
+| Many deletes in the last minutes | `delete` | Ask the person at the keyboard to confirm |
 
 They ship as ordinary Cedar policies, so a company can read and adjust them.
 
@@ -200,7 +201,7 @@ Workers read events from the queue and do work that needs the whole session:
 | Worker | Output | Module |
 |---|---|---|
 | Session builder | The session story shown on the dashboard | M9 |
-| Sequence checker | Incidents for patterns spread over many steps | M15 |
+| Sequence checker, a part of the store worker (D-054) | Incidents for patterns spread over many steps | M15 |
 | Intent checker | Score for "does this action serve the request?" | M31 |
 | Baselines | Unusual behaviour for an agent or team | M32 |
 
@@ -301,4 +302,4 @@ Do not add a new top-level folder without a decision in [decisions.md](decisions
 - Personal data and prompt-injection detectors make mistakes in both directions.
 - The command analyser reads text and never runs it. It knows common commands and their usual options. A program that it does not know is marked `partial`, and the built-in policies let it run.
 - A search through many files gets the label of a private file only after it ran, from the names in its output. One command that searches a folder and sends the result away is not stopped when only a rule such as `**/hr/**` protects a file in it. A rule with a fixed start, such as `C:/company/hr/**`, does stop it.
-- Pharos follows files by their place, not by their content. A copy of a private file under another name has no label. The session keeps its label, so sending something later is still stopped.
+- Pharos marks the copies that it can see. A copy that a script makes, or one outside of an agent, has no label. The session keeps its label, so sending something later is still stopped.

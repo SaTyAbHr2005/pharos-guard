@@ -85,7 +85,7 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-54 | One strange batch stops the worker for every company | The worker sets it aside, tries it again later and goes on | M9 |
 | T-55 | Somebody without a sign-in keeps the server busy | It knows who is calling before it reads a large request. Limits per address are missing until M30 | M9, M30 |
 | T-56 | A person's groups change, and the device keeps the old ones | Not solved. The server learns new groups only when the person signs in. M29 adds the company's directory | M29 |
-| T-57 | An agent stops Pharos from starting again: it runs `pharos-edge autostart off`, or it changes the file or the registry entry itself | The command, `systemctl` and `launchctl` are stopped. Changing the file or the registry entry is **not** stopped yet, see the note for the edge | M11 |
+| T-57 | An agent stops Pharos from starting again: it runs `pharos-edge autostart off`, or it changes the file or the registry entry itself | The command, `systemctl`, `launchctl`, the files and the registry entry are protected. A script or an import of a registry file that hides the entry is not seen | M11, M15 |
 | T-58 | Somebody replaces the program that starts at sign-in | Agents must not change it (self-protection). A program with the rights of the person still can. Only a folder that belongs to administrators prevents that | M11 |
 | T-59 | The path of the program adds lines or options of its own to the file that starts it | Such paths are refused, and the rest is escaped for each system. Tested with line breaks, quotes, `%`, `$`, `&` and `<` | M11 |
 | T-60 | An edge that the system started does not know `CLAUDE_CONFIG_DIR` or `CODEX_HOME` from the person's terminal, so it does not protect the settings there | `autostart on` says so when one of them is set. Not solved | M11 |
@@ -101,6 +101,11 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-70 | A private value stays in a cleaned text in another spelling: upper case, Base64, for a web address, or in parts | A value that was found is replaced everywhere, in these spellings too, until the detectors find nothing more. A value that no detector finds stays | M14 |
 | T-71 | Somebody who reads the database learns what is in the registered files, or tests guesses against them | Only keyed fingerprints are kept, with another key for each company | M14 |
 | T-72 | A detector downloads something, or a library writes private values into its log | The model must be installed, the list of domains is the built-in copy, and a test runs without a network. The log of Presidio is switched off, because it writes values that it cannot read | M14 |
+| T-73 | A private file leaves under another name, through a copy, an archive or a second session | Labels stick to files on this computer. A program that writes a file without naming it in the command is not seen | M15 |
+| T-74 | One agent reads a secret and another one sends it | A started agent gets the labels of the one that started it. For other sessions and computers, the worker opens an incident afterwards | M15 |
+| T-75 | An agent fills the list of marked files, so that the oldest marks are lost | At most 1,000 marks for each action and 10,000 in all. The log says when marks are lost. Not solved for a patient attacker | M15 |
+| T-76 | What people write leaves their machine for the detectors | Only the parts that need it, without secrets, only to the server of the company, never stored there. A company can switch it off with `ask_detectors` | M15 |
+| T-77 | An agent makes so many or such strange events that the sequence checker opens hundreds of incidents or gets slow | One incident for one attack with at most 50 sessions and 200 events. At most 5,000 events of one person are compared at once. 5,000 took less than a second in a test | M15 |
 
 When a module adds a new way in, add a row here.
 

@@ -64,6 +64,8 @@ The last column says which module adds each command. A command exists only when 
 | The PowerShell reader against PowerShell's own parser | `go test -v -run TestPowerShellParser ./internal/shell` in `guard/`. It needs PowerShell 7 and only parses | M13 |
 | How good the detectors for private data are | `py -3.11 server/evals/run.py`. About 2 minutes. The [results](benchmarks/private-data.md) | M14 |
 | The same check for secrets in Go and in Python | `py -3.11 server/evals/edge.py`. It needs Go | M14 |
+| How many recorded actions are stopped, and by which policy | `go run ./cmd/pharos-replay <file>` in `guard/`. One action in each line. It runs nothing | M15 |
+| False stops in normal coding sessions | `go test -count=1 -v -run Normal ./internal/edge` in `guard/` | M15 |
 | Dashboard, its words and its sign-in | `npm test` in `dashboard/` | M10 |
 | Dashboard in a real browser, wide and 360 px, light and dark, with axe | While `dev.py serve` runs: `npm run build`, then `npm run browser` in `dashboard/`. It takes about 40 seconds. On Windows it uses the installed Edge | M10 |
 | Benchmarks | Written in M17 | M17 |
