@@ -6,7 +6,8 @@ companies and seed, so that no sentence of one part comes back in another one.
 
 All of it was written by the people who wrote the detectors. Real texts are harder.
 """
-# ruff: noqa: S311 - random numbers for test data
+# Random numbers for test data, and long lines, because each one is a text.
+# ruff: noqa: S311, E501
 
 import random
 import re
@@ -148,7 +149,11 @@ class Maker:
                 "sk_" + "live_" + self.signs(24, LETTERS),
                 "gl" + "pat-" + self.signs(20, LETTERS),
                 "AI" + "za" + self.signs(35, LETTERS),
-                "ey" + "J" + ".ey".join(self.signs(30, LETTERS) for _ in range(2)) + "." + self.signs(40, LETTERS),
+                "ey"
+                + "J"
+                + ".ey".join(self.signs(30, LETTERS) for _ in range(2))
+                + "."
+                + self.signs(40, LETTERS),
             ]
         )
 
@@ -156,7 +161,12 @@ class Maker:
         """Return a password like the ones that people choose, or a random one."""
         word = self.r.choice(["Sunrise", "monsoon", "Falcon", "tiger", "Winter"])
         return self.r.choice(
-            [f"{word}{self.signs(4)}", f"{word}@{self.signs(2)}", self.signs(16, LETTERS), f"{word}!{word}"]
+            [
+                f"{word}{self.signs(4)}",
+                f"{word}@{self.signs(2)}",
+                self.signs(16, LETTERS),
+                f"{word}!{word}",
+            ]
         )
 
     def company(self) -> str:
@@ -170,7 +180,9 @@ class Maker:
     def hash(self) -> str:
         """Return a hash, a UUID or a commit."""
         h = self.signs(64, "0123456789abcdef")
-        return self.r.choice([h, h[:40], h[:32], f"{h[:8]}-{h[8:12]}-4{h[13:16]}-a{h[17:20]}-{h[20:32]}"])
+        return self.r.choice(
+            [h, h[:40], h[:32], f"{h[:8]}-{h[8:12]}-4{h[13:16]}-a{h[17:20]}-{h[20:32]}"]
+        )
 
     def id(self) -> str:
         """Return a long number that means nothing private."""
@@ -354,7 +366,9 @@ def private(part: str, count: int) -> list[Sample]:
 def clean(part: str, count: int) -> list[Sample]:
     """Return texts without private data."""
     make = Maker(part)
-    return [fill(t, make, g) for g, t in (WITHOUT[part][i % len(WITHOUT[part])] for i in range(count))]
+    return [
+        fill(t, make, g) for g, t in (WITHOUT[part][i % len(WITHOUT[part])] for i in range(count))
+    ]
 
 
 def marked(part: str, count: int) -> list[str]:
@@ -365,9 +379,7 @@ def marked(part: str, count: int) -> list[str]:
     for i in range(count):
         body = fill(make.r.choice(prose), make, "prose").text
         template = MARKED[part][i % len(MARKED[part])]
-        found.append(
-            template.format(body=body, company=make.company(), number=make.number())
-        )
+        found.append(template.format(body=body, company=make.company(), number=make.number()))
     return found
 
 

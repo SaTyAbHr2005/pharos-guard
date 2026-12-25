@@ -4,6 +4,7 @@ Run it with: py -3.11 server/evals/run.py
 It prints the tables of docs/benchmarks/private-data.md. Use --part tune while changing a
 detector. The part "test" is only for the final numbers.
 """
+# ruff: noqa: E501 - the rows of the tables are long
 
 import argparse
 import re
@@ -146,7 +147,9 @@ def markings(part: str, count: int) -> None:
     word_wrong = sum("confidential" in one.text.lower() for one in without)
     print("\n| Check | Marked texts found | Wrong, of the texts without a marking |\n|---|---|---|")
     print(f"| Marking | {_share(hits, count)} | {_share(wrong, len(without))} |")
-    print(f'| Simple: the word "confidential" | {_share(word, count)} | {_share(word_wrong, len(without))} |')
+    print(
+        f'| Simple: the word "confidential" | {_share(word, count)} | {_share(word_wrong, len(without))} |'
+    )
 
 
 def copies(part: str, count: int) -> None:
@@ -165,7 +168,10 @@ def copies(part: str, count: int) -> None:
     def share(name: str, change: Callable[[str], str]) -> None:
         hits = sum(
             f"file_{i % len(files)}"
-            in [one.file_id for one in documents.compare(change(files[i % len(files)]), key, store)[1]]
+            in [
+                one.file_id
+                for one in documents.compare(change(files[i % len(files)]), key, store)[1]
+            ]
             for i in range(count)
         )
         print(f"| {name} | {_share(hits, count)} |")
@@ -189,7 +195,9 @@ def copies(part: str, count: int) -> None:
     share("Every 5th word changed", every(5))
     other = [one.text for one in private(part, count)]
     wrong = sum(bool(documents.compare(text, key, store)[1]) for text in other)
-    print(f"\nOther texts with some of the same sentences that were called a copy: {wrong} of {count}")
+    print(
+        f"\nOther texts with some of the same sentences that were called a copy: {wrong} of {count}"
+    )
 
 
 def code(part: str) -> None:

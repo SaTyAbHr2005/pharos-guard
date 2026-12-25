@@ -74,8 +74,29 @@ TYPES = {
     "name": Type("Name of a person", "PERSON", "low"),
 }
 
-# How often a finding of this type was right, by what it is based on.
-CONFIDENCE: dict[tuple[str, str], float] = {}
+# How often a finding of this type was right, by what it is based on: (right + 1) of
+# (findings + 2), and never more than 0.99. Measured with server/evals/calibrate.py on 25
+# December 2026, with 5,200 made-up texts. Real texts are harder, so read it as an order and
+# not as a promise.
+CONFIDENCE = {
+    ("card", "words"): 0.99,
+    ("iban", "check digit"): 0.99,
+    ("gstin", "check digit"): 0.99,
+    ("aadhaar", "words"): 0.99,
+    ("pan", "words"): 0.99,
+    ("licence", "form"): 0.99,
+    ("voter", "words"): 0.99,
+    ("email", "form"): 0.99,
+    ("upi", "form"): 0.99,
+    ("upi", "words"): 0.99,
+    ("account", "words"): 0.99,
+    ("phone", "words"): 0.99,
+    ("ifsc", "words"): 0.99,
+    ("name", "label"): 0.99,
+    ("name", "words"): 0.99,
+    ("name", "near"): 0.63,
+}
+NOT_MEASURED = 0.5  # the texts had no finding with this basis
 
 
 class Detail(NamedTuple):
@@ -131,7 +152,7 @@ _PHONE_WORDS = _words(
     r"phones?|phoned|mobiles?|tel|telephone|cell|whatsapp|call(?:s|ed)?(?: \w+)?|contact"
     r"|फ़ोन|फोन|मोबाइल"
 )
-_CARD_WORDS = _words(r"cards?|visa|mastercard|amex|rupay|debit|credit|कार्ड")
+_CARD_WORDS = _words(r"cards?|visa|mastercard|amex|rupay|debit|credit|charged?|कार्ड")
 _AADHAAR_WORDS = _words(r"aadhaar|aadhar|adhaar|uidai|uid|आधार")
 _PAN_WORDS = _words(r"pan(?: ?card)?|permanent account number|पैन")
 _GST_WORDS = _words(r"gst|gstin|gst ?(?:no|number|reg)")
@@ -140,7 +161,7 @@ _BANK_WORDS = _words(
 )
 _IFSC_WORDS = _words(r"ifsc?|ifs|branch|bank|neft|rtgs|imps|a/c|accounts?")
 _VOTER_WORDS = _words(r"voters?|epic|electors?|election|मतदाता")
-_UPI_WORDS = _words(r"upi|vpa|bhim|gpay|phonepe|paytm|यूपीआई")
+_UPI_WORDS = _words(r"upi|vpa|bhim|gpay|phonepe|paytm|payments?|यूपीआई")
 _PEOPLE_WORDS = _words(
     r"patients?|customers?|clients?|employees?|candidates?|applicants?|students?|tenants?|dear"
     r"|mr|mrs|ms|dr|shri|smt|kumari|salary|payslip|nominee|guarantor|holder|beneficiary"
@@ -164,7 +185,11 @@ _TITLED = re.compile(
     r"|Recruiter|Reader|User|Members?|Applicants?|Candidates?|Students?|Parents?)\b)"
     rf"(?P<name>{_ONE_NAME}(?: {_ONE_NAME}){{0,2}})"
 )
-_NAME_HEADER = re.compile(rf"\s*[\"']?(?:{_NAME_LABEL}|name|employee|customer)[\"']?\s*\Z", re.I)
+_NAME_HEADER = re.compile(
+    rf"\s*[\"']?(?:{_NAME_LABEL}|name|customer|client|student|tenant|candidate|beneficiary"
+    r"|guarantor|spouse|father|mother|guest|passenger|contact|person)[\"']?\s*\Z",
+    re.I,
+)
 _FULL_NAME = re.compile(rf"{_ONE_NAME}(?: {_ONE_NAME})+")
 _ONLY_NAME = re.compile(rf"\s*[\"']?({_ONE_NAME}(?: {_ONE_NAME}){{0,3}})[\"']?\s*")
 _OF_A_PERSON = re.compile(
@@ -319,7 +344,7 @@ _UPI_HANDLES = frozenset(
 _AT = re.compile("@|%40")
 _LOCAL = re.compile(r"(?:[\w.+-]|(?<=\w)'(?=\w))*\Z")
 _DOMAIN = re.compile(r"[\w.-]*")
-_LOGIN = re.compile(r"://[^\s/@]*\Z")  # what follows is a login, as in https://bob:x@host
+_LOGIN = re.compile(r"://[^\s/]*\Z")  # what follows is a login, as in https://bob:x@host
 
 
 def _digits(text: str) -> str:
@@ -450,7 +475,7 @@ class _Look:
             m = _ONLY_NAME.fullmatch(text, start, end)
             if m and (heading != "name" or details):
                 self.add("name", *m.span(1), "label")
-        windows = [] if self.table.names else [(d.start - 200, d.end + 200) for d in details]
+        windows = [] if self.table.names else [(d.start - 100, d.end + 100) for d in details]
         windows += [(m.start(), m.end() + 80) for m in _PEOPLE_WORDS.finditer(text)]
         for start, end in self._pieces(windows):
             if most <= 0:
@@ -464,8 +489,10 @@ class _Look:
     @staticmethod
     def _beside(details: list[Detail], start: int, end: int) -> bool:
         at = bisect_right(details, start, key=lambda one: one.start)
+        # A tax number or a bank code belongs to a company as often as to a person.
         return any(
-            d.end > start - 200 and d.start < end + 200 for d in details[max(0, at - 1) : at + 1]
+            d.end > start - 60 and d.start < end + 60 and d.type not in ("gstin", "ifsc")
+            for d in details[max(0, at - 1) : at + 1]
         )
 
     def _person(self, start: int, end: int, details: list[Detail]) -> None:
@@ -527,7 +554,7 @@ class PersonalData:
                 Found(
                     "personal_data",
                     TYPES[d.type].severity,
-                    CONFIDENCE.get((d.type, d.basis), 0.5),
+                    CONFIDENCE.get((d.type, d.basis), NOT_MEASURED),
                     TYPES[d.type].note,
                     d.start,
                     d.end - d.start,
