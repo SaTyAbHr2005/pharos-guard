@@ -411,7 +411,7 @@ def _is_secret(name: str, text: str, v: Value) -> bool:
         and (len(content.encode("utf-8", "replace")) < 16 or " " in content)
     ):
         return False
-    if not content.strip("0123456789.,") and (
+    if not content.strip("0123456789.,-") and (
         short.endswith("tokens") or short.endswith("token") and len(content) < 6
     ):
         return False  # a count
@@ -574,6 +574,8 @@ def _named(text: str) -> list[Span]:
         v = _value_at(text, after)
         if after > sep + 1 and text[after - 1] == "=" and not v.quoted and v.start > after:
             continue  # if token == x
+        if text[sep] == ":" and not v.quoted and text.startswith(" = ", v.end):
+            continue  # token: Token = x
         if _is_secret(name, text, v):
             found.append(Span(v.start, v.end, what))
             i = max(i, v.end)

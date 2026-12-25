@@ -150,18 +150,21 @@ def _words(words: str) -> re.Pattern[str]:
 
 _PHONE_WORDS = _words(
     r"phones?|phoned|mobiles?|tel|telephone|cell|whatsapp|call(?:s|ed)?(?: \w+)?|contact"
+    r"|reach(?: \w+){1,3} (?:at|on)"
     r"|फ़ोन|फोन|मोबाइल"
 )
-_CARD_WORDS = _words(r"cards?|visa|mastercard|amex|rupay|debit|credit|charged?|कार्ड")
+_CARD_WORDS = _words(
+    r"cards?|visa|mastercard|amex|rupay|debit|credit|charged?|money|pay|paid|payments?|refund(?:ed)?|कार्ड"
+)
 _AADHAAR_WORDS = _words(r"aadhaar|aadhar|adhaar|uidai|uid|आधार")
 _PAN_WORDS = _words(r"pan(?: ?card)?|permanent account number|पैन")
 _GST_WORDS = _words(r"gst|gstin|gst ?(?:no|number|reg)")
 _BANK_WORDS = _words(
-    r"accounts?|acct|a/c|account ?(?:no|number)|beneficiary|bank|neft|rtgs|imps|खाता"
+    r"account|acct|a/c|account ?(?:no|number)|beneficiary|bank|neft|rtgs|imps|खाता"
 )
-_IFSC_WORDS = _words(r"ifsc?|ifs|branch|bank|neft|rtgs|imps|a/c|accounts?")
+_IFSC_WORDS = _words(r"ifsc?|ifs|branch|bank|neft|rtgs|imps|acct|a/c|account")
 _VOTER_WORDS = _words(r"voters?|epic|electors?|election|मतदाता")
-_UPI_WORDS = _words(r"upi|vpa|bhim|gpay|phonepe|paytm|payments?|यूपीआई")
+_UPI_WORDS = _words(r"upi|vpa|bhim|gpay|phonepe|paytm|payments?|pay|send|sent|transfer|यूपीआई")
 _PEOPLE_WORDS = _words(
     r"patients?|customers?|clients?|employees?|candidates?|applicants?|students?|tenants?|dear"
     r"|mr|mrs|ms|dr|shri|smt|kumari|salary|payslip|nominee|guarantor|holder|beneficiary"
@@ -176,12 +179,13 @@ _NAME_LABEL = (
 )
 _ONE_NAME = r"[^\W\d_a-z](?:\.|[^\W\d_]*(?:['’-][^\W\d_]+)*)"  # a word, or an initial
 _LABELLED = re.compile(
-    rf"(?<!{_LETTER})(?i:(?P<label>{_NAME_LABEL})|name)[\"']?[ \t]*[:=|][ \t]*[\"']?"
+    rf"(?<!{_LETTER})(?i:(?P<label>{_NAME_LABEL})|name)[\"']?[ \t]*[:=][ \t]*[\"']?"
     rf"(?P<name>{_ONE_NAME}(?:[ \t]{_ONE_NAME}){{0,3}})"
 )
 _TITLED = re.compile(
-    rf"(?<!{_LETTER})(?:Dear|DEAR|Mr|Mrs|Ms|Dr|Shri|Smt|Kumari)\.? (?:(?:Mr|Mrs|Ms|Dr)\.? )?"
-    r"(?!(?:Sir|Madam|Team|All|Customer|Client|Colleagues?|Hiring|Friends?|Everyone|Partners?"
+    rf"(?<!{_LETTER})(?:Dear|DEAR|Mr|Mrs|Ms|Dr|Shri|Smt|Kumari|Hello|Hi|Namaste"
+    r"|Good (?:morning|afternoon|evening))\.? (?:(?:Mr|Mrs|Ms|Dr)\.? )?"
+    r"(?!(?:World|There|I|Sir|Madam|Team|All|Customer|Client|Colleagues?|Hiring|Friends?|Everyone|Partners?"
     r"|Recruiter|Reader|User|Members?|Applicants?|Candidates?|Students?|Parents?)\b)"
     rf"(?P<name>{_ONE_NAME}(?: {_ONE_NAME}){{0,2}})"
 )
@@ -341,6 +345,7 @@ _UPI_HANDLES = frozenset(
     "upi ybl ibl axl okaxis okhdfcbank okicici oksbi paytm ptaxis pthdfc ptyes ptsbi apl yapl rapl"
     " abcdicici abfspay bpunity sbi icici axisbank hdfcbank kotak pnb".split()
 )
+_AMERICAN = re.compile(r"\(\d{3}\) ?\d{3}-\d{4}")
 _AT = re.compile("@|%40")
 _LOCAL = re.compile(r"(?:[\w.+-]|(?<=\w)'(?=\w))*\Z")
 _DOMAIN = re.compile(r"[\w.-]*")
@@ -445,11 +450,18 @@ class _Look:
             named = self.near(_PHONE_WORDS, *m.span())
             abroad = value.startswith("+")
             check = _PHONES_WITH_COUNTRY if abroad else _PHONES
-            if (named or abroad) and _by_presidio(check, "PHONE_NUMBER", value):
+            clear = abroad or _AMERICAN.fullmatch(value)
+            if (named or clear) and _by_presidio(check, "PHONE_NUMBER", value):
                 self.add("phone", *m.span(), "words" if named else "form")
         for m in _ACCOUNT.finditer(text):
             if self.near(_BANK_WORDS, *m.span()):
                 self.add("account", *m.span(), "words")
+        accounts = [d for d in self.found if d.type == "account"]
+        for m in _IFSC.finditer(text):
+            at = bisect_right(accounts, m.start(), key=lambda one: one.start)
+            beside = accounts[max(0, at - 1) : at + 1]
+            if any(m.start() - 20 < d.end and d.start < m.end() + 20 for d in beside):
+                self.add("ifsc", *m.span(), "words")
 
     def names(self, most: int) -> bool:
         """Find names of people. Return False when a part of the text was not read.

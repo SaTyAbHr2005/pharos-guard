@@ -28,12 +28,12 @@ _WORDS = (
     r"(?:strictly |highly |company |commercial(?:ly)? |private (?:and|&) |business )?"
     r"(?:confidential|secret|restricted)(?: document)?"
     r"|top secret|trade secret|not for (?:public |external )?(?:distribution|release|circulation)"
-    r"|(?:strictly )?private and confidential|do not (?:distribute|forward|copy|share)"
+    r"|(?:strictly )?private and confidential|do not (?:distribute|forward)"
     r"|need[- ]to[- ]know(?: basis)?|attorney[- ]client privileged|privileged and confidential"
 )
 _INTERNAL = r"(?:for )?internal(?: use)?(?: only)?|company internal"
 _LABEL = re.compile(
-    r"^[ \t#>*_|/;<!-]{0,20}(?:document|data |information |security )?"
+    r"^[ \t#>*_|/;<!-]{0,20}(?:document |data |information |security )?"
     r"(?:classification|sensitivity|confidentiality|security level|marking|tlp)(?: level)?[*_\"']*"
     rf"[ \t]*[:=|-][ \t]*[*_\"']*(?P<word>{_WORDS}|{_INTERNAL}|c[23]|tlp:(?:red|amber)|red|amber)"
     r"\b",
@@ -49,7 +49,7 @@ _SENTENCE = re.compile(
 # The whole line, or a part of it between | - and similar signs, is the marking. A short
 # rest is allowed on both sides, such as a page number or the name of the company.
 _LINE = re.compile(rf"(?P<word>{_WORDS}|{_INTERNAL}|tlp:(?:red|amber))", re.I)
-_CUT = re.compile(r"\s[|/·•–—-]\s|\||\t| {3,}|[\[\]()]")
+_CUT = re.compile(r"\s[|/·•–—-]\s|\.\s|\||\t| {3,}|[\[\]()]")
 _AROUND = " \t#>*_=~-–—.!:;,/<\"'"
 # What may stand next to the marking in the same part.
 _REST = re.compile(

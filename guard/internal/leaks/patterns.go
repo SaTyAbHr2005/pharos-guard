@@ -340,6 +340,9 @@ func named(text string, found []span) []span {
 		if after > sep+1 && text[after-1] == '=' && !v.quoted && v.start > after {
 			continue // if token == x
 		}
+		if text[sep] == ':' && !v.quoted && strings.HasPrefix(text[v.end:], " = ") {
+			continue // token: Token = x
+		}
 		if isSecret(name, text, v) {
 			found = append(found, span{v.start, v.end, what})
 			i = max(i, v.end)

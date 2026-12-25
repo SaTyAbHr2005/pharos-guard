@@ -119,6 +119,7 @@
     {"name": "a hash as a token", "before": "token=", "secret": "9f86¦d081884¦c7d65¦9a2fe¦aa0c55ad015", "after": ""},
     {"name": "a UUID as a secret", "before": "client_¦secret=", "secret": "123e¦4567-e89b¦-42d3-a456¦-426614¦174000", "after": ""},
     {"name": "full-width letters around", "before": "！password=", "secret": "hunter2", "after": "\n。"},
+    {"name": "a value after its type", "before": "password: Secret = \"", "secret": "hunter2", "after": "\""},
     {"name": "a comparison with a text", "before": "if password == \"", "secret": "hunter2", "after": "\":"},
     {"name": "a value that starts with an equals sign", "before": "PASSWORD==", "secret": "hunter2", "after": ""}
   ],
@@ -258,6 +259,9 @@
     "var a={apiKey:e}",
     "token:!0,password:!1",
     "{password:void 0}",
+    "SELECT_TOKENS: t.ClassVar = {",
+    "self.next_token: Token = EMPTY",
+    "self.token = -1",
     "n.secret=r;export default function(e){}",
     "if token == 0x60:  # x",
     "elif tokenH == other:",

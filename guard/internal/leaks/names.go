@@ -354,7 +354,7 @@ func isSecret(name, text string, v value) bool {
 	if strings.HasSuffix(short, "authorization") && !v.signIn && (len(content) < 16 || strings.Contains(content, " ")) {
 		return false
 	}
-	if strings.Trim(content, "0123456789.,") == "" &&
+	if strings.Trim(content, "0123456789.,-") == "" &&
 		(strings.HasSuffix(short, "tokens") || strings.HasSuffix(short, "token") && len(content) < 6) {
 		return false // a count
 	}
