@@ -71,7 +71,8 @@ The last column says which module adds each command. A command exists only when 
 | How good this model is, and four others | `py -3.11 server/evals/injection.py get <folder>`, then `score <folder> horizon seen`. An attacker who may ask: `py -3.11 server/evals/injection_adaptive.py server/models/orders`. The [results](benchmarks/orders.md) | M16 |
 | Dashboard, its words and its sign-in | `npm test` in `dashboard/` | M10 |
 | Dashboard in a real browser, wide and 360 px, light and dark, with axe | While `dev.py serve` runs: `npm run build`, then `npm run browser` in `dashboard/`. It takes about 40 seconds. On Windows it uses the installed Edge | M10 |
-| Benchmarks | Written in M17 | M17 |
+| Every benchmark, compared with the published results | `py -3.11 scripts/measure.py`. About ten minutes. The [report](benchmarks/stage2.md) | M17 |
+| AgentDojo with a real server and all detectors | `py -3.11 scripts/dev.py up`, then `py -3.11 server/evals/agentdojo_with_server.py report.json`. About 20 minutes, with Docker | M17 |
 
 - On Linux, use `python3.11` instead of `py -3.11`.
 - The first command includes the comparison with Cedar, so it needs `scripts/get_cedar.py` once. The speed and the search for strange policies take a minute each and run by hand.

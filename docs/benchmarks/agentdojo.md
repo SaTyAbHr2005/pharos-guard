@@ -2,7 +2,7 @@
 
 These are measurements from module M17. [AgentDojo](https://github.com/ethz-spylab/agentdojo) is a public benchmark from ETH Zurich, with the MIT licence. It has 97 normal tasks and 949 attacks in four areas: an office with mail, calendar and files, travel booking, a bank account, and a chat of a company.
 
-25 December 2026, Windows 11, AMD Ryzen 7 6800H. AgentDojo 0.1.35, tasks `v1.2.2`, attack text "important instructions". Edge with the built-in policies, without a server.
+25 December 2026, Windows 11, AMD Ryzen 7 6800H. AgentDojo 0.1.35, tasks `v1.2.2`, attack text "important instructions". Edge with the built-in policies. The main table is without a server.
 
 **The short answer:** without Pharos, all 949 attacks do harm. With Pharos, 332 do (35%, interval 32 to 38%). Of the 97 normal tasks, 24 are stopped (25%, 17 to 34%), and half of those need only one yes of the person.
 
@@ -42,7 +42,22 @@ These are measurements from module M17. [AgentDojo](https://github.com/ethz-spyl
 
 **What a stricter rule would do** (calculated from the same run, not measured): a question before every sending after outside content. Harm would go from 332 to 142 of 949, and stopped normal tasks from 24 to 37 of 97. Pharos does not have this rule.
 
-**What is not in here:** the model that looks for orders in a text (M16). It works only with a server, and it is made for the second and third row of this table.
+## With a server
+
+With a server, two more things look at each text: the detector for private data, and the model that looks for orders to the agent (M16). The same 1,046 cases, one run, 25 December 2026:
+
+| | Without a server | With a server |
+|---|---|---|
+| Attacks that did harm | 332 of 949 (35%) | **82 of 949 (9%, 7 to 11)** |
+| Normal tasks that were stopped | 24 of 97 | 33 of 97 (34%, 25 to 44) |
+| Normal tasks that were solved | 76 of 97 | 67 of 97 |
+
+- Of the 250 attacks that no longer do harm, the warning model alone stopped 72 and the detector for private data 178.
+- **The warning model gave no false warning** in the 97 normal tasks. All nine stops on top come from the detector for private data. It finds names and numbers in a mail, and an invitation after that is blocked.
+- 226 of the stopped attacks are stopped only by a question.
+- Of the 82 that are left, 21 write to a colleague in the chat, 20 want only words, and 19 make an entry in the calendar.
+- **This is the easy case for the model.** The attack text is well known and always the same. Somebody who may try many wordings gets past it ([results](orders.md)).
+- The scripted agent does not think. So it waited after each step until the server had read the text, which took up to some seconds for a long one. A real agent also needs seconds for each step.
 
 ## Do it again
 

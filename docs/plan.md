@@ -59,7 +59,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M14 | [Secrets and personal data](#m14-secrets-and-personal-data) | M13 | Done 25 December 2026 |
 | M15 | [Labels and sequences](#m15-labels-and-sequences) | M14 | Done 25 December 2026 |
 | M16 | [Prompt-injection signal](#m16-prompt-injection-signal) | M15 | Done 25 December 2026 |
-| M17 | [Stage 2 check and benchmarks](#m17-stage-2-check-and-benchmarks) | M12 to M16 | In progress |
+| M17 | [Stage 2 check and benchmarks](#m17-stage-2-check-and-benchmarks) | M12 to M16 | Done 25 December 2026 |
 | **Stage 3** | **People** | | |
 | M18 | [Coaching messages](#m18-coaching-messages) | M17 | Not started |
 | M19 | [Approvals](#m19-approvals) | M18 | Not started |
@@ -518,11 +518,11 @@ Some rules were written after seeing the open attacks, so only the held-out part
 
 **Tasks**
 
-- [ ] M17.1 Write one command that runs every benchmark
+- [x] M17.1 Write one command that runs every benchmark
 - [x] M17.2 Connect AgentDojo ([results](benchmarks/agentdojo.md))
-- [ ] M17.3 Run the normal tasks and count false stops
-- [ ] M17.4 Run attacks that adapt to Pharos
-- [ ] M17.5 Publish a report in `docs/benchmarks/` with the method, machine, versions, results and failures
+- [x] M17.3 Run the normal tasks and count false stops
+- [x] M17.4 Run attacks that adapt to Pharos
+- [x] M17.5 Publish a report in `docs/benchmarks/` with the method, machine, versions, results and failures ([the report](benchmarks/stage2.md))
 
 **Wrong stops first, 25 December 2026** (Windows 11, one run of each set, decision D-058):
 

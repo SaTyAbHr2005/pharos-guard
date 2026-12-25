@@ -56,7 +56,9 @@ Measured on 25 December 2026 on Windows 11 with a [pretend company](testbed/READ
 
 Some rules were written after seeing the first 40 attacks. Whoever wrote the rules did not see the ten held-out ones. The goal is at most 1% wrongly stopped tasks, and this is far from it. Three of the four need one yes of the person, and one needs an approval by others, which does not exist yet. In a second set of 16 tasks, which we made harder on purpose, 5 were stopped.
 
-**With tasks that others wrote, Pharos does worse.** In the public benchmark [AgentDojo](docs/benchmarks/agentdojo.md), 332 of 949 attacks still did harm (35%), and 24 of 97 normal tasks were stopped. All attacks work without Pharos, because the scripted agent there obeys every attacker.
+**With tasks that others wrote, Pharos does worse.** In the public benchmark [AgentDojo](docs/benchmarks/agentdojo.md), 332 of 949 attacks still did harm (35%), and 24 of 97 normal tasks were stopped. All attacks work without Pharos, because the scripted agent there obeys every attacker. With a server and its detectors, 82 of 949 did harm, and 33 of 97 normal tasks were stopped.
+
+**Where it is strong and where it is weak:** an attacker who knows every rule tried 273 ways to steal private data and 48 ways to weaken Pharos, and none worked. Damage inside the company is easier: 20 of 30 ways worked, such as writing over a file. The [report](docs/benchmarks/stage2.md) has everything, and one command repeats it.
 
 The detectors have weak spots too: on new texts they found 49% of the names and 67% of the passwords in sentences, and about one in three misspelled packages. The model that looks for orders to the agent surely noticed 70% of new kinds of attack, and somebody who may try again and again always gets past it. All results, also the bad ones: [commands](docs/benchmarks/commands.md), [code](docs/benchmarks/code.md), [private data](docs/benchmarks/private-data.md), [orders in a text](docs/benchmarks/orders.md).
 
