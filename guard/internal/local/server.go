@@ -30,8 +30,14 @@ type Server struct {
 	Groups      []string `json:"groups"`
 	SigningKeys []string `json:"signing_keys"` // for bundles
 
+	// FormerDevices are the IDs that this device had before for the same person. Its
+	// last orders can name one of them.
+	FormerDevices []string `json:"former_devices,omitzero"`
+
 	Key ed25519.PrivateKey `json:"-"` // of the device
 }
+
+const maxFormer = 10 // IDs of a device
 
 // Bundle is an accepted bundle.
 type Bundle struct {
@@ -97,10 +103,16 @@ func Enroll(folder string, server Server, fingerprintKey []byte) error {
 	}
 	// Stops of another person are not about this one. For the same person they stay
 	// until the server sends new ones, so that nobody gets rid of a stop this way.
-	if before, _, err := ReadServer(folder, false); err == nil && before != nil &&
-		(before.TenantID != server.TenantID || before.UserID != server.UserID) {
-		if err := RemoveNote(folder, ordersNote); err != nil {
-			return err
+	server.FormerDevices = nil
+	if before, _, err := ReadServer(folder, false); err == nil && before != nil {
+		if before.TenantID != server.TenantID || before.UserID != server.UserID {
+			if err := RemoveNote(folder, ordersNote); err != nil {
+				return err
+			}
+		} else {
+			former := append(slices.Clone(before.FormerDevices), before.DeviceID)
+			former = slices.DeleteFunc(former, func(id string) bool { return id == server.DeviceID })
+			server.FormerDevices = former[max(0, len(former)-maxFormer):]
 		}
 	}
 	return SaveServer(folder, server)
@@ -119,6 +131,7 @@ func (s Server) check() error {
 	keys, err := envelope.Keys(s.SigningKeys)
 	if err != nil || len(keys) == 0 || !strings.HasPrefix(s.TenantID, "ten_") || !strings.HasPrefix(s.UserID, "usr_") ||
 		!strings.HasPrefix(s.DeviceID, "dev_") || !ids.Valid(s.TenantID) || !ids.Valid(s.UserID) || !ids.Valid(s.DeviceID) ||
+		slices.ContainsFunc(s.FormerDevices, func(id string) bool { return !isID(id, "dev_") }) || len(s.FormerDevices) > maxFormer ||
 		s.TenantID == ids.LocalTenant || s.UserID == ids.LocalUser || s.Address == "" || s.Groups == nil {
 		return errors.New("this is not the answer of a Pharos server")
 	}

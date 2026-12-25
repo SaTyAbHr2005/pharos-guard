@@ -279,6 +279,7 @@ class Guard:
                 self.on_failure == "risk_rule"
                 and declared is not None
                 and set(declared["effects"]) <= set(_READS)
+                and not self.stopped()
             ):
                 self.missed(session)
                 self.unchecked()
@@ -309,6 +310,13 @@ class Guard:
         except EdgeError:
             self.missed(session)
             return None
+
+    def stopped(self) -> bool:
+        """Say whether something is stopped, while no edge can say whom it is about."""
+        try:
+            return self._edge().has_stops()
+        except EdgeError:
+            return True
 
     def unchecked(self) -> None:
         """Tell the developer that something went on without a check. No person sees it here."""

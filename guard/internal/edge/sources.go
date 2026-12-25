@@ -16,6 +16,7 @@ import (
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/analyse"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/paths"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/store"
 )
@@ -630,10 +631,37 @@ const (
 	maxStarting  = 100
 )
 
-// starting is an agent that starts another one with a command.
+// starting is an agent that starts another one with a command. It is kept in a file,
+// so that a new start of the edge does not free the other one from its parent.
 type starting struct {
-	session, action, connector string
-	until                      time.Time
+	Session   string    `json:"session_id"`
+	Action    string    `json:"action_id"`
+	Connector string    `json:"connector"`
+	Until     time.Time `json:"until"`
+}
+
+const startingNote = "starting"
+
+// readStarting returns what was kept. A file that cannot be read is an error.
+func readStarting(folder string) (found []starting, err error) {
+	data, err := local.ReadNote(folder, startingNote)
+	if err != nil || data == nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(data, &found); err != nil {
+		return nil, errors.New(startingNote + ".json: damaged")
+	}
+	return found, nil
+}
+
+func (e *Edge) keepStarting() {
+	data, err := json.Marshal(e.starting)
+	if err == nil {
+		err = local.SaveNote(e.files.Folder, startingNote, data)
+	}
+	if err != nil {
+		e.log.Error("a started agent cannot be kept, so a new start of Pharos forgets it", "error", err)
+	}
 }
 
 // agentPrograms are the agents with a session of their own that Pharos sees.
@@ -648,7 +676,8 @@ func (e *Edge) startsAgents(action contracts.Action, effects []contracts.Effect)
 		return
 	}
 	text := strings.ToLower(readable(action.Tool.Input))
-	e.starting = slices.DeleteFunc(e.starting, func(one starting) bool { return !one.until.After(e.clock()) })
+	e.starting = slices.DeleteFunc(e.starting, func(one starting) bool { return !one.Until.After(e.clock()) })
+	changed := false
 	for name, connector := range agentPrograms {
 		runs := strings.HasPrefix(name, "@") && strings.Contains(text, name) || slices.ContainsFunc(effects, func(effect contracts.Effect) bool {
 			return effect.Type == "execute" && effect.Target.Value == name
@@ -661,7 +690,10 @@ func (e *Edge) startsAgents(action contracts.Action, effects []contracts.Effect)
 			e.log.Warn("too many agents start at once, so the oldest start is forgotten", "count", len(e.starting))
 			e.starting = e.starting[1:]
 		}
-		e.starting = append(e.starting, one)
+		e.starting, changed = append(e.starting, one), true
+	}
+	if changed {
+		e.keepStarting()
 	}
 }
 
@@ -678,7 +710,7 @@ func (e *Edge) adopt(ctx context.Context, action *contracts.Action) {
 		return
 	}
 	for _, one := range e.starting {
-		if one.session == action.Session.ID || one.connector != action.Agent.Connector || !one.until.After(e.clock()) {
+		if one.Session == action.Session.ID || one.Connector != action.Agent.Connector || !one.Until.After(e.clock()) {
 			continue
 		}
 		if action.Session.ParentSessionID != nil {
@@ -687,7 +719,7 @@ func (e *Edge) adopt(ctx context.Context, action *contracts.Action) {
 				e.log.Error("the session labels cannot be stored", "action_id", action.ActionID, "error", err)
 			}
 		}
-		parent := one.session
+		parent := one.Session
 		action.Session.ParentSessionID = &parent
 	}
 }
@@ -695,8 +727,9 @@ func (e *Edge) adopt(ctx context.Context, action *contracts.Action) {
 // startEnded shortens the wait for an agent when the command that starts it has ended.
 func (e *Edge) startEnded(action contracts.Action) {
 	for i, one := range e.starting {
-		if one.action == action.ActionID {
-			e.starting[i].until = e.clock().Add(startTimeEnd)
+		if one.Action == action.ActionID {
+			e.starting[i].Until = e.clock().Add(startTimeEnd)
+			e.keepStarting()
 		}
 	}
 }

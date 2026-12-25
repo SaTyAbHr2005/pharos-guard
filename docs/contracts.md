@@ -905,6 +905,7 @@ They live in `%USERPROFILE%\.pharos\` on Windows and `~/.pharos/` elsewhere. Pha
 | `server-keys.json` | The device key and the fingerprint key of the company, protected like the other keys (D-028) |
 | `bundle.json` | The last bundle that was accepted, in its signed envelope |
 | `orders.json` | The last orders of the server, in their signed envelope (section 14) |
+| `starting.json` | Which session started another agent in the last hour. Only IDs |
 | `policies-known.json` | The built-in policies that this folder has already got. A newer version of Pharos adds its new ones once, and a policy that the person deleted does not come back |
 | `levels.json` | The protection levels that were recorded last |
 | `missed/` | One empty file for each session that read something while the edge did not answer |
@@ -1127,7 +1128,9 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
 - The device refuses orders for another device, with a wrong signature, or with an `issued_at` that is not newer than the last one that it has. So an old answer cannot take a stop away. Without good orders, the last ones stay.
 - The device keeps the newest orders as they came, with their signature, in `orders.json` in the folder of Pharos. The hook command reads them as well, when the edge does not run.
 - The time of the newest orders is also in `edge.db`. When `orders.json` is gone, damaged or older than that, a stop could be missing. Then the edge uses the risk rule until the server answers, so an agent can only read. `pharos-edge status` says so.
-- The stops stay when the same person enrols again. They are removed for another person or company.
+- `starting.json` holds which session started another agent in the last hour, so that a new start of the edge does not forget it.
+- The Python kit with `on_failure="risk_rule"` cannot know whom a stop is about while the edge does not run. While there is any stop, nothing goes on then.
+- The stops stay when the same person enrols again, also under a new device ID. They are removed for another person or company.
 
 ### Stops
 
@@ -1135,7 +1138,7 @@ A stop is `{ "stop_id", "kind", "session_id", "user": { "id", "name" } or null, 
 
 | `kind` | Stops |
 |---|---|
-| `session` | One session of one person, with all sub-agents. Needs `session_id` and `user_id` |
+| `session` | One session of one person, with all sub-agents. Needs `session_id` and `user_id`. For an agent that only uses the gateway, a session ends when the gateway starts again. Then stop the agent |
 | `agent` | One agent, such as `claude_code`. With `user_id` for one person, and without it for the whole company |
 
 - `POST /stops` takes `{ "kind", "session_id", "user_id", "agent", "reason", "incident_id" }`. The reason has 10 to 300 characters. The last one is optional, and the stop then appears in the history of the incident.
@@ -1172,7 +1175,7 @@ An incident in a list is `{ "incident_id", "title", "severity", "status", "resul
 
 ### Evidence
 
-**Off by default.** `evidence_hours` of a company is 0 until an operator sets it with `python -m pharos_server.admin evidence <company> <hours>`, 0 to 72.
+**Off by default.** `evidence_hours` of a company is 0 until an operator sets it with `python -m pharos_server.admin evidence <company> <hours>`, 0 to 72. The edge deletes what is older while it runs, and at its next start.
 
 1. While it is more than 0, the edge keeps the full input, answer or message behind each event for so many hours, encrypted, on the computer of the person. Passwords and keys are replaced before. At most 256 KiB for each event and 64 MiB together, the oldest goes first.
 2. When an incident names an event, the server puts it into `evidence_wanted`.

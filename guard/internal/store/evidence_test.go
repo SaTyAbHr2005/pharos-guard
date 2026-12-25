@@ -157,7 +157,8 @@ func TestEvidenceOfAnotherDeviceOrPerson(t *testing.T) {
 		next()
 		s = open(t, with)
 		at, err := s.OrdersAt(t.Context())
-		if counted, real := sizes(t, s); counted != 0 || real != 0 || err != nil || !at.IsZero() {
+		// Under a new device ID, the same person must not get rid of a stop.
+		if counted, real := sizes(t, s); counted != 0 || real != 0 || err != nil || at.IsZero() == (name == "another device") {
 			t.Errorf("%s: %d and %d bytes, orders at %v, %v", name, counted, real, at, err)
 		}
 		if err := s.Close(); err != nil {

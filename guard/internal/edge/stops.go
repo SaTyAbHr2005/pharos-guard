@@ -126,10 +126,32 @@ func stoppedOffline(files local.Files, action contracts.Action) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), lookTime)
 	defer cancel()
-	stopped, _ := stoppedBy(orders, action, func(parent string) ([]string, error) {
-		return store.AboveIn(ctx, filepath.Join(files.Folder, "edge.db"), files.TenantID(), action.Session.ID, parent)
-	})
-	return stopped
+	database := filepath.Join(files.Folder, "edge.db")
+	above := func(parent string) ([]string, error) {
+		return store.AboveIn(ctx, database, files.TenantID(), action.Session.ID, parent)
+	}
+	if stopped, _ := stoppedBy(orders, action, above); stopped || orders == nil || action.Session.ParentSessionID != nil {
+		return stopped
+	}
+	// A session that the edge has not seen yet can come from a stopped one.
+	starts, err := readStarting(files.Folder)
+	if err != nil {
+		return true
+	}
+	for _, one := range starts {
+		if one.Connector != action.Agent.Connector || one.Session == action.Session.ID || !one.Until.After(time.Now()) {
+			continue
+		}
+		if known, err := store.KnownIn(ctx, database, files.TenantID(), action.Session.ID); err == nil && known {
+			return false
+		}
+		child := action
+		child.Session.ParentSessionID = &one.Session
+		if stopped, _ := stoppedBy(orders, child, above); stopped {
+			return true
+		}
+	}
+	return false
 }
 
 // stoppedBy also stops the sessions that a stopped one has started. When nobody

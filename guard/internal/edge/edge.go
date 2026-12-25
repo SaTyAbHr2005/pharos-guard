@@ -197,6 +197,9 @@ func New(files *local.Files, events *store.Store, program string, log *slog.Logg
 		return nil, err
 	}
 	e.rules.Store(first)
+	if e.starting, err = readStarting(files.Folder); err != nil {
+		return nil, err // like every other file of Pharos that is damaged
+	}
 	if err := e.readStanding(context.Background()); err != nil {
 		return nil, err
 	}

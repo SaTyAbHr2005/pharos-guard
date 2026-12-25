@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/envelope"
@@ -53,7 +52,10 @@ type WantedEvidence struct {
 
 // CheckOrders reads orders completely, or not at all. Whether they are newer than
 // the last ones is for the caller, who knows those.
-func (s Server) CheckOrders(data []byte) (*Orders, error) {
+func (s Server) CheckOrders(data []byte) (*Orders, error) { return s.checkOrders(data, nil) }
+
+// checkOrders also takes orders for one of the former IDs of this device.
+func (s Server) checkOrders(data []byte, former []string) (*Orders, error) {
 	if len(data) > maxFileSize {
 		return nil, errors.New("the orders are too large")
 	}
@@ -82,7 +84,7 @@ func (s Server) CheckOrders(data []byte) (*Orders, error) {
 	if err := json.Unmarshal(payload, &found); err != nil {
 		return nil, wrong
 	}
-	if found.TenantID != s.TenantID || found.DeviceID != s.DeviceID {
+	if found.TenantID != s.TenantID || found.DeviceID != s.DeviceID && !slices.Contains(former, found.DeviceID) {
 		return nil, errors.New("the orders are for another device")
 	}
 	at, err := time.Parse(ordersTime, found.IssuedAt)
@@ -116,10 +118,9 @@ func (s Server) CheckOrders(data []byte) (*Orders, error) {
 
 func isID(id, prefix string) bool { return strings.HasPrefix(id, prefix) && ids.Valid(id) }
 
-func isAgent(name string) bool {
-	return strings.TrimSpace(name) != "" && utf8.RuneCountInString(name) <= maxStopped &&
-		!strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) })
-}
+// isAgent takes every name that the server takes. An agent chooses its own name, and
+// a strange one must not make the device refuse all other stops as well.
+func isAgent(name string) bool { return name != "" && utf8.RuneCountInString(name) <= maxStopped }
 
 // SaveOrders keeps the newest orders as they came, with their signature.
 func SaveOrders(folder string, orders *Orders) error {
@@ -132,7 +133,7 @@ func ReadOrders(folder string, server Server) (*Orders, error) {
 	if err != nil || data == nil {
 		return nil, err
 	}
-	orders, err := server.CheckOrders(data)
+	orders, err := server.checkOrders(data, server.FormerDevices)
 	if err != nil {
 		return nil, errors.New(ordersNote + ".json: " + err.Error())
 	}

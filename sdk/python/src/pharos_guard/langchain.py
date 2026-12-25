@@ -174,7 +174,7 @@ class PharosMiddleware(AgentMiddleware):
         except RefusedError:
             return UNCHECKED, None
         except EdgeError:
-            if self._guard.on_failure == "risk_rule":
+            if self._guard.on_failure == "risk_rule" and not self._guard.stopped():
                 self._guard.missed(session)
                 self._guard.unchecked()
                 return None, text

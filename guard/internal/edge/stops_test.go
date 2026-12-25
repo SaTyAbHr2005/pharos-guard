@@ -225,7 +225,7 @@ func TestOrdersThatAreRefused(t *testing.T) {
 		"an unknown stop":      e.signed(t, e.signer, later, fields{"stops": []fields{unknown}}),
 		"a stop with both":     e.signed(t, e.signer, later, fields{"stops": []fields{both}}),
 		"a wrong session":      e.signed(t, e.signer, later, fields{"stops": []fields{stopSession(t, "ses_x")}}),
-		"an agent with signs":  e.signed(t, e.signer, later, fields{"stops": []fields{stopAgent(t, "a\x1b[2J")}}),
+		"a nameless agent":     e.signed(t, e.signer, later, fields{"stops": []fields{stopAgent(t, "")}}),
 		"too many stops":       e.signed(t, e.signer, later, fields{"stops": many(1001, func() fields { return stopAgent(t, "x") })}),
 		"too many wishes":      e.signed(t, e.signer, later, fields{"evidence_wanted": many(51, wants)}),
 		"hundreds of thousand": e.signed(t, e.signer, later, fields{"evidence_wanted": slices.Repeat([]fields{wants()}, 200_000)}),
@@ -399,6 +399,45 @@ func TestStopsWithoutTheEdge(t *testing.T) {
 	expect(t, "nobody knows the parents", offline(e.reads(t, newID(t, "ses"))), "deny", "policy", "pharos.stop")
 }
 
+// The agent chooses its name. A strange one must not free all others from their stops.
+func TestAStopForAStrangeName(t *testing.T) {
+	e, session := enroll(t), newID(t, "ses")
+	for number, name := range []string{"My\u00a0Helper", " ", "a\x1b[2J", "\u200b", strings.Repeat("ü", 256)} {
+		e.order(t, time.Now().Add(time.Duration(number)*time.Second), fields{"stops": []fields{stopAgent(t, name), stopSession(t, session)}})
+		e.isStoppedNow(t, "the other stop", e.reads(t, session))
+		strange := e.reads(t, newID(t, "ses"))
+		strange.Agent.Product = name
+		e.isStoppedNow(t, "this agent", strange)
+		e.goesOn(t, "another agent", e.reads(t, newID(t, "ses")))
+	}
+}
+
+// An agent that a stopped one started just before does not get free when Pharos
+// starts again, or while it does not run.
+func TestAStartedAgentAfterARestart(t *testing.T) {
+	e, session := enroll(t), newID(t, "ses")
+	e.decide(t, bash(t, session, "claude -p hello"))
+	e.order(t, time.Now(), fields{"stops": []fields{stopSession(t, session)}})
+	again := e.back(t)
+	again.isStoppedNow(t, "after a restart", again.reads(t, newID(t, "ses")))
+
+	e = enroll(t)
+	known := newID(t, "ses")
+	e.decide(t, e.reads(t, known))
+	e.decide(t, bash(t, session, "claude -p hello"))
+	e.order(t, time.Now(), fields{"stops": []fields{stopSession(t, session)}})
+	e.store.Close()
+	offline := func(id string) contracts.Verdict {
+		verdict, err := Offline(local.Files{Folder: e.files.Folder, Port: 1}, e.files.Folder+"/../pharos-edge", e.reads(t, id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return verdict
+	}
+	expect(t, "the hook alone", offline(newID(t, "ses")), "deny", "policy", "pharos.stop")
+	expect(t, "one from before", offline(known), "allow", "degraded")
+}
+
 func TestADeviceWithWorkAsksMoreOften(t *testing.T) {
 	e := enroll(t)
 	count := func() (batches int) {
@@ -566,6 +605,28 @@ func TestEvidenceOfAnotherPerson(t *testing.T) {
 	}
 	if standing := e.standing.Load(); standing.orders != nil || standing.lost {
 		t.Errorf("another person: %+v", standing)
+	}
+}
+
+// A new device ID does not free anything, with Pharos and without it.
+func TestStopsAfterANewDeviceID(t *testing.T) {
+	e, session := enroll(t), newID(t, "ses")
+	e.order(t, time.Now(), fields{"stops": []fields{stopSession(t, session)}})
+	for range 2 {
+		server := *e.files.Server
+		server.DeviceID, server.FormerDevices = newID(t, "dev"), nil
+		if err := local.Enroll(e.files.Folder, server, make([]byte, 32)); err != nil {
+			t.Fatal(err)
+		}
+		e = e.back(t)
+		e.isStoppedNow(t, "the session", e.reads(t, session))
+		e.goesOn(t, "another session", e.reads(t, newID(t, "ses")))
+	}
+	if err := os.Remove(filepath.Join(e.files.Folder, "orders.json")); err != nil {
+		t.Fatal(err)
+	}
+	if e = e.back(t); !e.standing.Load().lost {
+		t.Error("nobody noticed that the orders are gone")
 	}
 }
 

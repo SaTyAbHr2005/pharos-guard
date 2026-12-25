@@ -166,7 +166,8 @@ func (s *Store) changePerson(ctx context.Context, tx *sql.Tx) error {
 		_, err = tx.ExecContext(ctx, "UPDATE state SET evidence_bytes = 0 WHERE tenant_id <> ?", same)
 	}
 	if err == nil && same == "" {
-		_, err = tx.ExecContext(ctx, "UPDATE state SET user_id = ?, orders_at = '' WHERE tenant_id = ?", s.actor.UserID, s.tenant)
+		_, err = tx.ExecContext(ctx, `
+UPDATE state SET orders_at = CASE WHEN user_id = ?1 THEN orders_at ELSE '' END, user_id = ?1 WHERE tenant_id = ?2`, s.actor.UserID, s.tenant)
 	}
 	if err != nil {
 		return fmt.Errorf("store: the evidence of another person cannot be deleted: %w", err)
@@ -219,6 +220,20 @@ func AboveIn(ctx context.Context, path, tenant, sessionID, parentID string) ([]s
 	}
 	defer func() { _ = reader.Close() }()
 	return lineOf(ctx, reader, tenant, sessionID, parentID)
+}
+
+// KnownIn is Known for a program that has no key.
+func KnownIn(ctx context.Context, path, tenant, sessionID string) (known bool, err error) {
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	reader, err := connect(path, "ro", 1)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = reader.Close() }()
+	err = reader.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sessions WHERE tenant_id = ? AND session_id = ?)", tenant, sessionID).Scan(&known)
+	return known, err
 }
 
 func lineOf(ctx context.Context, from *sql.DB, tenant, sessionID, parentID string) ([]string, error) {

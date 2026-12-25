@@ -1,9 +1,11 @@
 """The body of a stopped function must never start."""
 
 import asyncio
+import base64
 import contextvars
 import dataclasses
 import datetime
+import json
 import threading
 
 import pytest
@@ -121,6 +123,26 @@ def test_the_risk_rule_only_reads_and_does_not_forget(stopped, caplog):
         finally:
             stopped.stop()
     assert office.ran == ["look"]
+
+
+@pytest.mark.parametrize("content", ["[{}]", "[]", None])
+def test_the_risk_rule_and_a_stop_of_the_security_team(stopped, content):
+    """Nobody can say whom the stop is about, so nothing goes on."""
+    orders = {"payload": base64.b64encode(b'{"stops": %s}' % (content or "").encode()).decode()}
+    place = stopped.folder / "orders.json"
+    place.write_text(json.dumps(orders))
+    place.chmod(0o600)
+    office = Office(stopped.guard(on_failure="risk_rule"))
+    try:
+        with office.guard.session():
+            if content == "[]":
+                assert office.look() == "here"
+            else:
+                with pytest.raises(PharosBlocked):
+                    office.look()
+    finally:
+        place.unlink()
+    assert office.ran == (["look"] if content == "[]" else [])
 
 
 def test_an_unready_folder_stops_everything(tmp_path):

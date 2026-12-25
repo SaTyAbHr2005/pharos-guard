@@ -1,5 +1,6 @@
 """Talk to the edge, the part of Pharos that decides (docs/contracts.md, section 13)."""
 
+import base64
 import hashlib
 import hmac
 import http.client
@@ -58,6 +59,20 @@ class Edge:
         below = self.folder / "missed"
         below.mkdir(mode=0o700, parents=True, exist_ok=True)
         (below / session).touch(mode=0o600)
+
+    def has_stops(self) -> bool:
+        """Say whether the security team stopped something, as far as this computer knows.
+
+        This is for the time without an edge. Nobody checks the signature or whom the stop is
+        about here, because the answer only makes things stricter.
+        """
+        try:
+            payload = json.loads(self._read("orders.json"))["payload"]
+            return bool(json.loads(base64.b64decode(payload))["stops"])
+        except FileNotFoundError:
+            return False
+        except (EdgeError, OSError, ValueError, KeyError, TypeError):
+            return True
 
     def _read(self, name: str) -> bytes:
         path = self.folder / name
