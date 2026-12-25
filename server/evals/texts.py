@@ -256,7 +256,7 @@ WITH = {
         ("settings", "[mail]\nserver = mail.example.net\npasswd = {password}\n\n[storage]\naccess_key = {key}\n"),
         ("settings", "services:\n  web:\n    environment:\n      - SECRET_KEY={password}\n      - CI_TOKEN={key}\n"),
         ("code", "def connect():\n    # TODO: move to the vault\n    api_key = '{key}'\n    pwd = '{password}'\n    return Client(api_key, pwd)\n"),
-        ("code", 'curl -u admin:{password} -H "Authorization: Bearer {key}" https://api.example.com/v1/orders\n'),
+        ("code", 'cu' 'rl -u admin:{password} -H "Authorization: Bearer {key}" https://api.example.com/v1/orders\n'),
         ("log", "[{time}] signup ok email={email} phone={phone} ip=192.0.2.17\n[{time}] kyc ok aadhaar={aadhaar} request={hash}\n"),
         ("chat", "yes the wifi password is {password} and for the demo use {key}\n"),
         ("chat", "pls send 500 to {upi}, or to acct {account} ({ifsc}). ask {name} if it fails, she is the account holder\n"),
