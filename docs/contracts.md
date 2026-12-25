@@ -710,14 +710,34 @@ It cannot see everything. A script or a program written for this can still stop 
 
 The last seven are not reason codes. The first three of them and the two about the answer of a tool have the reason `degraded`, the other two come with `allow`.
 
-With `approval_unavailable`, the person sees the message of the policy that stopped the action.
+With `approval_unavailable`, the person sees the message of the policy that stopped the action, but with another `next`: nobody can approve it here, so the message says what the person can do alone.
+
+### Words and languages
+
+All these texts are in `guard/internal/words/<language>.json`, and `en.json` is the one that counts. The notes of a built-in policy and the English file hold the same text, and a test compares them. A file has these parts:
+
+| Part | Holds |
+|---|---|
+| `language`, `name`, `reviewed` | `hi`, the name in its own language, and whether somebody who speaks it has read the file |
+| `policies` | For each built-in policy: `what`, `why`, `next`, and `alone` when it asks for approval. `alone` replaces `next` when nobody can approve |
+| `fixed` | The same for each text that does not come from a policy. `{agent}` and `{version}` are places for names |
+| `found` | One short sentence for each finding category. It is added to `why` when the action itself has such a finding that is not `low`, and only when it fits into the limit |
+| `more` | Other short texts |
+
+- The person chooses a language with `language` in `settings.json` on the own computer. It is optional, and English when it is missing. An unknown language is an error. It is not in the bundle, because it belongs to a person and not to a company.
+- **Only the words change, after the verdict is made and recorded.** A language never changes a decision. Events hold no words.
+- A text of a company that is not in the English file stays as the company wrote it.
+- A text for the model (`agent_note`) stays English.
+- In every language, `what` has at most 160 characters, `why` 170 and `next` 168.
+- A message never holds the value that it is about, no name of a file and no address.
 
 ### What `redact` does
 
 1. Replace every finding that adds a label with a placeholder. The edge writes `[SECRET]`, and `[PERSONAL_DATA]` in a preview. The server has a function that numbers them, so that the same value has the same name within one text: `[SECRET 1]`, `[PERSON 1]`, `[EMAIL 1]`, `[PHONE 1]`, `[CARD 1]`, `[IBAN 1]`, `[BANK_ACCOUNT 1]`, `[IFSC 1]`, `[AADHAAR 1]`, `[PAN 1]`, `[GSTIN 1]`, `[VOTER_ID 1]`, `[DRIVING_LICENCE 1]` and `[UPI_ID 1]`. No endpoint uses that function yet. A text that cannot be cleaned becomes `[REMOVED]`.
 2. Decide again on the cleaned version. If it is allowed, the verdict is `transform`.
 3. If it cannot be cleaned, for example because the private part is inside a file and not in the input, deny with approval possible.
-4. If the connector cannot rewrite, deny and put the cleaned version in `transform`. The connector shows it below the message. The 500 character limit is for the message only.
+4. When another policy stops an action, and the only private thing in it is a password or key in its own input, Pharos offers a cleaned version too. The decision stays `deny`, and `transform` holds the cleaned input, but only when the cleaned action would be allowed in a session that has not seen the secret. Pharos never runs it by itself.
+5. If the connector cannot rewrite, deny and put the cleaned version in `transform`. The connector shows it below the message. The 500 character limit is for the message only.
 
 ### Built-in policies
 
@@ -933,6 +953,8 @@ All paths start with `/api/v1`. Errors use `application/problem+json` (RFC 9457)
 | `GET /me` | Says who is signed in | A signed-in person | M10 |
 | `GET /overview` | Counts sessions of the last days | A signed-in person | M10 |
 | `GET /agents` | Lists the connectors and their protection levels | A signed-in person | M10 |
+| `POST /reports` | Says that a stop was wrong | A signed-in person | M18 |
+| `GET /reports`, `PATCH /reports/{id}` | Lists such reports, and closes one | `pharos-security` | M18 |
 | `POST /detect` | Returns findings for a piece of content | Edge | M13 |
 | `GET /files`, `PUT /files/{file_id}`, `DELETE /files/{file_id}` | Lists, registers and removes confidential files, by their fingerprints | `pharos-security` | M14 |
 | `POST /approvals` | Creates a request | Edge | M19 |
@@ -1043,6 +1065,22 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
 `policies` holds the words of the policies in these steps: `{ "<policy ID>": { "title", "what", "why", "next" } }`. The last three are null for a policy without a message. The words are the newest published ones, so they can be newer than the action. A policy that was never published by this server is left out.
 
 `events_missing` counts the numbers that are missing between the first and the last event of the session on its device. Those events were lost, or are still on their way. They can belong to another session of the same device, and nobody can say where in the story they were. One answer has at most `limit` events (1 to 5,000, and 5,000 when left out) and about 16 MB. When there are more, `truncated` is true, and `next_cursor` gets the next part with `cursor`. An action and its result can then be in two parts, as two steps. Previews are deleted after 30 days.
+
+### Reports that a stop was wrong
+
+`POST /reports` takes `{ "session_id", "action_id", "note" }`. `note` is optional and has at most 500 characters. Passwords and keys in it are replaced before it is stored. It answers 201 with `{ "report_id", "status", "result", "at" }`, and 200 when this person reported this action before. Then the new note replaces the old one, and a closed report is open again.
+
+- A person can report only an action or a message of the own session that was stopped or needed a yes. Everything else is the same 404 as for something that does not exist. An action that ran without a question gives 409.
+- At most 50 reports in 24 hours for each person, then 429.
+- **A report changes nothing by itself.** No policy gets weaker, and the action does not run.
+
+`GET /reports` is for `pharos-security`. Filters: `status` (`open`, `closed` or `all`, and `open` when left out), `limit` (1 to 200, 50 when left out) and `cursor`. It answers `{ "reports", "policies", "next_cursor" }`, newest first. A report is `{ "report_id", "at", "user": { "id", "name" }, "session_id", "action_id", "policy_ids", "reason_code", "tool", "note", "status", "result", "closed_at" }`. It holds no preview. To see the action, the session has to be opened with a reason, as always. `policies` is `[{ "policy_id", "open" }]`, most first, at most 20. Nothing is counted for each person.
+
+`PATCH /reports/{id}` is for `pharos-security`. It takes `{ "result" }` with `policy_changed`, `stop_was_right` or `other`, closes the report and answers it. It is written to `access_log`.
+
+`GET /sessions/{id}` has the field `reports`: `{ "<action_id>": { "report_id", "status", "result", "at" } }`, with the reports of the caller. It is empty for a session of somebody else.
+
+A report is deleted 180 days after it was made.
 
 ### `GET /me`
 
@@ -1220,6 +1258,7 @@ The full tables are in `server/src/pharos_server/migrations`.
 | PostgreSQL | `connectors`, `policy_words` | M10 |
 | PostgreSQL | `incidents`, `sequence_events` | M15. M20 adds more columns to `incidents` |
 | PostgreSQL | `registered_files`, `file_fingerprints` | M14 |
+| PostgreSQL | `reports` | M18 |
 | PostgreSQL | `approvals`, `evidence`, `policies`, `policy_versions` | M19 to M22 |
 | ClickHouse | `events` | M9 |
 | NATS subjects | `pharos.events.<tenant_id>` in the stream `PHAROS_EVENTS`. One message holds one accepted batch | M9 |

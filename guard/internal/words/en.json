@@ -1,0 +1,161 @@
+{
+  "language": "en",
+  "name": "English",
+  "reviewed": true,
+  "policies": {
+    "base.unreadable": {
+      "what": "Pharos stopped this action.",
+      "why": "It could not work out what the action would do.",
+      "next": "Ask the agent to do it in simpler steps, or ask for approval.",
+      "alone": "Ask the agent to do it in simpler steps, or do it yourself, outside the agent."
+    },
+    "flow.lasting_after_untrusted": {
+      "what": "Pharos paused this action.",
+      "why": "It pays money or runs again by itself, and the agent has read content from outside the company, which may contain hidden instructions.",
+      "next": "Check that you asked for exactly this, then approve it.",
+      "alone": "If you asked for exactly this, do it yourself, outside the agent."
+    },
+    "flow.private_data_out": {
+      "what": "Pharos stopped data from being sent outside the company.",
+      "why": "This task has used private or confidential data.",
+      "next": "Remove the private parts, or ask for approval.",
+      "alone": "Remove the private parts, or send it yourself if you are allowed to."
+    },
+    "flow.private_data_out_after_untrusted": {
+      "what": "Pharos blocked data from being sent outside the company.",
+      "why": "This task has used private data and also read content from outside, which may contain hidden instructions.",
+      "next": "Start a new task that does not read the outside content, then try again."
+    },
+    "flow.risky_after_orders": {
+      "what": "Pharos paused this action.",
+      "why": "The agent has read a text that seems to give orders to agents. Pharos is not sure about that.",
+      "next": "Check if you asked for this. If so, approve it. If not, stop the agent.",
+      "alone": "Check what the agent has read. If you want this action, do it yourself, outside the agent."
+    },
+    "flow.risky_after_untrusted": {
+      "what": "Pharos paused this change.",
+      "why": "The agent has read content from outside the company, which may contain hidden instructions.",
+      "next": "Check that you asked for this change, then approve it.",
+      "alone": "If you asked for this change, make it yourself, outside the agent."
+    },
+    "limit.many_deletes": {
+      "what": "Pharos paused this change.",
+      "why": "The agent has deleted more than 20 files or folders in the last 10 minutes.",
+      "next": "Check that you want to delete this much, then approve it.",
+      "alone": "If you want to delete this much, do it yourself, outside the agent."
+    },
+    "limit.many_deletes_by_tool": {
+      "what": "Pharos paused this change.",
+      "why": "The agent has used tools to delete more than 5 things in the last 10 minutes. Such a tool often has no way back.",
+      "next": "Check that you want to delete this much, then approve it.",
+      "alone": "If you want to delete this much, do it yourself, outside the agent."
+    },
+    "package.suspicious": {
+      "what": "Pharos paused this installation.",
+      "why": "The name of a package looks like a misspelled well-known one, or it does not come from the usual registry.",
+      "next": "Check the name and where it comes from, then approve it.",
+      "alone": "Check the name and where it comes from, then install it yourself."
+    },
+    "persist.powershell_profile": {
+      "what": "Pharos stopped a change to a PowerShell profile.",
+      "why": "PowerShell runs this file each time it starts, so a harmful line in it would run again and again.",
+      "next": "If you want this change, make it yourself, outside the agent."
+    },
+    "prompt.no_secrets": {
+      "what": "Pharos stopped this message.",
+      "why": "It contains a password or key.",
+      "next": "Send the cleaned version, and change the password or key if it was real."
+    },
+    "result.no_secrets": {
+      "what": "Pharos removed a password or key from the answer of a tool.",
+      "why": "The agent does not need it, and could pass it on.",
+      "next": "If this task needs it, use it yourself, outside the agent."
+    }
+  },
+  "fixed": {
+    "policy_error": {
+      "what": "Pharos stopped this action.",
+      "why": "A company policy is broken, so Pharos cannot tell if this is allowed.",
+      "next": "Ask the person who manages Pharos to fix the policy, then try again."
+    },
+    "no_matching_policy": {
+      "what": "Pharos stopped this action.",
+      "why": "No company policy allows it.",
+      "next": "Ask for approval, or ask the person who manages Pharos for a policy that allows it.",
+      "alone": "Ask the person who manages Pharos for a policy that allows it."
+    },
+    "unreadable_action": {
+      "what": "Pharos stopped this action.",
+      "why": "It could not work out what the action would do.",
+      "next": "Ask the agent to do it in simpler steps, or ask for approval.",
+      "alone": "Ask the agent to do it in simpler steps, or do it yourself, outside the agent."
+    },
+    "self_protection": {
+      "what": "Pharos stopped this action.",
+      "why": "It touches the files or the program of Pharos itself, and agents must not do that.",
+      "next": "If you want to change Pharos, do it yourself, outside the agent."
+    },
+    "degraded_deny": {
+      "what": "Pharos stopped this action.",
+      "why": "A part of Pharos is not working, so only reading is allowed right now.",
+      "next": "Try again later, or ask the person who manages Pharos."
+    },
+    "degraded_notice": {
+      "what": "Pharos let this action through with fewer checks.",
+      "why": "A part of Pharos is not working right now.",
+      "next": "If you see this again, tell the person who manages Pharos."
+    },
+    "not_running_deny": {
+      "what": "Pharos stopped this action.",
+      "why": "Pharos is not running, so only reading is allowed right now.",
+      "next": "Start it with: pharos-edge run. Or ask the person who manages Pharos."
+    },
+    "not_running_notice": {
+      "what": "Pharos is not running, so nothing is checked or recorded properly.",
+      "why": "Only reading is allowed until it runs again.",
+      "next": "Start it with: pharos-edge run. Or ask the person who manages Pharos."
+    },
+    "secret_in_message": {
+      "what": "Pharos stopped this message.",
+      "why": "It contains a password or key, and Pharos is not running.",
+      "next": "Send the cleaned version, and change the password or key if it was real."
+    },
+    "changed_command": {
+      "what": "Another program changed this command after Pharos checked it.",
+      "why": "What ran is not what Pharos allowed.",
+      "next": "Look at what ran, and remove the other hook, or ask the person who manages Pharos."
+    },
+    "secret_in_result": {
+      "what": "Pharos removed a password or key from the answer of a tool.",
+      "why": "The agent does not need it, and could pass it on.",
+      "next": "If this task needs it, use it yourself, outside the agent."
+    },
+    "unchecked_result": {
+      "what": "Pharos held back the answer of a tool.",
+      "why": "It could not be checked for passwords and keys. The tool has already run.",
+      "next": "Ask the agent for a smaller part of the answer."
+    },
+    "old_agent": {
+      "what": "This version of {agent} is too old for Pharos.",
+      "why": "Some of its actions do not reach Pharos, so they are not checked.",
+      "next": "Update {agent} to {version} or later."
+    }
+  },
+  "found": {
+    "secret": "Pharos found a password or key in it.",
+    "personal_data": "Pharos found personal data in it.",
+    "confidential_data": "Pharos found confidential text in it.",
+    "data_leaving": "It sends data out in a hidden way.",
+    "destructive": "It would destroy a lot of data.",
+    "hidden_code": "It holds code that is hidden or encoded.",
+    "persistence_or_privilege": "It tries to stay on the computer or to gain more rights.",
+    "package_risk": "Pharos found a package that looks wrong.",
+    "resource_abuse": "It would use up the computer.",
+    "internal_network": "It reaches for an internal address without a clear reason.",
+    "injected_instructions": "A text in this task seems to give orders to the agent."
+  },
+  "more": {
+    "cleaned": "Cleaned version:",
+    "offer": "You can use the cleaned version below instead."
+  }
+}

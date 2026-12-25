@@ -72,6 +72,8 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-057](#d-057-a-small-model-warns-about-orders-in-a-text-and-it-may-only-ask) | A small model warns about orders in a text, and it may only ask | Default |
 | [D-058](#d-058-two-narrow-exceptions-against-wrong-stops) | Two narrow exceptions against wrong stops | Default |
 | [D-059](#d-059-agentdojo-is-replayed-without-a-model) | AgentDojo is replayed without a model | Default |
+| [D-060](#d-060-the-words-of-a-message-are-data-and-a-language-belongs-to-a-person) | The words of a message are data, and a language belongs to a person | Default |
+| [D-061](#d-061-a-report-that-a-stop-was-wrong-changes-nothing-by-itself) | A report that a stop was wrong changes nothing by itself | Default |
 
 ---
 
@@ -759,6 +761,26 @@ Both are only in the memory of the edge. When it starts again, there are more qu
 **Cost:** it says nothing about how often a real model obeys.
 
 **Look again if:** somebody wants numbers with a real model. AgentDojo can do that, and it costs money.
+
+## D-060: The words of a message are data, and a language belongs to a person
+
+**Date:** 25 December 2026
+
+**Meaning:** every text for a person is in one file for each language. The engine still decides with the policies, and the words are changed after that. English counts. Hindi is the second language, and it says that nobody who speaks it has checked it yet.
+
+**Why:** a translation inside of a policy would mean one policy for each language. Then a mistake in a translation could change a decision.
+
+**Cost:** the dashboard stays English for now. A company that writes its own policy writes its own words, in one language.
+
+## D-061: A report that a stop was wrong changes nothing by itself
+
+**Date:** 25 December 2026
+
+**Meaning:** a person can say "this was wrong" about an own stop. The security team sees it and decides. No policy gets weaker by itself, also not after many reports.
+
+**Why:** otherwise an attacker, or an agent on the computer of the person, could switch a policy off with reports.
+
+**Cost:** somebody has to read the reports. On a computer without a server there is nobody to tell, so there is no button.
 
 ---
 

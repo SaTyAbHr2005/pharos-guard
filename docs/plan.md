@@ -61,7 +61,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M16 | [Prompt-injection signal](#m16-prompt-injection-signal) | M15 | Done 25 December 2026 |
 | M17 | [Stage 2 check and benchmarks](#m17-stage-2-check-and-benchmarks) | M12 to M16 | Done 25 December 2026 |
 | **Stage 3** | **People** | | |
-| M18 | [Coaching messages](#m18-coaching-messages) | M17 | Not started |
+| M18 | [Coaching messages](#m18-coaching-messages) | M17 | In progress |
 | M19 | [Approvals](#m19-approvals) | M18 | Not started |
 | M20 | [Incidents](#m20-incidents) | M19 | Not started |
 | M21 | [Privacy controls and My activity](#m21-privacy-controls-and-my-activity) | M20 | Not started |
