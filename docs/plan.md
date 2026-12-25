@@ -55,9 +55,9 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M11 | [Stage 1 check](#m11-stage-1-check) | M5 to M10 | In progress |
 | **Stage 2** | **Detection** | | |
 | M12 | [Pretend company](#m12-pretend-company) | M11 | Done 25 December 2026 |
-| M13 | [Code and command understanding](#m13-code-and-command-understanding) | M12 | In progress |
-| M14 | [Secrets and personal data](#m14-secrets-and-personal-data) | M13 | In progress |
-| M15 | [Labels and sequences](#m15-labels-and-sequences) | M14 | In progress |
+| M13 | [Code and command understanding](#m13-code-and-command-understanding) | M12 | Done 25 December 2026 |
+| M14 | [Secrets and personal data](#m14-secrets-and-personal-data) | M13 | Done 25 December 2026 |
+| M15 | [Labels and sequences](#m15-labels-and-sequences) | M14 | Done 25 December 2026 |
 | M16 | [Prompt-injection signal](#m16-prompt-injection-signal) | M15 | Not started |
 | M17 | [Stage 2 check and benchmarks](#m17-stage-2-check-and-benchmarks) | M12 to M16 | Not started |
 | **Stage 3** | **People** | | |
@@ -364,7 +364,7 @@ These five connectors come first because they can be tested without a company co
 - [x] M11.3 Test every row of the failure table in architecture section 7
 - [x] M11.4 Change `schema_version` to `"1.0"`
 - [x] M11.5 Write the real install steps and honest limits in `README.md`
-- [ ] M11.6 Record a short demo
+- [x] M11.6 Record a short demo
 - [ ] M11.7 Install the connectors for Claude Code and Codex as an administrator on a real machine, try to avoid them, and answer F-12 and F-13
 - [x] M11.8 Start the edge together with the computer, so that nobody has to keep a window open
 
@@ -372,6 +372,8 @@ These five connectors come first because they can be tested without a company co
 
 - All scenarios give the same decision through all five connectors. A difference caused by a vendor limit is listed in the README.
 - A person who was not involved can install it from the README alone.
+
+**Still open, 25 December 2026:** M11.7 needs an administrator at a real computer. The second line needs a person who was not involved. The start at sign-in (M11.8) was tested with a pretend system only (F-14 to F-16).
 
 ---
 
