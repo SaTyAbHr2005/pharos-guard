@@ -214,6 +214,8 @@ The set used for a decision is **the session's labels plus the labels of everyth
 
 **A sub-agent** gets the labels of its parent when it starts, and those of all sub-agents that the parent had before. A sub-agent of a copy with an unknown origin gets the same guess as the copy.
 
+What the parent or another sub-agent reads later does not reach a sub-agent that is already running. The parent has these labels at once, but Pharos does not see a message that it sends to this sub-agent. The labels do not flow down, because the edge cannot tell a sub-agent from a copy of a conversation, and a copy goes its own way.
+
 **An agent that starts another agent** with a command, such as `codex exec` or `claude -p`, is its parent. The vendor does not say so. So the edge takes the next new session of that agent as the sub-agent, while the command runs and for 10 seconds after it. It then writes the parent into `parent_session_id`. A script that hides the start is not seen.
 
 **Labels stick to files.** The edge marks a file on its computer when private or outside data goes into it. The mark counts for every later action and session on this computer that reads the file.
@@ -594,7 +596,7 @@ Policies are written in Cedar. **The files in `policies/` win, and this section 
 | `context.tool_kind`, `context.tool_name` | Only for effects and answers. A message has no tool |
 | `context.mcp_server` | The same, and only when there is one. Ask `context has mcp_server` first |
 | `context.certainty` | Only for effects |
-| `context.recent` | Only for effects. How many effects of each type the session had in the last 10 minutes, such as `context.recent.delete`. This action counts as well, and so do the sub-agents. An action that was stopped does not |
+| `context.recent` | Only for effects. How many effects of each type the session had in the last 10 minutes, such as `context.recent.delete`. This action counts as well, and so does the whole family: the session that started this one, the one above that, and all their sub-agents and copies. An action that was stopped does not |
 
 **Cedar compares text letter by letter.** For a policy, `C:/hr/pay.csv` and `c:/HR/pay.csv` are different. So every path and domain reaches the policies in one fixed spelling. Write policies in the same spelling.
 

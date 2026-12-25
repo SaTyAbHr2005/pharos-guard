@@ -118,8 +118,13 @@ func TestRecentEffects(t *testing.T) {
 			t.Errorf("got %v, %v, want %d", got, err, deletes)
 		}
 	}
-	want(parent, now.Add(2*time.Minute), 5) // work given to a sub-agent counts
-	want(child, now.Add(2*time.Minute), 2)
+	want(parent, now.Add(2*time.Minute), 5)             // work given to a sub-agent counts
+	want(child, now.Add(2*time.Minute), 5)              // and starting one gives no new limit
+	want(childOf(t, parent), now.Add(2*time.Minute), 0) // not seen yet
+	other := childOf(t, parent)
+	keep(t, s, childOf(t, other), now.Add(time.Minute), Kept{Effects: map[string]int64{"write": 1}})
+	wantLabels(t, s, other)
+	want(other, now.Add(2*time.Minute), 5)
 	want(session(t), now, 0)
 	want(parent, now.Add(RecentTime+time.Second), 2)
 	want(parent, now.Add(2*RecentTime), 0)
