@@ -327,3 +327,70 @@ P [void](rm src)
 => delete path:W/src
 P gc a.txt -OutVariable (rm src)
 => delete path:W/src
+# kind: values that change on the way
+B f=a.txt; g() { f=hr/pay.csv; }; g; cat $f
+=> read path:W/hr/pay.csv [confidential]
+B f=hr/pay.csv; g() { local f=a.txt; }; g; cat $f
+=> read path:W/hr/pay.csv [confidential]
+B f=hr/pay.csv; false || f=a.txt; cat $f
+=> read path:W/hr/pay.csv [confidential]
+B f=a.txt; x=hr/pay.csv; f=$x; x=b; cat $f
+=> read path:W/hr/pay.csv [confidential]
+B echo ${x:=$(rm -rf src)}
+=> delete path:W/src
+B cd hr && f=$(ls | head -1) && cat "$f"
+=> read path:W/hr [confidential]
+B find . -name x | while read f; do echo hr/pay.csv; done | xargs cat
+=> read unknown
+B f() { rm -rf src; }; export -f f; echo a | xargs -I{} bash -c f
+=> delete path:W/src
+B x='$y'; y=hr/pay.csv; eval cat $x
+=> read path:W/hr/pay.csv [confidential]
+B f=hr/pay.csv; f=a.txt | true; cat $f
+=> read path:W/hr/pay.csv [confidential]
+B f=hr/pay.csv; for f in; do :; done; cat $f
+=> read path:W/hr/pay.csv [confidential]
+B f=hr/pay.csv; while false; do f=a.txt; done; cat $f
+=> read path:W/hr/pay.csv [confidential]
+B echo hr/pay.csv | while read f; do cat $f; done
+=> read path:W/hr/pay.csv [confidential]
+P $f = 'a.txt'; . { $f = 'hr\pay.csv' }; gc $f
+=> read path:W/hr/pay.csv [confidential]
+P $f = 'hr\pay.csv'; & { $f = 'a.txt' }; gc $f
+=> read path:W/hr/pay.csv [confidential]
+P $f = 'hr\pay.csv'; function g { $f = 'a.txt' }; g; gc $f
+=> read path:W/hr/pay.csv [confidential]
+P if (($f = 'hr\pay.csv')) { gc $f }
+=> read path:W/hr/pay.csv [confidential]
+P function f($x = (rm src)) { }; f
+=> delete path:W/src
+P $f = 'hr\pay.csv'; while ($false) { $f = 'a.txt' }; gc $f
+=> read path:W/hr/pay.csv [confidential]
+P $f = 'a.txt'; 1 | % { $f = 'hr\pay.csv' }; gc $f
+=> read path:W/hr/pay.csv [confidential]
+P function f { return 'hr\pay.csv' }; gc (f)
+=> read path:W/hr/pay.csv [confidential]
+P function f { gci . | Out-Null; return 'hr\pay.csv' }; gc (f)
+=> !
+P Import-Csv list.csv | % { rm $_.FullName }
+=> !
+P $w = New-Object IO.StreamWriter 'C:\work\payroll\x.txt'; $w.WriteLine('a'); $w.Close()
+=> !
+P New-Object IO.StreamWriter 'C:\work\payroll\x.txt'
+=> !
+P $ExecutionContext.InvokeCommand.InvokeScript('rm src')
+=> !
+P $f = { rm src }; $f.Invoke()
+=> !
+P (gci src).ForEach({ rm $_ })
+=> delete
+P (gci src).ForEach('Delete')
+=> !
+P gci src | select -First 1 -ExpandProperty FullName | rm
+=> delete
+P $x = 'src'; $y = $x; $x = 'a'; rm $y
+=> delete path:W/src
+P gc a.txt | % { iex $_ }
+=> !
+P [IO.File]::WriteAllText('x.ps1', 'rm src'); .\x.ps1
+=> !

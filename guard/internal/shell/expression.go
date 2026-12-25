@@ -45,6 +45,14 @@ var safeTypes = wordSet("math string int int32 int64 long uint32 double decimal 
 var castTypes = wordSet("string int int32 int64 long double decimal float single byte char bool boolean datetime timespan guid version uri xml array object string[] int[] object[] char[] double[] byte[] psobject pscustomobject ordered hashtable " +
 	"regex void switch io.path collections.arraylist collections.generic.list[string] collections.generic.list[object] text.stringbuilder")
 
+// OnlyData says whether a new object of this .NET type is only data, so that
+// making it touches nothing. A StreamWriter, for example, creates a file.
+func OnlyData(name string) bool {
+	name = strings.TrimPrefix(strings.ToLower(name), "system.")
+	name, _, _ = strings.Cut(name, "[")
+	return safeTypes[name] || castTypes[name]
+}
+
 func wordSet(list string) map[string]bool {
 	found := map[string]bool{}
 	for word := range strings.FieldsSeq(list) {
@@ -917,11 +925,8 @@ func (p *pwsh) result(out []Command) value {
 		}
 		return value{plain: true}
 	case "new-object":
-		for _, w := range rest {
-			if name := strings.TrimPrefix(strings.ToLower(w.Text), "system."); safeTypes[name] || castTypes[name] {
-				return value{plain: true}
-			}
-			break
+		if len(rest) > 0 && OnlyData(rest[0].Text) {
+			return value{plain: true}
 		}
 	}
 	return unknown
