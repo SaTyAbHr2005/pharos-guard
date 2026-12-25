@@ -312,3 +312,9 @@ def test_a_thousand_stops_are_signed_fast(api, capsys):
     with capsys.disabled():
         print(f"\norders: {empty:.2f} ms without stops, {full:.2f} ms with 1,000")
     assert empty < 20 and full < 200  # far more than it needs, for a busy machine
+
+
+@pytest.mark.parametrize("reason", ["\x01" * 9 + "a", "\u200b" * 10, " " * 9 + "a", "\u202e" * 12])
+def test_a_reason_that_nobody_can_read(api, reason):
+    assert stop(api, **THIS | {"reason": reason}).status_code == 422
+    assert api.tables.stops == {}

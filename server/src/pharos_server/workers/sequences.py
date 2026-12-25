@@ -255,7 +255,8 @@ def add(
 
     It belongs to one that shares a session with it at about the same time, also when
     another rule found that one. So one attack is one incident. A sub-agent and its parent
-    are the same here as well.
+    are the same here as well. A closed one that is full cannot say that something new
+    happened, so then there is a new one.
     """
     sessions = {roots.get(one.session_id, one.session_id) for one in chain}
     first, last = chain[0].at, chain[-1].at
@@ -264,12 +265,19 @@ def add(
             sessions.intersection(roots.get(one, one) for one in incident.session_ids)
             and first <= incident.last_at + rule.within
             and last >= incident.first_at - rule.within
+            and (incident.status != "closed" or _has_room(incident, chain))
         ):
             break
     else:
         incident = Incident(new_id("inc"), user_id, [], rule.severity, [], [], first, last)
         known.append(incident)
     _grow(incident, rule, chain)
+
+
+def _has_room(incident: Incident, facts: list[Fact]) -> bool:
+    sessions = {*incident.session_ids, *(one.session_id for one in facts if one.session_id)}
+    events = {*incident.event_ids, *(one.event_id for one in facts)}
+    return len(sessions) <= MOST_SESSIONS and len(events) <= MOST_EVENTS
 
 
 def _grow(incident: Incident, rule: Rule, facts: list[Fact]) -> None:
@@ -356,8 +364,7 @@ def add_to_device(known: list[Incident], rule: Rule, fact: Fact) -> None:
     """Add a problem to the open incident of the same rule and device, or make one."""
     same = [one for one in known if rule.id in (name.partition("@")[0] for name in one.rules)]
     for one in same:
-        full = len(one.event_ids) >= MOST_EVENTS and fact.at <= one.last_at
-        if fact.event_id in one.event_ids or full:
+        if fact.event_id in one.event_ids:
             return  # it came a second time
     for one in same:
         if one.status != "closed":
@@ -377,7 +384,7 @@ _COLUMNS = """incident_id, user_id, rules, severity, session_ids, event_ids, fir
 _OF_DEVICE = f"""
 SELECT {_COLUMNS} FROM incidents AS incident
 WHERE tenant_id = $1 AND device_id = $2 AND {KEPT}
-AND (status <> 'closed' OR event_ids && $3 OR cardinality(event_ids) >= {MOST_EVENTS})
+AND (status <> 'closed' OR event_ids && $3)
 ORDER BY created_at, incident_id FOR UPDATE"""  # noqa: S608
 
 

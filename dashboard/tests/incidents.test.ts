@@ -251,7 +251,9 @@ describe("a stopped session", () => {
 });
 
 describe("working on an incident", () => {
-  const press = (wish: string, id = ID) => changeWork(null, form({ incident: id, do: wish }));
+  const SEEN = "2026-12-25T10:00:00.000Z";
+  const press = (wish: string, id = ID) =>
+    changeWork(null, form({ incident: id, do: wish, seen: SEEN }));
 
   it("is taken over by the reader", async () => {
     answers(200, { user: SAM, company: { id: "ten_x", name: "Acme" }, roles: [] });
@@ -268,7 +270,10 @@ describe("working on an incident", () => {
     ["free", { owner_id: null }],
     ["working", { status: "working" }],
     ["new", { status: "new" }],
-    ...Object.keys(RESULTS).map((result) => [`close ${result}`, { status: "closed", result }]),
+    ...Object.keys(RESULTS).map((result) => [
+      `close ${result}`,
+      { status: "closed", result, updated_at: SEEN },
+    ]),
   ] as [string, object][])("sends what it should be afterwards: %s", async (wish, body) => {
     answers(200);
     expect((await press(wish)).problem).toBeNull();

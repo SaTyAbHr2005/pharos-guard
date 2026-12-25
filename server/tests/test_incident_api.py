@@ -25,7 +25,7 @@ KEY = "ghp_" + "a1B2c3D4e5F6" * 3  # made up
 SESSION, EVENT, ACTION = new_id("ses"), new_id("evt"), new_id("act")
 FIELDS = {
     "incident_id", "title", "severity", "status", "result", "person", "owner", "rules",
-    "sessions", "events", "first_at", "last_at", "created_at",
+    "sessions", "events", "first_at", "last_at", "created_at", "updated_at",
 }  # fmt: skip
 STEP = {
     "event_id": EVENT, "event_type": "action_decided", "session_id": SESSION, "at": "x",
@@ -70,7 +70,7 @@ def put(api, user=PRIYA, severity="medium", minute=0, **more):
         "rules": ["leak.packed@1", "leak.repeated_tries@1"], "severity": severity,
         "session_ids": [SESSION], "event_ids": [EVENT], "first_at": START, "last_at": START,
         "status": "new", "result": None, "owner_id": None, "closed_at": None,
-        "created_at": START + timedelta(minutes=minute), **more,
+        "created_at": START + timedelta(minutes=minute), "updated_at": START, **more,
     }  # fmt: skip
     return incident_id
 
@@ -354,3 +354,15 @@ def test_the_command_for_evidence(monkeypatch, capsys):
         with pytest.raises(SystemExit):
             admin.main(["evidence", COMPANY, wrong])
     assert len(asked) == 3 and "evidence: off" in capsys.readouterr().out
+
+
+def test_nobody_closes_what_they_have_not_seen(api):
+    made = put(api)
+    seen = ask(api, "GET", f"/incidents/{made}").json()["updated_at"]
+    api.tables.incidents[made]["updated_at"] = START + timedelta(seconds=1)
+    closed = {"status": "closed", "result": "mistake"}
+    answer = ask(api, "PATCH", f"/incidents/{made}", content=closed | {"updated_at": seen})
+    assert answer.status_code == 409 and api.tables.incidents[made]["status"] == "new"
+    new = ask(api, "GET", f"/incidents/{made}").json()["updated_at"]
+    answer = ask(api, "PATCH", f"/incidents/{made}", content=closed | {"updated_at": new})
+    assert answer.status_code == 200 and answer.json()["status"] == "closed"

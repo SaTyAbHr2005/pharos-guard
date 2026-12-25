@@ -72,10 +72,7 @@ async def make(
     incident_id: str | None,
 ) -> tuple[Any, bool]:
     """Stop a session or an agent. Return the stop, and whether it is new."""
-    # Two requests at the same time must not pass the limit or make the same stop twice.
-    await connection.execute(
-        "SELECT pg_advisory_xact_lock(hashtextextended($1, 20))", person.tenant_id
-    )
+    await _one_at_a_time(connection, person.tenant_id)
     if incident_id:
         await incidents.find_to_change(connection, person, incident_id)
     await _check_target(connection, person.tenant_id, kind, session_id, user_id, agent)
@@ -116,6 +113,15 @@ async def make(
     return await _find(connection, person.tenant_id, stop_id), True
 
 
+async def _one_at_a_time(connection: Any, tenant_id: str) -> None:
+    """Let nobody else of this company make or lift a stop until the end.
+
+    Two requests must not pass the limit or make the same stop twice. And nobody may hear
+    "it is stopped already" about a stop that somebody lifts at this moment.
+    """
+    await connection.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 20))", tenant_id)
+
+
 async def _check_target(
     connection: Any,
     tenant_id: str,
@@ -145,6 +151,7 @@ async def _check_target(
 async def lift(connection: Any, person: Person, stop_id: str, reason: str) -> Any:
     """Let it go on. A stop for the whole company is about everybody, so it can be lifted
     by each member of the security team. One about this person cannot."""
+    await _one_at_a_time(connection, person.tenant_id)
     row = await connection.fetchrow(
         f"{_SELECT} AND stop.stop_id = $2 FOR UPDATE OF stop", person.tenant_id, stop_id
     )

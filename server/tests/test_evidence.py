@@ -281,7 +281,7 @@ def test_a_device_can_have_nothing(made):
         (held("x" * (256 << 10)), 200),
         (held("x" * ((256 << 10) + 1)), 413),
         (held("é" * ((128 << 10) + 1)), 413),  # bytes count, not letters
-        (b" " * ((1 << 20) + 1), 413),
+        (b" " * (2 << 20), 413),
     ],
     ids=range(11),
 )
@@ -438,7 +438,7 @@ def test_old_evidence_is_deleted_also_when_the_store_was_away(made, caplog):
     made.store.away = httpx.ConnectError("no")
 
     async def tidy():
-        task = asyncio.create_task(evidence.keep_tidy(made.cleaner))
+        task = asyncio.create_task(evidence.keep_tidy(made.cleaner.tidy))
         async with asyncio.timeout(10):
             while "deleted later" not in caplog.text:
                 await asyncio.sleep(0.01)

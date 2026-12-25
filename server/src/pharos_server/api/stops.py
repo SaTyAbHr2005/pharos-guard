@@ -1,6 +1,7 @@
 """Stop a session or an agent, and let it go on. The rules are in ../stops.py."""
 
 import asyncio
+import unicodedata
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Path, Query, Request, Response
@@ -39,10 +40,10 @@ class Lifting(Form):
 
 
 async def _clean(reason: str) -> str:
-    if len(reason.strip()) < stops.MIN_REASON:
-        raise wrong_form()
     text = await asyncio.to_thread(clean_note, reason, stops.MAX_REASON)
-    if text is None:
+    # Only what somebody can read counts. A mark such as a space without a width does not.
+    shown = [one for one in text or "" if unicodedata.category(one)[0] != "C"]
+    if text is None or len("".join(shown).strip()) < stops.MIN_REASON:
         raise wrong_form()
     return text
 

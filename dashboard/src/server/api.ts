@@ -167,6 +167,8 @@ export interface IncidentSummary {
   first_at: string;
   last_at: string;
   created_at: string;
+  /** When something was added last */
+  updated_at: string;
 }
 
 export interface IncidentList {
@@ -381,7 +383,12 @@ export const getIncidents = (query: Query) => get<IncidentList>("/incidents", qu
 export const getIncident = (id: string) => get<Incident>(`/incidents/${encodeURIComponent(id)}`);
 export const changeIncident = (
   id: string,
-  body: { status?: IncidentStatus; result?: IncidentResult; owner_id?: string | null },
+  body: {
+    status?: IncidentStatus;
+    result?: IncidentResult;
+    owner_id?: string | null;
+    updated_at?: string;
+  },
 ) => call<unknown>("PATCH", `/incidents/${encodeURIComponent(id)}`, { body });
 export const sendNote = (id: string, text: string) =>
   call<unknown>("POST", `/incidents/${encodeURIComponent(id)}/notes`, { body: { text } });

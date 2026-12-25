@@ -44,7 +44,8 @@ export async function changeWork(_: Changed | null, form: FormData): Promise<Cha
     change = { status: "new" };
     done = "It is new again.";
   } else if (what === "close" && isResult(result)) {
-    change = { status: "closed", result };
+    // Nobody closes what they have not seen.
+    change = { status: "closed", result, updated_at: read("seen") };
     done = "It is closed.";
   } else return failed("Press one of the buttons.");
   const sent = await changeIncident(id, change);

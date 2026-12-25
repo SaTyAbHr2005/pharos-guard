@@ -163,6 +163,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
           ) : (
             <Work
               id={id}
+              seen={incident.updated_at}
               status={incident.status}
               mine={owner?.id === reader}
               owned={owner !== null}

@@ -80,12 +80,13 @@ class Tables:
             self.incidents[values[1]] = {
                 "incident_id": values[1], **dict(zip(names, values[2:], strict=True)),
                 "status": "new", "result": None, "owner_id": None, "closed_at": None,
-                "created_at": self.now,
+                "created_at": self.now, "updated_at": self.now,
             }  # fmt: skip
         elif query == incidents._UPDATE:
             names = ("rules", "severity", "session_ids", "event_ids", "first_at", "last_at")
             row = self.incidents[values[1]]
             row |= dict(zip(names, values[2:], strict=True)) | {"result": None, "closed_at": None}
+            row["updated_at"] = self.now
             row["status"] = "new" if row["status"] == "closed" else row["status"]
         elif query == incidents._NEWS:
             self.news.append(values[1:])
@@ -158,7 +159,7 @@ class Tables:
             return [
                 self._loaded(one) for one in self.incidents.values()
                 if one["device_id"] == values[1] and (one["status"] != "closed"
-                    or {*one["event_ids"]} & {*values[2]} or len(one["event_ids"]) >= 200)
+                    or {*one["event_ids"]} & {*values[2]})
             ]  # fmt: skip
         if query == sequences._PARENTS:
             pairs = ((one, self.parents.get(one)) for one in values[2])

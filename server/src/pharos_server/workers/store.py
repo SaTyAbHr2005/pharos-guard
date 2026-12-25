@@ -11,6 +11,7 @@ import logging
 import signal
 from collections import defaultdict
 from datetime import datetime
+from functools import partial
 from typing import Any
 
 import asyncpg
@@ -20,6 +21,7 @@ from ..database import Database
 from ..evidence import keep_tidy, open_cleaner
 from ..history import History, HistoryError, HistoryRefused
 from ..incidents import FORGET as FORGET_INCIDENTS
+from ..incidents import forget
 from ..queue import Batch, Delivery, Queue, QueueError
 from ..settings import read_settings
 from . import sequences
@@ -209,12 +211,14 @@ async def _main() -> None:
             pass
     await database.open()
     # On its own, because the object store can be slow, and events must not wait for it.
-    tidying = asyncio.create_task(keep_tidy(cleaner)) if cleaner else None
+    # Incidents first. The evidence of one that is gone can then go in the same hour.
+    work = [partial(forget, database), *([cleaner.tidy] if cleaner else [])]
+    tidying = asyncio.create_task(keep_tidy(*work))
     try:
         await Worker(database, queue, history).run(stop)
     finally:
-        if tidying:
-            tidying.cancel()
+        tidying.cancel()
+        if cleaner:
             await cleaner.close()
         await queue.close()
         await history.close()

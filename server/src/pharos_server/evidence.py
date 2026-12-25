@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import os
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from cryptography.exceptions import InvalidTag
@@ -362,13 +363,14 @@ def open_cleaner(settings: Settings, database: Database) -> Cleaner | None:
     return Cleaner(database, Objects(settings)) if settings.store_url else None
 
 
-async def keep_tidy(cleaner: Cleaner, pause: float = 3600.0) -> None:
-    """Tidy up every hour, until this task is cancelled."""
+async def keep_tidy(*work: Callable[[], Awaitable[None]], pause: float = 3600.0) -> None:
+    """Delete what is old every hour, until this task is cancelled."""
     while True:
-        try:
-            await cleaner.tidy()
-        except StoreError as problem:
-            _log.warning("evidence is deleted later: %s", problem)
-        except Exception as problem:  # noqa: BLE001 - the worker has to go on
-            _log.error("evidence is deleted later: %s", type(problem).__name__)
+        for one in work:
+            try:
+                await one()
+            except StoreError as problem:
+                _log.warning("evidence is deleted later: %s", problem)
+            except Exception as problem:  # noqa: BLE001 - the worker has to go on
+                _log.error("something old is deleted later: %s", type(problem).__name__)
         await asyncio.sleep(pause)

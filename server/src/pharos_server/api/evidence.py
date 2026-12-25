@@ -22,7 +22,7 @@ from .callers import (
 
 router = APIRouter()
 _log = logging.getLogger("pharos.api")
-_MAX_BODY = 1 << 20
+_MAX_BODY = 6 * MAX_TEXT + 4096  # JSON can need six bytes for one
 
 EvidenceId = Annotated[str, Path(pattern=r"^evd_[0-7][0-9A-HJKMNP-TV-Z]{25}$")]
 IncidentId = Annotated[str, Path(pattern=r"^inc_[0-7][0-9A-HJKMNP-TV-Z]{25}$")]

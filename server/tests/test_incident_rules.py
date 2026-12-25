@@ -222,19 +222,43 @@ def test_a_closed_incident_that_grows_is_new_again(tables):
     assert [kind for _, kind, _ in tables.news] == ["opened", "reopened"]
 
 
-def test_a_full_incident_still_opens_again_and_does_not_fill_the_history(tables):
-    send(tables, tries(250))
+def test_a_full_incident_does_not_fill_the_history(tables):
+    send(tables, tries(199))
     (row,) = tables.incidents.values()
+    for number in range(200, 204):
+        send(tables, tries(1, number))
     assert len(row["event_ids"]) == 200
-    send(tables, tries(1, 251))
-    assert len(tables.history) == 1 and row["last_at"] == START - timedelta(days=1) + timedelta(
-        minutes=251
-    )
-    close(tables)
-    send(tables, tries(1, 252))
-    assert [one[0] for one in lines(tables)] == ["opened", "reopened"]
-    send(tables, tries(0))
-    assert len(tables.history) == 2
+    assert row["last_at"] == START - timedelta(days=1) + timedelta(minutes=203)
+    assert [one[:2] for one in lines(tables)] == [
+        ("opened", None),
+        ("grew", "Added: 1 event. It is full now, so it does not name what follows"),
+    ]
+
+
+# The first one: the clock of the device is behind, so the time lies inside of the old one.
+@pytest.mark.parametrize("minutes", [(100, 101), (206, 207)])
+def test_a_full_closed_incident_swallows_nothing(tables, minutes):
+    old = tries(205)
+    send(tables, old)
+    row = close(tables)
+    send(tables, old[:5])  # the same events again
+    assert len(tables.incidents) == 1 and row["status"] == "closed"
+    for minute in minutes:
+        send(tables, tries(1, minute))
+    assert row["status"] == "closed" and len(tables.incidents) == 2
+    new = list(tables.incidents.values())[1]
+    assert new["status"] == "new" and [kind for _, kind, _ in tables.news] == ["opened", "opened"]
+    assert len({one for one in new["event_ids"] if one not in {*(e["event_id"] for e in old)}}) == 2
+
+
+def test_a_full_closed_incident_of_a_device_swallows_nothing(tables):
+    send(tables, [health(number, "bundle_rejected") for number in range(200)])
+    row = close(tables) | {"result": "other"}
+    late = health(5, "bundle_rejected")  # a clock that is behind
+    for _ in range(2):
+        send(tables, [late])
+    assert len(tables.incidents) == 2 and row["status"] == "closed"
+    assert list(tables.incidents.values())[1]["event_ids"] == [late["event_id"]]
 
 
 def test_each_event_of_an_incident_has_its_session_there(tables):

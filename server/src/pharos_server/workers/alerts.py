@@ -85,8 +85,11 @@ SELECT incident.rules, incident.severity, incident.first_at, incident.last_at,
         SELECT DISTINCT session.agent FROM sessions AS session
         WHERE session.tenant_id = incident.tenant_id AND session.user_id = incident.user_id
             AND session.session_id = ANY(incident.session_ids)) AS agents
-FROM incidents AS incident LEFT JOIN users AS person
-    ON person.tenant_id = incident.tenant_id AND person.user_id = incident.user_id
+FROM incidents AS incident
+LEFT JOIN devices AS device
+    ON device.tenant_id = incident.tenant_id AND device.device_id = incident.device_id
+LEFT JOIN users AS person ON person.tenant_id = incident.tenant_id
+    AND person.user_id = COALESCE(incident.user_id, device.user_id)
 WHERE incident.tenant_id = $1 AND incident.incident_id = $2"""
 # An incident with several lines counts once, with its worst one.
 _MORE = f"""

@@ -1147,7 +1147,7 @@ A stop is `{ "stop_id", "kind", "session_id", "user": { "id", "name" } or null, 
 
 ### Incidents
 
-An incident in a list is `{ "incident_id", "title", "severity", "status", "result", "person": { "id", "name" } or null, "owner": { "id", "name" } or null, "rules", "sessions", "events", "first_at", "last_at", "created_at" }`. `sessions` and `events` are numbers. `title` is the title of its most severe rule. For an incident of a device, `person` is the person of this device.
+An incident in a list is `{ "incident_id", "title", "severity", "status", "result", "person": { "id", "name" } or null, "owner": { "id", "name" } or null, "rules", "sessions", "events", "first_at", "last_at", "created_at", "updated_at" }`. `updated_at` is when something was added last. `sessions` and `events` are numbers. `title` is the title of its most severe rule. For an incident of a device, `person` is the person of this device.
 
 `GET /incidents` has the filters `status` (`open`, which is the default and means everything that is not closed, `closed` or `all`), `mine` (`true`: the ones that the caller works on), `limit` and `cursor`. It answers `{ "incidents", "open", "next_cursor" }`, the most severe open ones first, then the newest. With the limit 0 it only answers `open`.
 
@@ -1158,11 +1158,12 @@ An incident in a list is `{ "incident_id", "title", "severity", "status", "resul
 | `status` | `new`, `working` or `closed`. `closed` needs `result` |
 | `result` | `attack`, `mistake`, `false_alarm` or `other` |
 | `owner_id` | A person with the role `pharos-security`, or null |
+| `updated_at` | Optional: the one that the caller saw. When something was added since then, the answer is 409 and nothing changes |
 
 - Every change and every note is one line in `history`: `{ "at", "by": { "id", "name" } or null, "kind", "text", "from", "to" }`. `by` is null when Pharos did it. A line is never changed or deleted. `kind` is `opened`, `grew`, `status`, `owner`, `note`, `stop`, `lift`, `evidence_seen` or `reopened`.
 - `POST /incidents/{id}/notes` takes `{ "text" }` and answers `{ "history" }`. A note has at most 2,000 characters. Passwords in it are replaced.
 - Somebody with the role may read an incident about themself, but not change it, add a note or own it.
-- When something new is added to a closed incident, it is `new` again.
+- When something new is added to a closed incident, it is `new` again. A closed one that is full (50 sessions or 200 events) cannot take it, so a new incident is opened.
 - An incident is deleted one year after its last event, with its history and its evidence. The clock of a device can be wrong, so it also stays for one year after it was opened.
 
 ### Evidence

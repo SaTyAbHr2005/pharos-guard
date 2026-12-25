@@ -50,6 +50,8 @@ class Changes(Form):
     status: incidents.Status | None = None
     result: incidents.Result | None = None
     owner_id: UserId | None = None
+    # What the person saw. When something was added since then, nothing is changed.
+    updated_at: Annotated[str, Field(max_length=40)] | None = None
 
 
 class Note(Form):
@@ -82,6 +84,8 @@ async def problems() -> AsyncIterator[None]:
         raise HTTPException(
             403, "This is about you, or about the new owner. Somebody else has to do it."
         ) from None
+    except incidents.GrownError:
+        raise HTTPException(409, "Something was added. Look at the incident again.") from None
     except incidents.NotAnOwnerError:
         raise HTTPException(422, "Only a person of the security group can be the owner.") from None
 
@@ -157,7 +161,7 @@ async def change_incident(
         raise wrong_form()
     async with problems(), outside.database.company(person.tenant_id) as connection:
         row = await incidents.change(
-            connection, person, incident_id, asked.status, asked.result, owner
+            connection, person, incident_id, asked.status, asked.result, owner, asked.updated_at
         )
     return _incident(row)
 
@@ -213,6 +217,7 @@ def _incident(row: Any) -> dict[str, Any]:
         "first_at": write_time(row["first_at"]),
         "last_at": write_time(row["last_at"]),
         "created_at": write_time(row["created_at"]),
+        "updated_at": write_time(row["updated_at"]),
     }
 
 

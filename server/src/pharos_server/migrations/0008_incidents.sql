@@ -100,6 +100,17 @@ GRANT DELETE ON incidents TO pharos_app;
 CREATE POLICY only_old ON incidents AS RESTRICTIVE FOR DELETE TO pharos_app
     USING (GREATEST(last_at, created_at) <= now() - interval '1 year');
 GRANT UPDATE (status, result, owner_id, closed_at) ON incidents TO pharos_app;
+
+-- Which companies have something to delete. Without this, the incidents of a company that
+-- sends no events any more would stay forever. It gives away nothing except the IDs.
+CREATE FUNCTION tenants_with_old_incidents() RETURNS SETOF text
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+    AS $$
+        SELECT DISTINCT tenant_id FROM public.incidents
+        WHERE GREATEST(last_at, created_at) <= now() - interval '1 year'
+    $$;
+REVOKE ALL ON FUNCTION tenants_with_old_incidents FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION tenants_with_old_incidents TO pharos_app;
 GRANT SELECT, INSERT ON incident_history, incident_news, stops TO pharos_app;
 GRANT UPDATE (sent_at, tries, next_try_at, done) ON incident_news TO pharos_app;
 GRANT UPDATE (lifted_by, lifted_at, lift_reason) ON stops TO pharos_app;

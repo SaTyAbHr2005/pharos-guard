@@ -44,7 +44,8 @@ _RANK = f"""(CASE WHEN incident.status = 'closed' THEN 0
 # An incident of a device is about the person of this device.
 _SELECT = f"""SELECT incident.incident_id, incident.rules, incident.severity, incident.status,
         incident.result, incident.session_ids, incident.event_ids, incident.first_at,
-        incident.last_at, incident.created_at, incident.owner_id, owner.name AS owner_name,
+        incident.last_at, incident.created_at, incident.updated_at,
+        incident.owner_id, owner.name AS owner_name,
         person.user_id AS about_id, person.name AS about_name, {_RANK} AS rank
     FROM incidents AS incident
     LEFT JOIN devices AS device
@@ -62,6 +63,10 @@ class IncidentNotThereError(LookupError):
 
 class AboutYourselfError(RuntimeError):
     """Nobody works on something that is about themself."""
+
+
+class GrownError(RuntimeError):
+    """Something was added that this person has not seen."""
 
 
 class NotAnOwnerError(ValueError):
@@ -86,6 +91,13 @@ class Incident:
     before: "Incident | None" = field(default=None, compare=False, repr=False)
     # From which device each new event came
     sources: dict[str, str] = field(default_factory=dict, compare=False, repr=False)
+
+
+async def forget(database: Any) -> None:
+    """Delete what is old, also for companies that send nothing any more."""
+    for tenant_id in await database.companies_with_old_incidents():
+        async with database.company(tenant_id) as connection:
+            await connection.execute(FORGET, tenant_id)
 
 
 async def save(connection: Any, tenant_id: str, found: Iterable[Incident]) -> None:
@@ -147,7 +159,15 @@ def _growth(before: Incident, now: Incident) -> str | None:
         if more := len(new) - len(old):
             parts.append(f"{more} {name}{'s' if more > 1 else ''}")
     parts += [f"the rule {one}" for one in now.rules if one not in before.rules]
-    return f"Added: {', '.join(parts)}" if parts else None
+    if not parts:
+        return None
+    # Only once, so that nobody takes the list for everything that happened.
+    full = ". It is full now, so it does not name what follows"
+    return f"Added: {', '.join(parts)}{full if _is_full(now) and not _is_full(before) else ''}"
+
+
+def _is_full(one: Incident) -> bool:
+    return len(one.event_ids) >= MOST_EVENTS or len(one.session_ids) >= MOST_SESSIONS
 
 
 async def add_history(
@@ -292,9 +312,15 @@ async def change(
     status: Status | None,
     result: Result | None,
     owner: tuple[str | None] | None,
+    seen: str | None = None,
 ) -> Any:
-    """Change the status, the owner or both. owner is (None,) to say that nobody works on it."""
+    """Change the status, the owner or both. owner is (None,) to say that nobody works on it.
+
+    seen is updated_at of the incident that this person looked at.
+    """
     row = await find_to_change(connection, person, incident_id)
+    if seen and seen != write_time(row["updated_at"]):
+        raise GrownError
     who = (connection, person.tenant_id, incident_id)
     changed = False
     if owner and owner[0] != row["owner_id"]:

@@ -11,11 +11,14 @@ import css from "./page.module.css";
 /** Take an incident over, say how it stands, and close it. Every button is a normal form's. */
 export function Work({
   id,
+  seen,
   status,
   mine,
   owned,
 }: {
   id: string;
+  /** When something was added last, as this page shows it */
+  seen: string;
   status: IncidentStatus;
   /** The reader works on it */
   mine: boolean;
@@ -50,6 +53,7 @@ export function Work({
         {busy ? "Sending it." : (state?.problem ?? state?.done)}
       </p>
       <input type="hidden" name="incident" value={id} />
+      <input type="hidden" name="seen" value={seen} />
       {status === "closed" ? (
         press("new", "Open it again")
       ) : (
