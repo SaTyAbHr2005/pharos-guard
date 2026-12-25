@@ -8,6 +8,7 @@ stays unknown is said: as an unknown target, or with complete=False.
 """
 
 import ast
+import builtins
 import re
 import sys
 from collections.abc import Iterator
@@ -904,7 +905,7 @@ class _Reader:
         for module in stars:
             full = _ref(f"{module}.{name}")
             if full.name in _ALL_KNOWN or module.split(".")[0] in library.SENSITIVE:
-                if name not in _BUILTINS or full.name in _ALL_KNOWN:
+                if not hasattr(builtins, name) or full.name in _ALL_KNOWN:
                     return (full,)
         return (Ref(name),) if name in _BUILTINS else (UNKNOWN,)
 
@@ -1294,7 +1295,14 @@ class _Reader:
                 if args.more:
                     raise TooMuch
                 result = constants.method(owner, name, values, names)
-            except (TooMuch, ValueError, TypeError, LookupError, OverflowError):
+            except (
+                TooMuch,
+                ValueError,
+                TypeError,
+                LookupError,
+                OverflowError,
+                AttributeError,  # bytes have no casefold
+            ):
                 result = HOLE if name in _TEXTS else UNKNOWN
             if name == "decode" and isinstance(result, str):
                 self.decoded.append(result)

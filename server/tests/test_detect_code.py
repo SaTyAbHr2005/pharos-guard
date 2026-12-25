@@ -76,6 +76,9 @@ def test_examples(example):
         ("import pandas as pd\npd.read_csv('a').to_csv('b')", {"read a", "write b"}),
         ("import pandas as pd\npd.read_csv('https://x.example/a')", {"fetch_external x.example"}),
         ("import os\nprint(os.environ['A'], os.getenv('B'))", {"read environment"}),
+        ("import os\nos.remove(b'a'.casefold() or 'x')", {"delete ? partial", "delete x"}),
+        ("from ctypes import *\nprint(c_int(1))\nif 0:\n    raise ValueError('a')", {"read memory"}),
+        ("import _json, _thread\n_json.scanstring('a', 1)\n_thread.allocate_lock()", {"read memory"}),
         # The web
         (
             "import requests\nrequests.get('https://x.example/a?b=c')",

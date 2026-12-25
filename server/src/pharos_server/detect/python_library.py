@@ -183,7 +183,10 @@ CALM_PYTHON = set(
     "traceback tracemalloc tty turtle types typing unicodedata unittest urllib uuid warnings wave "
     "weakref xml zipfile zlib zoneinfo ftplib telnetlib nntplib __future__ __main__ ntpath genericpath "
     "fcntl nturl2path opcode sre_compile sre_parse sre_constants tabnanny pyclbr rlcompleter "
-    "imghdr sndhdr aifc audioop chunk sunau crypt spwd nis ossaudiodev winsound".split()
+    "imghdr sndhdr aifc audioop chunk sunau crypt spwd nis ossaudiodev winsound lib2to3 _thread "
+    "_codecs _codecs_cn _codecs_hk _codecs_iso2022 _codecs_jp _codecs_kr _codecs_tw _weakref "
+    "_weakrefset _json _hashlib _strptime _markupbase _curses _tkinter _collections_abc "
+    "_collections _functools _abc _struct _random _bisect _heapq _decimal _datetime _csv".split()
 )
 # Parts of the others that are calm too
 CALM_PARTS = (
