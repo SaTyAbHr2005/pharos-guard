@@ -41,7 +41,7 @@ os.kill os.killpg os.abort signal.raise_signal | execute command =kill
 os.forkpty pty.spawn pty.fork | execute command =process
 shutil.make_archive | write path 0:base_name, read path 2:root_dir=.
 shutil.unpack_archive | read path 0:filename, write path 1:extract_dir=.
-zipfile.ZipFile tarfile.open gzip.open bz2.open lzma.open tarfile.TarFile gzip.GzipFile | read path 0:file:name:filename
+tarfile.TarFile gzip.GzipFile | read path 0:file:name:filename
 zipfile.main tarfile.main | write path =.
 tempfile.mkstemp tempfile.mkdtemp tempfile.NamedTemporaryFile tempfile.TemporaryFile tempfile.TemporaryDirectory | write path =/tmp/*
 sqlite3.connect aiosqlite.connect dbm.open shelve.open duckdb.connect | write path 0:database:file:filename

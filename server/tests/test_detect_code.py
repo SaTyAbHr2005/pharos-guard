@@ -203,6 +203,48 @@ def test_notes_hold_no_values():
     assert word not in str(report)
 
 
+# Tricks that were tried against the finished reader on 25 December 2026. The first ones
+# were silent at first.
+TRICKS = [
+    "x = type('A', (), {'f': os.remove})\nx.f('a')",
+    "import operator\noperator.methodcaller('remove', 'a')(os)",
+    "import operator\noperator.attrgetter('remove')(os)('a')",
+    "with open('a') as f:\n    os.unlink(f.name)",
+    "import inspect\ndict(inspect.getmembers(os))['remove']('a')",
+    "[f for n, f in vars(os).items() if n == 'remove'][0]('a')",
+    "import code\ncode.InteractiveInterpreter().runsource('import os; os.remove(\"a\")')",
+    "import timeit\ntimeit.timeit('import os; os.remove(\"a\")', number=1)",
+    "import types\ntypes.FunctionType(compile('import os; os.remove(\"a\")', '', 'exec'), {})()",
+    "@os.remove\ndef a(): pass",
+    "import urllib.request as u\nu.build_opener().open('https://x.example/', b'a')",
+    "import io\nio.FileIO('a', 'w').write(b'')",
+    "import subprocess\nsubprocess.run(['find', '.', '-delete'])",
+    "import zipfile\nzipfile.ZipFile('a.zip', 'w').write('hr/pay')",
+    "class R:\n    f = staticmethod(os.remove)\nR().f('a')",
+    "(input() or os.remove)('a')",
+    "setattr(os, 'x', os.remove)\nos.x('a')",
+    "try:\n    raise Exception(os.remove)\nexcept Exception as e:\n    e.args[0]('a')",
+    "sorted(['a', 'b'], key=os.remove)",
+    "class A:\n    @property\n    def x(self):\n        os.remove('a')\nA().x",
+    "class A:\n    def __add__(self, o):\n        os.remove(o)\nA() + 'a'",
+    "class A:\n    def __init_subclass__(cls):\n        os.remove('a')\nclass B(A):\n    pass",
+    "import threading\nclass T(threading.Thread):\n    def run(self):\n        os.remove('a')\nT().start()",
+    "for n in dir(os):\n    if n == 'remove':\n        getattr(os, n)('a')",
+    "import logging\nlogging.os.remove('a')",
+    "len = os.remove\nlen('a')",
+    "import signal\nsignal.signal(signal.SIGALRM, lambda *a: os.remove('a'))",
+    "getattr(os, ''.join(reversed('evomer')))('a')",
+    "def f(n):\n    if n:\n        return f(n - 1)\n    os.remove('a')\nf(20)",
+]
+
+
+@pytest.mark.parametrize("text", TRICKS, ids=range(len(TRICKS)))
+def test_tricks_are_never_silent(text):
+    report = analyse("import os\n" + text)
+    risky = any(one["type"] not in ("read", "fetch_external") for one in report.effects)
+    assert risky or not report.complete
+
+
 # Analysing never runs anything.
 
 

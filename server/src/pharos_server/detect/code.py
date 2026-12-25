@@ -605,7 +605,7 @@ class _Reader:
         values: Values = (function,)
         for decorator in reversed(node.decorator_list):
             wrapped = self.value(decorator, scope)
-            if not all(isinstance(one, Ref) for one in wrapped):
+            if any(not isinstance(one, Ref) or one.name in _RISKY for one in wrapped):
                 values = _choices(
                     result
                     for one in wrapped
@@ -740,6 +740,8 @@ class _Reader:
             )
             self.unreadable()
         if isinstance(owner, Ref):
+            if owner.name == "open()" and name == "name" and owner.made and owner.made.places:
+                return owner.made.places[0]
             if name == "__dict__":
                 return (Names(owner),)
             return (_ref(f"{owner.name}.{name}" if owner.name else name, owner.made),)
@@ -1013,11 +1015,25 @@ class _Reader:
 
     def callbacks(self, args: Args, node: Any) -> None:
         """A function that is handed to somebody else can be called there, with anything."""
-        for one in args.all():
+        waiting = [(one, 0) for one in args.all()]
+        while waiting:
+            one, depth = waiting.pop()
             if isinstance(one, Later) or (isinstance(one, Ref) and one.name in _RISKY):
                 self.call(one, Args(more=True), node)
             elif isinstance(one, Function) and not one.called:
                 self.run(one, Args(more=True), node)
+            elif isinstance(one, Ref | Names):
+                # A whole module, such as operator.methodcaller("remove", "a")(os)
+                self.handed_on(one)
+            elif isinstance(one, list | tuple | dict) and depth < 3:
+                inside = one.values() if isinstance(one, dict) else one
+                waiting += [(each, depth + 1) for each in list(inside)[:100]]
+
+    def handed_on(self, module: Any) -> None:
+        name = module.of.name if isinstance(module, Names) and isinstance(module.of, Ref) else ""
+        name = module.name if isinstance(module, Ref) else name
+        if name in library.SENSITIVE:
+            self.add("execute", "command", name, "partial")
 
     def method(self, owner: Any, name: str, args: Args, node: Any) -> Values:
         if isinstance(owner, Instance):
@@ -1036,6 +1052,8 @@ class _Reader:
             return self.collection(owner, name, args, node)
         if isinstance(owner, str | bytes):
             return self.text_method(owner, name, args)
+        if isinstance(owner, Names):
+            self.handed_on(owner)
         if isinstance(owner, Function):  # f.__call__()
             return self.run(owner, args, node) if name == "__call__" else (UNKNOWN,)
         if isinstance(owner, Unknown):
@@ -1143,7 +1161,12 @@ class _Reader:
                 self.target(typ, kind, tuple(value[:100]) or (UNKNOWN,), node, certainty)
                 continue
             text = _path(value) if kind == "path" else value
-            if kind == "path" and isinstance(value, Ref) and value.name.startswith(_OPEN):
+            if (
+                kind == "path"
+                and isinstance(value, Ref)
+                and value.name.startswith(_OPEN)
+                and typ != "delete"
+            ):
                 continue  # it is only in memory, or was counted when it was opened
             if not isinstance(text, str):
                 self.add(typ, "unknown", "", "partial")
@@ -1228,7 +1251,7 @@ class _Reader:
                 verbs = args.get(0, "method") or (UNKNOWN,)
                 method = str(verbs[0]).upper() if isinstance(verbs[0], str) else ""
             body = any(key in library.BODY for key in args.names) or args.more
-            if name in ("requests.post", "urllib.request.urlopen") and len(args.places) > place + 1:
+            if name.endswith((".post", ".urlopen", ".open")) and len(args.places) > place + 1:
                 body = True
             address = args.get(place, "url", "fullurl") or (UNKNOWN,)
             result = self.web(method, address, body, node)
@@ -1471,6 +1494,8 @@ class _Reader:
             "grep",
             "find",
         ):
+            if name == "find" and any(re.match(r"-(delete|exec|ok|fprint)", one) for one in texts):
+                self.target("delete", "path", (f"{rest[0] if rest else '.'}/{HOLE}",), node)
             self.target("read", "path", tuple(rest) or (".",), node, "partial")
         elif (
             name in ("cp", "mv", "copy", "move", "scp", "rsync")
@@ -1575,7 +1600,17 @@ class _Reader:
             flags = args.get(1, "flags") or (UNKNOWN,)
             reads = isinstance(flags[0], Ref) and flags[0].name == "os.O_RDONLY"
             return self.open(args.get(0, "path") or (UNKNOWN,), ("r" if reads else "r+",), node)
-        return self.open(args.get(0, "file") or (UNKNOWN,), args.get(1, "mode"), node)
+        path = args.get(0, "file", "name", "filename", "path") or (UNKNOWN,)
+        self.open(path, args.get(1, "mode"), node)
+        return (Ref("open()" if name in ("open", "io.FileIO") else name + "()", args),)
+
+    def do_text(self, name: str, args: Args, node: Any) -> Values:
+        """timeit.timeit("...") and others that run a text as code"""
+        for one in args.get(0, "stmt", "source", "code", "statement") or ():
+            if isinstance(one, str | bytes | Unknown):
+                self.evaluate(one, Scope({}), node)
+        self.callbacks(args, node)
+        return (Ref(name + "()", args),)
 
     def do_path(self, name: str, args: Args, node: Any) -> Values:
         parts = [tuple(map(_path, one)) for one in args.places] or [(".",)]
@@ -1713,6 +1748,8 @@ class _Reader:
         return (UNKNOWN,) if safe else self.do_loads(name, args, node)
 
     def do_type(self, name: str, args: Args, node: Any) -> Values:
+        if len(args.places) > 1:
+            self.callbacks(args, node)
         return _choices(
             one.kind if isinstance(one, Instance) else UNKNOWN for one in args.get(0) or (UNKNOWN,)
         )
@@ -1790,6 +1827,23 @@ class _Reader:
 _SPECIAL = {
     "open": "open",
     "os.open": "open",
+    "io.FileIO": "open",
+    "zipfile.ZipFile": "open",
+    "tarfile.open": "open",
+    "gzip.open": "open",
+    "bz2.open": "open",
+    "lzma.open": "open",
+    "timeit.timeit": "text",
+    "timeit.repeat": "text",
+    "timeit.Timer": "text",
+    "cProfile.run": "text",
+    "profile.run": "text",
+    "pdb.run": "text",
+    "types.FunctionType": "text",
+    "code.InteractiveInterpreter().runsource": "text",
+    "code.InteractiveInterpreter().runcode": "text",
+    "code.InteractiveConsole().runsource": "text",
+    "code.InteractiveConsole().push": "text",
     "pathlib.Path": "path",
     "pathlib.Path.home": "folder",
     "pathlib.Path.cwd": "folder",
