@@ -29,7 +29,7 @@ const (
 
 const (
 	maxTableWork = 5_000_000 // names compared with rules
-	maxNamed     = 100       // texts in the input of a tool that are read as paths
+	maxNamed     = 500       // texts in the input of a tool that are read as paths
 	maxEntries   = 1000      // of a folder that is copied
 	maxBelow     = 100       // marks inside a folder that are looked at one by one
 )
@@ -121,6 +121,9 @@ func (e *Edge) markedIn(now *rules, tool contracts.Tool) []contracts.Effect {
 				found = append(found, one)
 			}
 		}
+	}
+	if len(words) > maxInputs {
+		found = append(found, e.anything(now, "a command with too many words", len(words)))
 	}
 	return found
 }
@@ -308,10 +311,12 @@ func (e *Edge) named(now *rules, agent contracts.Agent, tool contracts.Tool, wor
 	// The input was checked as strict JSON before, so this cannot fail half way.
 	_ = eachString(tool.Input, func(text string) {
 		text = strings.TrimPrefix(text, "file://")
-		if text == "" || len(text) > maxInputPath || strings.ContainsAny(text, "\r\n") || count == maxNamed {
+		if text == "" || len(text) > maxInputPath || strings.ContainsAny(text, "\r\n") {
 			return
 		}
-		count++
+		if count++; count > maxNamed {
+			return
+		}
 		if rest := relative(text); tool.Cwd == nil && rest != "" {
 			found = append(found, e.unplaced(now, agent, tool, rest, words))
 			return
@@ -322,7 +327,21 @@ func (e *Edge) named(now *rules, agent contracts.Agent, tool contracts.Tool, wor
 			}
 		}
 	})
+	if count > maxNamed {
+		found = append(found, name{Effect: e.anything(now, "an input with too many texts", count)})
+	}
 	return found
+}
+
+// anything is for an input that is too long to look at every name. It counts as
+// reading every place that has a label.
+func (e *Edge) anything(now *rules, what string, count int) contracts.Effect {
+	e.log.Warn("not every name was looked at", "in", what, "count", count)
+	labels := e.store.AllLabels(e.clock())
+	for _, rule := range now.files.PathLabels {
+		labels = union(labels, []string{rule.Label})
+	}
+	return contracts.Effect{Type: "read", Target: contracts.Target{Kind: "record", Value: what, Labels: labels}, Certainty: "partial"}
 }
 
 var (
@@ -473,10 +492,11 @@ func (e *Edge) marksFor(now *rules, agent contracts.Agent, tool contracts.Tool, 
 	add := func(place string, labels, has []string) {
 		// A rule gives its label by itself.
 		byRule := without(has, e.store.LabelsAt(place, e.clock()))
-		if labels = without(labels, byRule); len(labels) > 0 && len(marks) < maxEntries {
+		if labels = without(labels, byRule); len(labels) > 0 {
 			marks = append(marks, store.Mark{Path: place, Labels: labels})
 		}
 	}
+	room := maxEntries // for names that are only on the disk. Those in the action have limits already
 	for _, effect := range effects {
 		if effect.Type != "write" || effect.Target.Kind != "path" {
 			continue
@@ -488,6 +508,11 @@ func (e *Edge) marksFor(now *rules, agent contracts.Agent, tool contracts.Tool, 
 				continue // a new folder, or a tool that keeps its own files there
 			}
 			inside := landing(place, effects)
+			if len(inside) > room {
+				e.log.Warn("too many files were copied, so the whole folder is marked", "count", len(inside))
+				inside = nil
+			}
+			room -= len(inside)
 			for _, one := range inside {
 				add(one, copied, has)
 			}
@@ -591,9 +616,14 @@ func (e *Edge) startsAgents(action contracts.Action, effects []contracts.Effect)
 			return effect.Type == "execute" && effect.Target.Value == name
 		})
 		one := starting{action.Session.ID, action.ActionID, connector, e.clock().Add(startTime)}
-		if runs && len(e.starting) < maxStarting {
-			e.starting = append(e.starting, one)
+		if !runs {
+			continue
 		}
+		if len(e.starting) >= maxStarting {
+			e.log.Warn("too many agents start at once, so the oldest start is forgotten", "count", len(e.starting))
+			e.starting = e.starting[1:]
+		}
+		e.starting = append(e.starting, one)
 	}
 }
 

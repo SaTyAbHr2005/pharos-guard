@@ -224,7 +224,7 @@ The set used for a decision is **the session's labels plus the labels of everyth
 | A session with `confidential`, `personal_data` or `secret` writes a file | These labels, but not `untrusted_content` |
 | A copy into a folder that exists | The names that the files get there. When they are not known, the whole folder |
 
-- A mark holds the path, encrypted, and never the content. It ends 90 days after the last time that it was set. There are at most 10,000. With more, the oldest ones go, and the log says so.
+- A mark holds the path, encrypted, and never the content. It ends 90 days after the last time that it was set. There are at most 10,000. With more, the oldest ones go, and the log says so. When one action copies more than 1,000 files into folders, the whole folder gets the mark, and the log says so as well.
 - A mark is only added. Deleting the file or writing it again does not take it away.
 - When a command starts a program that Pharos does not know, every marked file that the command names counts as read.
 - A program that writes a file without saying so in its command, and a change outside of an agent, are not seen.

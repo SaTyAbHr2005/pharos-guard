@@ -70,6 +70,19 @@ func (s *Store) HasMarks() bool {
 	return len(s.marks.byPath) > 0
 }
 
+// AllLabels returns the labels of all marks together.
+func (s *Store) AllLabels(now time.Time) []string {
+	s.marks.RLock()
+	defer s.marks.RUnlock()
+	var bits int64
+	for _, one := range s.marks.byPath {
+		if one.until > now.Unix() {
+			bits |= one.labels
+		}
+	}
+	return labelNames(bits)
+}
+
 // MarksBelow returns the marks inside a folder, sorted by path.
 func (s *Store) MarksBelow(folder string, now time.Time) []Mark {
 	folder = strings.TrimSuffix(folder, "/") + "/"

@@ -231,6 +231,32 @@ func TestWhatAToolCarriesOut(t *testing.T) {
 	}
 }
 
+// The last file of a large copy must not be free because there are so many.
+func TestALargeCopy(t *testing.T) {
+	s, folder := start(t, nil), project(t)
+	for _, part := range []string{"a", "b"} {
+		if err := os.Mkdir(filepath.Join(folder, "hr", part), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for i := range 600 {
+			if err := os.WriteFile(filepath.Join(folder, "hr", part, part+strconv.Itoa(i)+".csv"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	s.decide(t, at(folder, bash(t, newID(t, "ses"), "cp -r hr/a hr/b hr/pay.csv out/")))
+	for _, name := range []string{"out/pay.csv", "out/a/a1.csv", "out/b"} {
+		session := newID(t, "ses")
+		s.decide(t, at(folder, bash(t, session, "cat "+name)))
+		if got := s.labelsOf(t, session); !slices.Equal(got, []string{"confidential"}) {
+			t.Errorf("%s has %q", name, got)
+		}
+	}
+	if !strings.Contains(s.log.String(), "too many files") || strings.Contains(s.log.String(), "pay.csv") {
+		t.Errorf("the log says %s", s.log)
+	}
+}
+
 func TestMarksEnd(t *testing.T) {
 	s, folder := start(t, nil), project(t)
 	s.decide(t, at(folder, bash(t, newID(t, "ses"), "cp hr/pay.csv notes.txt")))
