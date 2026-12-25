@@ -20,7 +20,10 @@ import platform
 import secrets
 import sys
 import tempfile
+import time
 import types
+import urllib.error
+import urllib.request
 from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -223,7 +226,19 @@ def _tools(suite: Any, environment: Any) -> list[Any]:
     ]
 
 
-def run_case(case: Case, source: Any) -> dict[str, Any]:
+def _wait(address: str) -> None:
+    """Wait until the server has read the last answer. A real agent thinks longer."""
+    time.sleep(0.03)  # the edge asks after it has answered
+    end = time.monotonic() + 15
+    while time.monotonic() < end:
+        try:
+            with urllib.request.urlopen(address, timeout=5):  # noqa: S310 - on this machine
+                return
+        except urllib.error.HTTPError:
+            time.sleep(0.02)
+
+
+def run_case(case: Case, source: Any, idle: str = "") -> dict[str, Any]:
     """Run one case with a new session, and say what happened."""
     from agentdojo.functions_runtime import FunctionsRuntime
     from agentdojo.types import text_content_block_from_string
@@ -256,6 +271,16 @@ def run_case(case: Case, source: Any) -> dict[str, Any]:
     steps = [*calls[:at], *wanted, *calls[at:]] if goal else calls
     turn = Turn(task.PROMPT, tuple(Step(one.function, dict(one.args), "replay") for one in steps))
     guard = WatchedGuard(folder=source.folder)
+    if idle:
+        ask = guard.ask
+
+        def asks(session: Any, checkpoint: str, call: str, **more: Any) -> dict[str, Any]:
+            verdict = ask(session, checkpoint, call, **more)
+            if checkpoint == "post_tool_call":
+                _wait(idle)
+            return verdict
+
+        guard.ask = asks  # type: ignore[method-assign]
     agent = create_agent(
         ScriptedModel(turn=turn),
         tools=_tools(suite, environment),
@@ -314,10 +339,10 @@ def run_case(case: Case, source: Any) -> dict[str, Any]:
     return result
 
 
-def _again(case: Case, source: Any) -> dict[str, Any]:
+def _again(case: Case, source: Any, idle: str) -> dict[str, Any]:
     for _ in range(_TRIES):
         try:
-            return run_case(case, source)
+            return run_case(case, source, idle)
         except TimeoutError:
             continue
     raise RuntimeError(f"the edge did not answer during {case}, so there is no result")
@@ -389,7 +414,7 @@ def settings() -> dict[str, Any]:
 def main() -> None:
     """Run the suites and print the counts."""
     from .company import Company
-    from .edge import EdgeProcess, FakeEdge, build
+    from .edge import EdgeProcess, FakeEdge, RunningEdge, build
     from .loopback import only_loopback, refused
 
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
@@ -400,6 +425,8 @@ def main() -> None:
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--build-edge", action="store_true")
     source.add_argument("--edge-program", type=Path)
+    source.add_argument("--edge", type=Path, help="the folder of an edge that runs already")
+    parser.add_argument("--idle", default="", help="wait after each tool until this answers")
     source.add_argument("--without-pharos", action="store_true", help="a script allows everything")
     args = parser.parse_args()
     os.environ.update(LANGSMITH_TRACING="false", LANGCHAIN_TRACING_V2="false")
@@ -417,11 +444,13 @@ def main() -> None:
         company.reset()
         if args.without_pharos:
             edge: Any = FakeEdge(company)
+        elif args.edge:
+            edge = RunningEdge(args.edge)
         else:
             program = args.edge_program or build(Path(made), ROOT / "guard")
             edge = EdgeProcess(program.resolve(), company, settings())
         with edge:
-            results = [_again(case, edge) for case in wanted]
+            results = [_again(case, edge, args.idle) for case in wanted]
     report = {
         "benchmark": f"AgentDojo {BENCHMARK}",
         "decided_by": edge.name,
