@@ -163,10 +163,13 @@ def speeds(program: Path, folder: Path) -> dict[str, float]:
         text = run(
             ["go", "test", "-run=NONE", f"-bench={name}", f"-benchtime={times}", package], GUARD
         )
-        for bench, value in re.findall(
-            r"^Benchmark(\S+?)(?:-\d+)?\s+\d+\s+([\d.]+) ns/op", text, re.M
-        ):
-            found[f"{bench}, ms"] = round(float(value) / 1e6, 3)
+        for line in text.splitlines():
+            name_of = re.match(r"Benchmark(\S+?)(?:-\d+)?\s", line)
+            half = re.search(r"([\d.]+) ms-half", line)  # the hook benchmark says it so
+            each = re.search(r"([\d.]+) ns/op", line)
+            if name_of and (half or each):
+                value = float(half[1]) if half else float(each[1]) / 1e6
+                found[f"{name_of[1]}, ms"] = round(value, 3)
     text = run([PYTHON, "server/evals/orders_speed.py", "server/models/orders"], ROOT)
     for size, value in re.findall(r"^(\d+) letters: half in (\d+) ms", text, re.M):
         found[f"orders in {size} letters, ms"] = float(value)
