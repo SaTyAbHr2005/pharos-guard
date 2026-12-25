@@ -663,7 +663,7 @@ def action_hash(action: Action, files: dict[str, str]) -> str:
     if not all(re.fullmatch("sha256:[0-9a-f]{64}", value) for value in files.values()):
         raise ContractError("a file has no valid hash")
     parts = {
-        "hash_version": 1,
+        "hash_version": 2,
         "tenant_id": action.tenant_id,
         "user_id": action.actor.user_id,
         "agent_product": action.agent.product,
@@ -672,6 +672,12 @@ def action_hash(action: Action, files: dict[str, str]) -> str:
         "mcp_server": tool.mcp_server,
         "tool_input": tool.input,
         "cwd": tool.cwd,
+        # What a developer says about a function decides what Pharos asks.
+        "declared": tool.declared
+        and {
+            "effects": sorted(set(tool.declared.effects)),
+            "labels": sorted(set(tool.declared.labels)),
+        },
         "files": files,
     }
     try:

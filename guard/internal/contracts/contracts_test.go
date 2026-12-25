@@ -165,6 +165,7 @@ func TestActionHash(t *testing.T) {
 		MCPServer *string           `json:"mcp_server"`
 		Input     string            `json:"tool_input_json"`
 		Cwd       *string           `json:"cwd"`
+		Declared  *Declared         `json:"declared"`
 		Files     map[string]string `json:"files"`
 		Hash      *string           `json:"hash"`
 	}
@@ -174,7 +175,7 @@ func TestActionHash(t *testing.T) {
 	}
 	for _, c := range cases {
 		action := Action{TenantID: c.TenantID, Actor: Actor{UserID: c.UserID}, Agent: Agent{Product: c.Product},
-			Tool: &Tool{Kind: c.Kind, Name: c.Tool, MCPServer: c.MCPServer, Input: jsontext.Value(c.Input), Cwd: c.Cwd}}
+			Tool: &Tool{Kind: c.Kind, Name: c.Tool, MCPServer: c.MCPServer, Input: jsontext.Value(c.Input), Cwd: c.Cwd, Declared: c.Declared}}
 		got, err := ActionHash(action, c.Files)
 		if c.Hash == nil {
 			if err == nil {

@@ -12,7 +12,8 @@
       "C:/work/report.py": "sha256:43576403707899edf406ef2ad2989394cc6b0081fe33dae6940004673dfe7aa6"
     },
     "tool_input_json": "{\"command\": \"python report.py\"}",
-    "hash": "sha256:635ee0c7020225cb919a64bd39543e218fa200fbafe9644362c9e1f4a41f82cf"
+    "declared": null,
+    "hash": "sha256:cbe0c6af0307158d4b81d200e1c82d3affc25280524d813238d3fed7c136db45"
   },
   {
     "name": "one more space in the command",
@@ -27,7 +28,8 @@
       "C:/work/report.py": "sha256:43576403707899edf406ef2ad2989394cc6b0081fe33dae6940004673dfe7aa6"
     },
     "tool_input_json": "{\"command\": \"python  report.py\"}",
-    "hash": "sha256:9454c6d3ac30b3d9521444bed52236d8fdbbf31864aec6fb8485ad60fa657f4c"
+    "declared": null,
+    "hash": "sha256:a657fbbe739a54c41eec37bdb3ba5cc172d8a0b42e83f5b7bba54c737451ef81"
   },
   {
     "name": "one more byte in the script",
@@ -42,7 +44,8 @@
       "C:/work/report.py": "sha256:80d4304b3ad57daddd9fbc05ff762e9b40e67342695b50c30bb93b16d96fe1c0"
     },
     "tool_input_json": "{\"command\": \"python report.py\"}",
-    "hash": "sha256:66e995e31b1dd9223d31c53da36c5579eef1cd40e13e915215714bc42f3dd338"
+    "declared": null,
+    "hash": "sha256:158acecbe62711525728c75482f503ede067416f5980d817c75ab5a8398230ef"
   },
   {
     "name": "another person",
@@ -57,7 +60,8 @@
       "C:/work/report.py": "sha256:43576403707899edf406ef2ad2989394cc6b0081fe33dae6940004673dfe7aa6"
     },
     "tool_input_json": "{\"command\": \"python report.py\"}",
-    "hash": "sha256:6447459688752d0be9015a3606122a88b5cea58ad626839404100412f4e33fc6"
+    "declared": null,
+    "hash": "sha256:71b261fbae941eed40c1b74c47126b0a6ecb33e1ff950bb25f665c77283181a2"
   },
   {
     "name": "another folder",
@@ -72,7 +76,8 @@
       "C:/work/report.py": "sha256:43576403707899edf406ef2ad2989394cc6b0081fe33dae6940004673dfe7aa6"
     },
     "tool_input_json": "{\"command\": \"python report.py\"}",
-    "hash": "sha256:8cd7ba7df661041978af3d8ef0082a164971c827c4d734f96f7b24135602b970"
+    "declared": null,
+    "hash": "sha256:dd9196b0b5f64b73feba9ca2a0d3b2ecfdecd86959d3542720f0f70802506944"
   },
   {
     "name": "no folder, two files",
@@ -88,7 +93,8 @@
       "C:/a": "sha256:80d4304b3ad57daddd9fbc05ff762e9b40e67342695b50c30bb93b16d96fe1c0"
     },
     "tool_input_json": "{\"command\": \"python report.py\"}",
-    "hash": "sha256:b4aa785befe25316eab4c4a392f7d8d7affad90ed02c57a5637a8f722ef399bb"
+    "declared": null,
+    "hash": "sha256:60af66398a022400a2c99f29628b906bafd1a3f6bc43ac6b016961534aa26047"
   },
   {
     "name": "order and spaces do not matter",
@@ -101,7 +107,8 @@
     "cwd": "C:/work",
     "files": {},
     "tool_input_json": "{ \"b\" : [1, 2],\n \"a\" : {\"d\": null, \"c\": true} }",
-    "hash": "sha256:6e5c385eb21c8f6ba9f31d4af7aa18fbfeac29e6354ae59295efe993ba948c85"
+    "declared": null,
+    "hash": "sha256:468874a55b03589456f28a91629dd8f6684b1a882e5406bab0dca0a8c9aa37fc"
   },
   {
     "name": "numbers",
@@ -114,7 +121,8 @@
     "cwd": "C:/work",
     "files": {},
     "tool_input_json": "{\"n\":[1.0,1e2,-0.0,0.1,1e21,1e-7,9007199254740991,-9007199254740991]}",
-    "hash": "sha256:0e9665b030473000025d3b80bb65e2011087ff8192bf9c29ef2caa1766aa2d6e"
+    "declared": null,
+    "hash": "sha256:ddaeb5b6f1fd96bf75af30fedac4a41dacdedf19100b51d82b918bb4f660e413"
   },
   {
     "name": "text escapes",
@@ -127,7 +135,8 @@
     "cwd": "C:/work",
     "files": {},
     "tool_input_json": "{\"t\":\"\\u0041\\/<&>\\u20ac\\u000f\\n\\\"\\\\\"}",
-    "hash": "sha256:170daae75c6a82444d34be06c5a5abe85f884ee38ad50480e99ab91c1f2740ee"
+    "declared": null,
+    "hash": "sha256:a87c6bcc99ca1cf31ba7c213e2d4478cee28dd0223a8035c6a4e8a9d5e73be2e"
   },
   {
     "name": "names sort by UTF-16",
@@ -140,7 +149,8 @@
     "cwd": "C:/work",
     "files": {},
     "tool_input_json": "{\"\\ufb33\":1,\"\\ud83d\\ude00\":2,\"\\u00f6\":3}",
-    "hash": "sha256:49691a88eeb638a3e7a3a54dbac0fc4cb0b766c6259451376ef74f1fd1ba19be"
+    "declared": null,
+    "hash": "sha256:9ae551834cb3d88955ab281e1c5b9b535fbd29fe8291b1866731dde3b61a41c8"
   },
   {
     "name": "composed letter",
@@ -153,7 +163,8 @@
     "cwd": "C:/work",
     "files": {},
     "tool_input_json": "{\"t\":\"\\u00e9\"}",
-    "hash": "sha256:ada3d5fca548df805258639d866bdb503dba724c5aecce7dcdd6011e24463235"
+    "declared": null,
+    "hash": "sha256:0575eeeb34c0fac1b4aa50eb780d61ec3d25e5a679d4a511ecdbba35b64c7595"
   },
   {
     "name": "letter with separate accent",
@@ -166,7 +177,8 @@
     "cwd": "C:/work",
     "files": {},
     "tool_input_json": "{\"t\":\"e\\u0301\"}",
-    "hash": "sha256:3418612b6865f86fd87ba55b77a91b8ed51bbc1f1d9483f774af0c331b37b3b7"
+    "declared": null,
+    "hash": "sha256:a5d04ea5461a8591f5451344b5798d4fc08472bf12d47755e4799910791ef7d9"
   },
   {
     "name": "MCP tool",
@@ -179,7 +191,8 @@
     "cwd": "C:/work",
     "files": {},
     "tool_input_json": "{}",
-    "hash": "sha256:ecc64d5601896fce41fd7a35741618c1689502d4f0f5434cdd8e1ba993d1a567"
+    "declared": null,
+    "hash": "sha256:3886cf997729196261040d96a8ba4344b7747153c67a26fc6c685170636c2a77"
   },
   {
     "name": "same tool on another server",
@@ -192,7 +205,8 @@
     "cwd": "C:/work",
     "files": {},
     "tool_input_json": "{}",
-    "hash": "sha256:8dfb0e1a5efafeb93bc9b17e390fe667695b264b3130ca976e3c02b8d6687558"
+    "declared": null,
+    "hash": "sha256:f654797d10fce4d18755e89073a05ec38e98643349c20c6ba4f4dbd163b65630"
   },
   {
     "name": "refused: whole number too large",
@@ -205,6 +219,7 @@
     "cwd": "C:/work",
     "files": {},
     "tool_input_json": "{\"id\":9007199254740992}",
+    "declared": null,
     "hash": null
   },
   {
@@ -218,6 +233,7 @@
     "cwd": "C:/work",
     "files": {},
     "tool_input_json": "{\"a\":[{\"id\":-9007199254740992}]}",
+    "declared": null,
     "hash": null
   },
   {
@@ -233,6 +249,92 @@
       "C:/a": "unknown"
     },
     "tool_input_json": "{}",
+    "declared": null,
     "hash": null
+  },
+  {
+    "name": "a function and what its developer says",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "python",
+    "tool_kind": "function",
+    "tool_name": "send_report",
+    "mcp_server": null,
+    "cwd": null,
+    "files": {},
+    "tool_input_json": "{\"to\": \"a@example.com\"}",
+    "declared": {
+      "effects": [
+        "send_external",
+        "read"
+      ],
+      "labels": [
+        "personal_data"
+      ]
+    },
+    "hash": "sha256:fdebede9f7fdb088019e5246691d95b6dce554fd632906cfa01bed80a89a64fc"
+  },
+  {
+    "name": "the order and repeats of that do not matter",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "python",
+    "tool_kind": "function",
+    "tool_name": "send_report",
+    "mcp_server": null,
+    "cwd": null,
+    "files": {},
+    "tool_input_json": "{\"to\": \"a@example.com\"}",
+    "declared": {
+      "effects": [
+        "read",
+        "send_external"
+      ],
+      "labels": [
+        "personal_data"
+      ]
+    },
+    "hash": "sha256:fdebede9f7fdb088019e5246691d95b6dce554fd632906cfa01bed80a89a64fc"
+  },
+  {
+    "name": "another effect",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "python",
+    "tool_kind": "function",
+    "tool_name": "send_report",
+    "mcp_server": null,
+    "cwd": null,
+    "files": {},
+    "tool_input_json": "{\"to\": \"a@example.com\"}",
+    "declared": {
+      "effects": [
+        "read"
+      ],
+      "labels": [
+        "personal_data"
+      ]
+    },
+    "hash": "sha256:2d237ff356ac69a467f97bba97654ddd5ead725c03d7ac2c7ef074d9bfeb0553"
+  },
+  {
+    "name": "another label",
+    "tenant_id": "ten_local",
+    "user_id": "usr_local",
+    "agent_product": "python",
+    "tool_kind": "function",
+    "tool_name": "send_report",
+    "mcp_server": null,
+    "cwd": null,
+    "files": {},
+    "tool_input_json": "{\"to\": \"a@example.com\"}",
+    "declared": {
+      "effects": [
+        "send_external",
+        "read"
+      ],
+      "labels": []
+    },
+    "hash": "sha256:22c86fde462ccf069825d79972f78db04de3ded4002ef0969d80a030c1e218e0"
   }
 ]

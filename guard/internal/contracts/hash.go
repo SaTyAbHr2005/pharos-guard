@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -38,6 +39,12 @@ func ActionHash(action Action, files map[string]string) (string, error) {
 	if err := checkIntegers(action.Tool.Input); err != nil {
 		return "", err
 	}
+	var declared *Declared
+	if stated := action.Tool.Declared; stated != nil {
+		// What a developer says about a function decides what Pharos asks, so it is
+		// part of what somebody approves. The order means nothing.
+		declared = &Declared{Effects: inOrder(stated.Effects), Labels: inOrder(stated.Labels)}
+	}
 	data, err := json.Marshal(struct {
 		HashVersion  int               `json:"hash_version"`
 		TenantID     string            `json:"tenant_id"`
@@ -48,9 +55,10 @@ func ActionHash(action Action, files map[string]string) (string, error) {
 		MCPServer    *string           `json:"mcp_server"`
 		ToolInput    jsontext.Value    `json:"tool_input"`
 		Cwd          *string           `json:"cwd"`
+		Declared     *Declared         `json:"declared"`
 		Files        map[string]string `json:"files"`
-	}{1, action.TenantID, action.Actor.UserID, action.Agent.Product, action.Tool.Kind,
-		action.Tool.Name, action.Tool.MCPServer, action.Tool.Input, action.Tool.Cwd, files})
+	}{2, action.TenantID, action.Actor.UserID, action.Agent.Product, action.Tool.Kind,
+		action.Tool.Name, action.Tool.MCPServer, action.Tool.Input, action.Tool.Cwd, declared, files})
 	if err != nil {
 		return "", errors.New("the action cannot be written as JSON")
 	}
@@ -59,6 +67,12 @@ func ActionHash(action Action, files map[string]string) (string, error) {
 		return "", errors.New("the action cannot be written as canonical JSON")
 	}
 	return fmt.Sprintf("sha256:%x", sha256.Sum256(canonical)), nil
+}
+
+func inOrder(names []string) []string {
+	sorted := append([]string{}, names...)
+	slices.Sort(sorted)
+	return slices.Compact(sorted)
 }
 
 // checkIntegers refuses whole numbers that canonical JSON would round.

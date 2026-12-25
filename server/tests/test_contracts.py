@@ -189,7 +189,7 @@ def test_shared_action_hashes(case):
         "mcp_server": case["mcp_server"],
         "input": json.loads(case["tool_input_json"]),
         "cwd": case["cwd"],
-        "declared": None,
+        "declared": case["declared"],
     }
     action = contracts.decode(contracts.Action, json.dumps(message).encode())
     if case["hash"] is None:
