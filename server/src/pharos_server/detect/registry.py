@@ -7,7 +7,7 @@ from importlib.util import find_spec
 from .base import Detector
 
 # In this order. A module that is not written yet is left out.
-_MODULES = ("code", "sql", "hidden", "packages", "secrets", "personal", "documents", "injection")
+_MODULES = ("code", "sql", "hidden", "packages", "secrets", "personal", "documents")
 
 
 @cache

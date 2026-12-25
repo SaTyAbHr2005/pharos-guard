@@ -141,6 +141,7 @@ services:
       PHAROS_CLICKHOUSE_PASSWORD: ${PHAROS_CLICKHOUSE_READER_PASSWORD:?run scripts/dev.py}
       PHAROS_KEYS_FILE: /run/secrets/server_keys
       PHAROS_FINGERPRINT_SECRET: ${PHAROS_FINGERPRINT_SECRET:?run scripts/dev.py}
+      PHAROS_ORDERS_MODEL: /models/orders
     network_mode: "service:keycloak"
     # On Linux, only the person who made the key file can read it.
     user: ${PHAROS_USER:-10001}

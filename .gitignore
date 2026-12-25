@@ -20,6 +20,9 @@ dist/
 *.out
 /guard/bin/
 
+# A model, see scripts/get_model.py
+/server/models/
+
 # Node
 node_modules/
 .next/

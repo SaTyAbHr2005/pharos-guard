@@ -104,6 +104,8 @@ def environment(part: str) -> dict[str, str]:
         return found | {"PHAROS_DATABASE_OWNER_URL": address, "PHAROS_POSTGRES_APP_PASSWORD": app}
     if part == "api":
         found["PHAROS_FINGERPRINT_SECRET"] = made["PHAROS_FINGERPRINT_SECRET"]
+        if (model := ROOT / "server/models/orders").joinpath("model.onnx").exists():
+            found["PHAROS_ORDERS_MODEL"] = str(model)  # see scripts/get_model.py
     return found | {"PHAROS_DATABASE_URL": address}
 
 

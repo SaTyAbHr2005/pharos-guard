@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from ..database import Database
-from ..detect.service import DetectorService
+from ..detect.service import DetectorService, orders_service
 from ..envelopes import ServerKeys, read_keys
 from ..files import Files
 from ..history import History, HistoryError
@@ -35,6 +35,7 @@ class Services:
     def __init__(self, settings: Settings, keys: ServerKeys) -> None:
         self.keys = keys
         self.detectors = DetectorService()
+        self.orders = orders_service(settings.orders_model) if settings.orders_model else None
         self.database = Database(settings.database_url)
         self.files = Files(self.database, settings.fingerprint_secret)
         self.queue = Queue(settings.nats_url, settings.nats_user, settings.nats_password)
@@ -47,6 +48,8 @@ class Services:
     async def close(self) -> None:
         """Close every connection."""
         await self.detectors.close()
+        if self.orders:
+            await self.orders.close()
         await self.queue.close()
         await self.history.close()
         await self._web.aclose()
@@ -65,6 +68,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await services.database.open()
         try:
             services.detectors.start()
+            if services.orders:
+                services.orders.start()
             yield
         finally:
             await services.close()

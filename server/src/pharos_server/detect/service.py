@@ -41,6 +41,7 @@ _MAX_ITEMS = 1000
 _MAX_SIZE = 900_000  # bytes of findings and effects. The whole answer may have 1 MiB
 _SEVERITY = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 _COMMAND = (sys.executable, "-P", "-m", "pharos_server.detect.worker")
+ORDERS_TIME = 8.0  # seconds. Nobody waits for this answer
 
 
 class BusyError(Exception):
@@ -274,9 +275,10 @@ class DetectorService:
         answer_time: float = ANSWER_TIME,
         longest: float = LONGEST_TIME,
         memory: int = MEMORY,
+        more: Sequence[str] = (),
     ) -> None:
         self.longest = longest
-        self._command = [*command, str(memory)]
+        self._command = [*command, str(memory), *more]
         self._answer_time = answer_time
         self._workers = [_Worker(self) for _ in range(workers)]
         # One device can never have all of them, except when there is only one.
@@ -392,6 +394,13 @@ class DetectorService:
             self._loop.call_soon_threadsafe(what)  # type: ignore[union-attr]
         except RuntimeError:
             pass  # the server is closing, and its event loop with it
+
+
+def orders_service(model: str) -> DetectorService:
+    """Return the service that looks for orders to an agent, with the model in this folder."""
+    command = (sys.executable, "-P", "-m", "pharos_server.detect.orders")
+    longest = ORDERS_TIME + 2
+    return DetectorService(command, 1, ORDERS_TIME, longest, more=(model,))
 
 
 def _less(counts: Counter[str], name: str) -> None:

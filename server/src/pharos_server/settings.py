@@ -31,6 +31,8 @@ class Settings:
     # Behind the fingerprints of registered files. Not the one in the keys file, because
     # devices get a key that is made from that one.
     fingerprint_secret: str = field(default="", repr=False)
+    # The folder of the model for orders in a text. Without it nobody looks for them.
+    orders_model: str = ""
 
     def need(self, *names: str) -> "Settings":
         """Stop when one of these is empty."""
