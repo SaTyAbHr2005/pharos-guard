@@ -2,8 +2,10 @@
 
 What they look at is written by an agent, and it can make a parser hang, eat memory
 or crash. So they run in a process of their own, which service.py can end. It gets no
-passwords, and once it has loaded the detectors it cannot start programs, use the
-network or write files.
+passwords. Once it has loaded the detectors, Python itself refuses to start programs, to
+use the network, to load C libraries, to write files and to open SQLite databases. That
+stops a mistake in a detector. A library written in C that opens a file by itself, or
+somebody who has taken over the process, is not stopped by it.
 
 Messages go through stdin and stdout: four bytes with the length, then JSON. The API
 never reads anything else from here, so a hacked worker cannot make it run code.
@@ -30,7 +32,10 @@ _NOT_ALLOWED = (
     "subprocess.", "os.system", "os.exec", "os.spawn", "os.posix_spawn", "os.startfile",
     "os.fork", "pty.", "socket.connect", "socket.bind", "socket.sendto", "socket.getaddrinfo",
     "socket.gethostby", "os.remove", "os.rename", "os.rmdir", "os.mkdir", "os.link",
-    "os.symlink", "os.truncate", "os.chmod", "os.kill", "shutil.", "winreg.", "webbrowser.",
+    "os.symlink", "os.truncate", "os.chmod", "os.chown", "os.utime", "os.setxattr",
+    "os.removexattr", "os.putenv", "os.unsetenv", "os.kill", "shutil.", "winreg.", "webbrowser.",
+    "sqlite3.", "socket.sendmsg", "_winapi.Create", "signal.pthread_kill", "syslog.", "fcntl.",
+    "msvcrt.", "os.add_dll_directory",
 )  # fmt: skip
 _WRITING = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
 
@@ -71,9 +76,12 @@ def read_frame(source: BinaryIO) -> Any:
         raise ValueError("a message is broken") from None
 
 
+_sealed: list[bool] = []  # filled when the memory limit is set, which needs a C library
+
+
 def _refuse(event: str, details: tuple[Any, ...]) -> None:
     writes = event == "open" and isinstance(details[2], int) and details[2] & _WRITING
-    if writes or event.startswith(_NOT_ALLOWED):
+    if writes or event.startswith(_NOT_ALLOWED) or (_sealed and event == "ctypes.dlopen"):
         raise PermissionError("a detector may only look")
 
 
@@ -124,6 +132,7 @@ def _serve(
             for kind in sorted(one.kinds):
                 _look(one, Part("", kind, "select 1"))  # type: ignore[arg-type]
         limit_memory(more)
+        _sealed.append(True)
     except Exception as problem:  # noqa: BLE001 - its text could hold anything
         write_frame(to, {"failed": type(problem).__name__})
         return

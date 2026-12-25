@@ -39,6 +39,8 @@ def test_examples(example):
         # What is only partly known
         ("import os\nos.remove('hr/' + input())", {"delete hr/* partial"}),
         ("import os\nos.remove(input())", {"delete ? partial"}),
+        ("import os, glob\nfor f in glob.glob(input()):\n    os.remove(f)", {"read ? partial", "delete ? partial"}),
+        ("import os\nfor d, _, f in os.walk(input()):\n    os.rmdir(d)", {"read ? partial", "delete ? partial"}),
         ("import os\nos.remove('/' + input())", {"delete ? partial"}),
         (
             "import os\np = 'a' if input() else 'b'\nos.remove(p)",
@@ -74,6 +76,9 @@ def test_examples(example):
         ("import pandas as pd\npd.read_csv('a').to_csv('b')", {"read a", "write b"}),
         ("import pandas as pd\npd.read_csv('https://x.example/a')", {"fetch_external x.example"}),
         ("import os\nprint(os.environ['A'], os.getenv('B'))", {"read environment"}),
+        ("import os\nos.remove(b'a'.casefold() or 'x')", {"delete ? partial", "delete x"}),
+        ("from ctypes import *\nprint(c_int(1))\nif 0:\n    raise ValueError('a')", {"read memory"}),
+        ("import _json, _thread\n_json.scanstring('a', 1)\n_thread.allocate_lock()", {"read memory"}),
         # The web
         (
             "import requests\nrequests.get('https://x.example/a?b=c')",
@@ -97,7 +102,7 @@ def test_examples(example):
         ),
         # Programs
         ("import subprocess as s\ns.run('cat a > b', shell=True)", {"read a partial", "write b"}),
-        ("import subprocess as s\ns.run(['curl', '-d', '@a', 'https://x.example'])", {"fetch_external x.example", "send_external x.example"}),
+        ("import subprocess as s\ns.run(['curl', '-d', '@a', 'https://x.example'])", {"read a", "fetch_external x.example", "send_external x.example"}),
         ("import subprocess as s, sys\ns.run([sys.executable, '-c', 'open(\"a\", \"w\")'])", {"write a"}),
         ("import subprocess as s\ns.run(['bash', '-c', 'rm a'])", {"delete a"}),
         ("import subprocess as s\ns.run(input())", {"execute ? partial"}),

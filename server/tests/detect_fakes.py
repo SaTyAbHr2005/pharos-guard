@@ -3,6 +3,7 @@
 import ctypes
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import time
@@ -107,6 +108,9 @@ FAKES = (
     Fake("name", tries(lambda rest: socket.getaddrinfo(rest, 80))),
     Fake("writes", tries(lambda rest: Path(rest).write_text("x", encoding="utf-8"))),
     Fake("removes", tries(os.remove)),
+    Fake("sqlite", tries(lambda rest: sqlite3.connect(rest).execute("CREATE TABLE a (b)"))),
+    Fake("library", tries(lambda rest: ctypes.CDLL(rest))),
+    Fake("times", tries(lambda rest: os.utime(rest, (0, 0)))),
     Fake("many", many),
     Fake("wide", wide),
     Fake("outside", lambda rest: Report([Found("secret", "low", 1, "far", 5, 5000)])),

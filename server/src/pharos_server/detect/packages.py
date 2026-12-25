@@ -63,6 +63,9 @@ def commands(text: str, powershell: bool = False) -> Iterator[list[Word]]:
         elif sign in "'\"":
             start = start if open_word else place
             quote, open_word = sign, True
+        elif sign == "&" and _joins(text, place):  # 2>&1 is no end of a command
+            start = start if open_word else place
+            now, open_word = now + sign, True
         elif sign in " \t\r\n;|&(){}`" or (sign == "#" and not open_word):
             if open_word:
                 words.append(Word(now, start, place, fixed))
@@ -79,6 +82,11 @@ def commands(text: str, powershell: bool = False) -> Iterator[list[Word]]:
             fixed = fixed and sign != "$"
             now += sign
         place += 1
+
+
+def _joins(text: str, place: int) -> bool:
+    """Whether this & belongs to a file, as in 2>&1 and &>a"""
+    return text[place - 1 : place] in (">", "<") or text[place + 1 : place + 2] == ">"
 
 
 # Installs
@@ -115,7 +123,18 @@ _SOURCES = {
     "-i", "--index-url", "--extra-index-url", "--index", "--default-index", "--trusted-host",
     "--registry", "--source", "-s", "--repository", "--allow-insecure-host", "--git",
 }  # fmt: skip
-_WRAPPERS = {"sudo", "doas", "env", "command", "nohup", "time", "exec", "xargs", "nice", "start"}
+# Programs that start the one behind them, and their options that take a word of their own
+_WRAPPERS = {
+    "sudo": "ughpCrtUDRT", "doas": "uC", "env": "uCS", "command": "", "nohup": "", "time": "fo",
+    "exec": "a", "xargs": "ILnPsdEa", "nice": "n", "ionice": "cnp", "timeout": "ks",
+    "stdbuf": "ioe",
+    "setsid": "", "chrt": "TPD", "taskset": "", "builtin": "", "unbuffer": "", "start": "",
+    "ssh": "bcDEeFIiJLlmOopQRSWw", "watch": "n", "strace": "eopsu", "busybox": "", "toybox": "",
+    "chroot": "", "flock": "wE", "script": "c", "su": "cs", "runuser": "ucg",
+}  # fmt: skip
+# How many more words stand before the program, such as the time of timeout
+_WRAPPER_WORDS = {"timeout": 1, "ssh": 1, "chrt": 1, "taskset": 1, "chroot": 1, "flock": 1}
+_KEYWORDS = {"then", "do", "else", "elif", "!", "if", "while", "until"}
 _SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd"}
 _PIP = re.compile(r"(pip|pipx|easy_install)[0-9.]*")
 _PYTHON = re.compile(r"(python|pypy|pythonw|py)[0-9.]*")
@@ -125,7 +144,7 @@ _RUN = {"exec", "x", "dlx", "create", "init"}
 
 def find_install(words: list[Word]) -> Install | None:
     """Say what this command installs, or None."""
-    words = _unwrap(words)
+    words = unwrap(words)
     if not words:
         return None
     name, rest = _program(words[0].text), words[1:]
@@ -182,17 +201,22 @@ def find_install(words: list[Word]) -> Install | None:
     return None
 
 
-def _unwrap(words: list[Word]) -> list[Word]:
-    """Leave out what stands before the program."""
+def unwrap(words: list[Word]) -> list[Word]:
+    """Leave out what stands before the program: sudo -u a timeout 5 pip"""
     while words:
         text = words[0].text
-        if re.match(r"[A-Za-z_]\w*=", text) or text in ("then", "do", "else", "!", "if", "while"):
+        name = _program(text)
+        if re.match(r"[A-Za-z_]\w*=", text) or text in _KEYWORDS:
             words = words[1:]
-        elif _program(text) in _WRAPPERS:
+        elif name in _WRAPPERS and len(words) > 1:
             words = words[1:]
-            while words and words[0].text.startswith("-"):
-                takes_one = words[0].text in ("-u", "-g", "-n", "-I", "-L", "-P", "-C", "--user")
+            while words and words[0].text.startswith("-") and len(words[0].text) > 1:
+                option = words[0].text
+                takes_one = option in ("--user", "--group", "--signal", "--kill-after") or (
+                    len(option) == 2 and option[1] in _WRAPPERS[name]
+                )
                 words = words[1 + takes_one :]
+            words = words[_WRAPPER_WORDS.get(name, 0) :]
         else:
             break
     return words
@@ -471,7 +495,7 @@ def look(text: str, powershell: bool, depth: int = 0) -> list[Found]:
 
 def _inner(words: list[Word]) -> Word | None:
     """The command inside of: bash -c 'pip install x'"""
-    words = _unwrap(words)
+    words = unwrap(words)
     if not words or _program(words[0].text) not in _SHELLS:
         return None
     for number, word in enumerate(words[1:-1], 1):

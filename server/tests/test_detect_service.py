@@ -200,7 +200,9 @@ def test_what_a_detector_prints_goes_nowhere(capfd):
     assert "hunter2" not in "".join(capfd.readouterr())
 
 
-@pytest.mark.parametrize("order", ["program", "system", "net", "name", "writes", "removes"])
+@pytest.mark.parametrize("order", [
+    "program", "system", "net", "name", "writes", "removes", "sqlite", "library", "times",
+])  # fmt: skip
 def test_a_detector_can_only_look(order, tmp_path):
     marker = tmp_path / "marker"
     if order == "removes":
@@ -311,3 +313,35 @@ def test_frames(tmp_path):
                 (100_000).to_bytes(4, "big") + b"[" * 100_000):  # fmt: skip
         with pytest.raises(ValueError, match="a message is"):
             read(bad)
+
+
+def test_a_device_that_ends_processes_has_to_wait(monkeypatch):
+    monkeypatch.setattr(module, "FIRST_WAIT", 1.5)
+
+    async def check():
+        async with service(longest=0.5, answer_time=1) as made:
+            for _ in range(2):  # one time can happen to anybody
+                assert not (await made.look("bad", [part("hang")])).complete
+                await until(lambda: made.ready == 1)
+            with pytest.raises(BusyError):
+                await made.look("bad", [part("finds abc")])
+            assert (await made.look("good", [part("finds abc")])).complete
+            await asyncio.sleep(1.6)
+            assert (await made.look("bad", [part("finds abc")])).complete
+            # The next time it waits longer.
+            await made.look("bad", [part("hang")])
+            await until(lambda: made.ready == 1)
+            assert made._waits["bad"][1] - time.monotonic() > 1.6
+
+    run(check)
+
+
+def test_a_slow_question_is_no_reason_to_wait():
+    async def check():
+        async with service(longest=5, answer_time=0.1) as made:
+            for _ in range(3):
+                assert not (await made.look("a", [part("slow 0.3")])).complete
+                await until(lambda: made.ready == 1)
+            assert (await made.look("a", [part("finds abc")])).complete
+
+    run(check)

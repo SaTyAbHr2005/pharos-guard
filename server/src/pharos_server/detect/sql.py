@@ -64,8 +64,19 @@ _FUNCTIONS: dict[str, tuple[str, str, int]] = {
     "http_get": ("send_external", "domain", 0),
     "http_post": ("send_external", "domain", 0),
     "httpuritype": ("send_external", "domain", 0),
-    "url": ("fetch_external", "domain", 0),
     "remote": ("send_external", "domain", 0),
+    "remotesecure": ("send_external", "domain", 0),
+    "mysql": ("send_external", "domain", 0),
+    "postgresql": ("send_external", "domain", 0),
+    "mongodb": ("send_external", "domain", 0),
+    "redis": ("send_external", "domain", 0),
+    "jdbc": ("send_external", "domain", 0),
+    "odbc": ("send_external", "domain", 0),
+    "postgres_scan": ("send_external", "domain", 0),
+    "postgres_query": ("send_external", "domain", 0),
+    "mysql_scan": ("send_external", "domain", 0),
+    "mysql_query": ("send_external", "domain", 0),
+    "executable": ("execute", "command", 0),
     "openrowset": ("send_external", "domain", 1),
     "opendatasource": ("send_external", "domain", 1),
     "pg_terminate_backend": ("execute", "command", -1),
@@ -79,6 +90,12 @@ _FUNCTIONS: dict[str, tuple[str, str, int]] = {
     "read_json_auto": ("read", "path", 0),
     "read_text": ("read", "path", 0),
 }
+# Functions that read a file or an address, in ClickHouse, DuckDB, Spark and Snowflake
+_READS_PLACE = re.compile(
+    r"(url|s3|gcs|oss|cosn|hdfs|azure\w*|adls\w*|files?|sqlite|iceberg\w*|delta\w*|hudi\w*|paimon\w*|"
+    r"read_\w+|\w+_scan|sniff_\w+|glob|st_read\w*|infer_schema|parquet\w*|csv|json|avro|orc)"
+    r"(cluster)?",
+)
 # Methods of packages, such as UTL_HTTP.REQUEST
 _PACKAGES = {
     "utl_http": "send_external", "utl_tcp": "send_external", "utl_smtp": "send_external",
@@ -104,7 +121,7 @@ _LOAD = re.compile(
     re.I | re.S,
 )
 _DYNAMIC = re.compile(
-    r"\s*(?:EXEC(?:UTE)?(?:\s+IMMEDIATE)?|PREPARE\s+\w+\s+FROM)\b(.*)", re.I | re.S
+    r"\s*(?:EXEC(?:UTE)?(?:\s+(?P<now>IMMEDIATE))?|PREPARE\s+\w+\s+FROM)\b(.*)", re.I | re.S
 )
 _ONLY_TEXT = re.compile(r"\s*\(?\s*N?'((?:[^']|'')*)'\s*\)?\s*", re.S)
 _EXPORT = re.compile(
@@ -128,6 +145,47 @@ _STARTS = re.compile(
     r"\s*(SELECT|WITH|INSERT|UPDATE|DELETE|DROP|TRUNCATE|ALTER|CREATE|GRANT|CALL|EXEC)\s", re.I
 )
 _BAD_WORDS = re.compile(r"\b(DROP|TRUNCATE|DELETE\s+FROM|UPDATE|GRANT|xp_cmdshell)\b", re.I)
+_STAGE = re.compile(r"\b(FROM|JOIN|INTO)\s+@~?([\w.%]*)([\w./%~-]*)", re.I)
+_INTO_FUNCTION = re.compile(
+    r"\bINTO\s+(?:TABLE\s+)?FUNCTION\s+(\w+)\s*\(((?:[^()']|'(?:[^'\\]|\\.)*')*)\)", re.I
+)
+_TEXTS = re.compile(r"'((?:[^']|'')*)'")
+# A place in an option of CREATE and ALTER: URL = '...', uris = ['...'], ENGINE = S3('...')
+_OPTION = re.compile(
+    r"\b(?:uris?|url|\w*location|endpoint|\w*server|host|connection|engine\s*=\s*\w+)\W{0,8}$", re.I
+)
+# Statements that sqlglot does not know: what they do with the first text in them.
+_SIMPLE = (
+    (re.compile(r"VACUUM\b(?:\s+\w+)?\s+INTO\b", re.I), ("write",)),
+    (re.compile(r"EXPORT\s+DATABASE\b", re.I), ("write",)),
+    (re.compile(r"IMPORT\s+DATABASE\b", re.I), ("read",)),
+    (re.compile(r"BACKUP\b", re.I), ("write",)),
+    (re.compile(r"RESTORE\b", re.I), ("read",)),
+    (re.compile(r"BULK\s+INSERT\b", re.I), ("read",)),
+    (re.compile(r"LOAD\s+DATA\s+(?:OVERWRITE|INTO)\b", re.I), ("read",)),
+)
+_INSTALL = re.compile(
+    r"(?:FORCE\s+)?(INSTALL|LOAD)\s+(?:'([^']*)'|([\w.]+))\s*(?:FROM\b.*)?$", re.I | re.S
+)
+_TRANSFER = re.compile(r"(PUT|GET|REMOVE|RM|LIST|LS)\s+(.*)$", re.I | re.S)
+# Statements of SQL Server that need no look, up to the next one
+_CONTROL = re.compile(r"(PRINT|WAITFOR|RAISERROR|THROW|OPEN|FETCH|CLOSE|DEALLOCATE|RETURN)\b", re.I)
+_CONDITION = re.compile(r"(?:IF|WHILE)\b(.*)$", re.I | re.S)
+
+# One sign or word of SQL. The second form is for databases in which \\' does not end a text.
+_LEX = tuple(
+    re.compile(text + r"""|"[^"]*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|/\*.*?\*/|[\w@#$]+|\S""", re.S)
+    for text in (r"'(?:[^']|'')*'", r"'(?:[^'\\]|\\.|'')*'")
+)
+_OBJECTS = set(
+    "TABLE DATABASE SCHEMA VIEW PROC PROCEDURE FUNCTION USER ROLE LOGIN TRIGGER EXTERNAL "
+    "MATERIALIZED SEQUENCE TYPE".split()
+)
+# After these, the word is a part of the statement before it.
+_GOES_ON = set(
+    "AS . , SELECT DISTINCT AFTER BEFORE OR OF FOR INSTEAD THEN GRANT REVOKE DENY".split()
+)
+
 _HOST = re.compile(
     r"(?:[a-z][a-z0-9+.-]*://|\\\\|//|\bhost(?:addr)?\s*=\s*)(?:[^@/\\\s]*@)?([\w.-]+)", re.I
 )
@@ -159,6 +217,13 @@ class _Reader:
             for (typ, kind, value), certainty in self.effects.items()
         ]
         return Report(list(self.found.values()), effects, self.complete)
+
+    def take(self, other: "_Reader") -> None:
+        for (typ, kind, value), certainty in other.effects.items():
+            self.add(typ, kind, value, certainty)
+        for key, found in other.found.items():
+            self.found.setdefault(key, found)
+        self.complete = self.complete and other.complete
 
     def add(self, typ: str, kind: str, value: str, certainty: str = "exact") -> None:
         if value == "" or len(value) > 8192:
@@ -231,11 +296,7 @@ class _Reader:
             if strict:
                 return False
             other.unreadable()
-        for (typ, kind, value), certainty in other.effects.items():
-            self.add(typ, kind, value, certainty)
-        for key, found in other.found.items():
-            self.found.setdefault(key, found)
-        self.complete = self.complete and other.complete
+        self.take(other)
         return True
 
     def _guess(self, piece: str, at: tuple[int, int]) -> None:
@@ -270,6 +331,27 @@ class _Reader:
     # Statements
 
     def _piece(self, dialect: str, piece: str, depth: int, at: tuple[int, int]) -> None:
+        """Read a text without a semicolon. SQL Server allows several statements in it, and
+        sqlglot takes the second one for a part of the first. So both readings count."""
+        starts = _inner_starts(piece)
+        if not starts:
+            self._one(dialect, piece, depth, at)
+            return
+        if len(starts) > 200:
+            raise _Unreadable
+        failed = []
+        for begin, end in ((None, None), *zip([0, *starts], [*starts, None], strict=True)):
+            reader = _Reader()
+            try:
+                reader._one(dialect, piece[begin:end], depth, at)
+            except (_Unreadable, SqlglotError, RecursionError):
+                failed.append(begin)
+            else:
+                self.take(reader)
+        if None in failed and len(failed) > 1:
+            raise _Unreadable
+
+    def _one(self, dialect: str, piece: str, depth: int, at: tuple[int, int]) -> None:
         for _ in range(10):  # the words around the statements of a procedure
             words = _BLOCK.match(piece)
             if words is None:
@@ -279,6 +361,21 @@ class _Reader:
             piece = piece[words.end() :]
         if not piece.strip():
             return
+        piece = piece.strip()
+        if self._simple(piece):
+            return
+        if condition := _CONDITION.match(piece):
+            piece = "SELECT " + condition[1]
+        for into in _INTO_FUNCTION.finditer(piece):
+            place = _TEXTS.search(into[2])
+            self._place("write", place[1] if place else "")
+        piece, functions = _INTO_FUNCTION.subn("INTO function_target", piece)
+        piece = self._stages(piece)
+        if re.match(r"(CREATE|ALTER)\b", piece, re.I):
+            for place in _TEXTS.finditer(piece):
+                before = piece[max(0, place.start() - 60) : place.start()]
+                if _HOST.match(place[1]) and _OPTION.search(before):
+                    self._place("write", place[1])
         if load := _LOAD.match(piece):
             self._place("read", load[2])
             self.add("write", "record", re.sub('[`"]', "", load[3]).lower())
@@ -291,26 +388,87 @@ class _Reader:
         for out in _OUTFILE.finditer(piece):
             self._place("write", out[2])
         piece = _OUTFILE.sub(" ", piece)
+        piece = re.sub(r"^DELETE\s+TOP\s*\([^()]*\)(\s+PERCENT\b)?", "DELETE", piece, flags=re.I)
+        # SQL Server and Oracle need no FROM
+        if found := re.fullmatch(
+            r"DELETE\s+(?!FROM\b|TOP\b)([\w.\[\]\"`#@]+)(\s+WHERE\b.*)?", piece, re.I | re.S
+        ):
+            piece = " ".join(("DELETE FROM", found[1], found[2] or ""))
         # REPLACE deletes the row that was there
         piece, replaced = re.subn(r"^\s*REPLACE\s+INTO\b", "INSERT INTO", piece, flags=re.I)
         dynamic = _DYNAMIC.match(piece)
-        if dynamic and (inner := _ONLY_TEXT.fullmatch(dynamic[1])):
+        if dynamic and (inner := _ONLY_TEXT.fullmatch(dynamic[2])):
             self.note("hidden_code", "low", "SQL that is written as a text", 0.9, at)
             self.text(inner[1].replace("''", "'"), depth + 1, at)
             return
-        if dynamic and re.match(r"\s*[(@:|']|\s*IMMEDIATE\b", dynamic[1], re.I):
+        if dynamic and (dynamic["now"] or re.match(r"\s*[(@:|']", dynamic[2])):
             self.note("hidden_code", "medium", "SQL that is put together while it runs", 0.8, at)
             self.unreadable()
             return
-        tree = sqlglot.parse_one(piece, dialect=dialect or None)
+        tree = _parse(piece, dialect)
         if isinstance(tree, exp.Command):
             self._command(tree, dialect, depth, at)
             return
         if not isinstance(tree, _KNOWN):
             raise _Unreadable
         self._tree(tree, dialect, depth, at)
+        if functions:
+            self.effects.pop(("write", "record", "function_target"), None)
         if replaced and isinstance(tree, exp.Insert):
             self.add("delete", "record", _name(tree.this), "partial")
+
+    def _simple(self, piece: str) -> bool:
+        """Read statements for files and extensions that sqlglot does not know."""
+        for form, (typ,) in _SIMPLE:
+            if form.match(piece):
+                places = [one[1] for one in _TEXTS.finditer(piece)]
+                if form.pattern.startswith("LOAD"):
+                    places = [one for one in places if "://" in one]
+                for one in places[:20] or [""]:
+                    self._place(typ, one)
+                if typ == "read":
+                    self.add("write", "record", "database", "partial")
+                return True
+        if found := _INSTALL.fullmatch(piece):
+            name = found[2] or found[3]
+            if found[1].upper() == "LOAD":
+                self.add("execute", "path" if found[2] else "record", name, "partial")
+            else:
+                self.add("change_persistence", "path" if found[2] else "record", name, "partial")
+            return True
+        if (found := _TRANSFER.match(piece)) and "@" in piece:
+            verb = found[1].upper()
+            stage = re.search(r"@~?([\w.%]*)", found[2])
+            name = stage[1].lower() if stage else ""
+            file = re.search(r"file://([^\s']+)", found[2])
+            if verb == "PUT":
+                self._place("read", file[1] if file else "")
+                self.add("send_external", "record", name, "partial")
+            elif verb == "GET":
+                self.add("fetch_external", "record", name, "partial")
+                self._place("write", file[1] if file else "")
+            else:
+                typ = "delete" if verb in ("RM", "REMOVE") else "read"
+                self.add(typ, "record", name, "partial")
+            return True
+        if _CONTROL.match(piece):
+            self.add("read", "record", "database", "partial")
+            return True
+        return False
+
+    def _stages(self, piece: str) -> str:
+        """Read the @stage of Snowflake, a place for files that can lie outside."""
+        copies = re.match(r"COPY\b", piece, re.I) is not None
+
+        def stage(found: re.Match[str]) -> str:
+            into = found[1].upper() == "INTO"
+            if not copies and (into or re.search(rf"\bDECLARE\s+@{re.escape(found[2])}\b", piece)):
+                return found[0]  # a variable of SQL Server
+            typ = "send_external" if into else "fetch_external"
+            self.add(typ, "record", found[2].strip(".").lower(), "partial")
+            return f"{found[1]} stage_target"
+
+        return _STAGE.sub(stage, piece)
 
     def _tree(self, tree: exp.Expression, dialect: str, depth: int, at: tuple[int, int]) -> None:
         targets: set[int] = set()
@@ -327,6 +485,9 @@ class _Reader:
                 self._package(node)
         for node in nodes:
             for typ, table in self._targets(node, at):
+                if not isinstance(table, exp.Expression):  # broken SQL that was still read
+                    self.add(typ, "record", "")
+                    continue
                 targets.update(id(one) for one in table.walk() if isinstance(one, exp.Table))
                 self._table(typ, table, certainty)
             if isinstance(node, exp.Copy):
@@ -370,7 +531,7 @@ class _Reader:
         elif isinstance(node, exp.Delete):
             self._filter(node, "deletes", at)
             for table in node.args.get("tables") or [node.this]:
-                yield "delete", table
+                yield "delete", table if isinstance(table, exp.Expression) else node
         elif isinstance(node, exp.TruncateTable):
             self.note("destructive", "high", "Deletes every row of a table", 1.0, at)
             for table in node.expressions:
@@ -411,7 +572,7 @@ class _Reader:
 
     def _filter(self, node: exp.Expression, does: str, at: tuple[int, int]) -> None:
         where = node.args.get("where")
-        table = node.this
+        table = node.this if isinstance(node.this, exp.Expression) else node
         joined = node.args.get("using") or node.args.get("from_") or table.args.get("joins")
         few = node.args.get("limit") is not None
         if where is None and not joined:
@@ -427,13 +588,22 @@ class _Reader:
         if isinstance(inner, exp.Func):  # a table that a function makes, such as read_csv
             if not isinstance(inner, exp.Anonymous):
                 name = inner.sql_name().lower()
-                first = next(inner.find_all(exp.Literal), None)
-                self._place(_FUNCTIONS.get(name, ("read",))[0], first.name if first else "")
+                texts = [one.name for one in inner.find_all(exp.Literal) if one.is_string]
+                for one in texts[:20] or [""]:
+                    self._place(_FUNCTIONS.get(name, ("read",))[0], one)
             return
         if _is_place(table):
             self._place(typ, table.this.name)
             return
-        self.add(typ, "record", _name(table), certainty)
+        alias = table.args.get("alias")
+        if alias is not None and not alias.args.get("this") and alias.args.get("columns"):
+            # FROM file('a.csv') is read as a table with the name file and a column
+            texts = [one.name for one in alias.args["columns"]]
+            if any(re.search(r"[^\w ]", one) for one in texts):
+                self._function_with_place(_name(table), texts, True)
+                return
+        if _name(table) != "stage_target":  # it was counted under its own name
+            self.add(typ, "record", _name(table), certainty)
 
     def _place(self, typ: str, value: str) -> None:
         """Add a file, or a place in the web when it is one."""
@@ -447,6 +617,8 @@ class _Reader:
         name = str(node.this).lower()
         known = _FUNCTIONS.get(name)
         if known is None:
+            texts = [one.name for one in node.find_all(exp.Literal) if one.is_string]
+            self._function_with_place(name, texts, bool(node.expressions))
             return "partial"
         typ, kind, number = known
         arguments = node.expressions
@@ -454,15 +626,32 @@ class _Reader:
         if 0 <= number < len(arguments) and isinstance(arguments[number], exp.Literal):
             value = arguments[number].name
         if kind == "path":
-            self._place(typ, value)
+            texts = [one.name for one in node.find_all(exp.Literal) if one.is_string]
+            for one in [value] if value or name != "read_parquet" else texts:
+                self._place(typ, one)
         elif kind == "domain":
-            host = _HOST.search(value)
+            host = _HOST.search(value) or re.match(r"([\w-]+(?:\.[\w-]+)+)", value)
             self.add(typ, "domain", host[1].lower() if host else "")
         else:
             self.add(typ, kind, value.lower() if number >= 0 else name, "partial")
         if typ == "send_external":
             self.found.setdefault((name, None), _LEAVES)
         return certainty
+
+    def _function_with_place(self, name: str, texts: list[str], given: bool) -> None:
+        """A function that is not in the table, but gets a file or an address."""
+        reads = _READS_PLACE.fullmatch(name) is not None
+        for text in texts[:20]:
+            if text.startswith("@"):
+                stage = re.match(r"@~?([\w.%]*)", text)
+                self.add("fetch_external", "record", stage[1].lower() if stage else "", "partial")
+            elif host := _HOST.match(text):
+                typ = "fetch_external" if reads else "send_external"
+                self.add(typ, "domain", host[1].lower(), "exact" if reads else "partial")
+        if reads and texts and not any(_HOST.match(one) or one[:1] == "@" for one in texts):
+            self._place("read", texts[0])
+        elif reads and not texts and given:
+            self.add("read", "unknown", "", "partial")
 
     def _package(self, node: exp.Dot) -> None:
         name = str(node.sql()).split(".")[0].lower()
@@ -626,6 +815,15 @@ def _dialects(text: str) -> list[str]:
     return found
 
 
+def _parse(piece: str, dialect: str) -> exp.Expression:
+    try:
+        return sqlglot.parse_one(piece, dialect=dialect or None)
+    except RecursionError:
+        raise
+    except Exception:  # noqa: BLE001 - on broken SQL, sqlglot also fails in ways of its own
+        raise _Unreadable from None
+
+
 @cache
 def _tokens(dialect: str) -> Dialect:
     return Dialect.get_or_raise(dialect or None)
@@ -644,6 +842,57 @@ def _pieces(dialect: str, text: str) -> Iterator[tuple[int, str]]:
         end = token.end
     if begin is not None:
         yield begin, text[begin : end + 1]
+
+
+def _inner_starts(piece: str) -> list[int]:
+    """Where in a statement another one could start."""
+    found: set[int] = set()
+    for lex in _LEX if "\\" in piece else _LEX[:1]:
+        words = [one for one in lex.finditer(piece) if not one[0].startswith(("--", "/*"))]
+        upper = [one[0].upper() for one in words] + ["", ""]
+        first, depth = upper[0], 0
+        for number, word in enumerate(upper[:-2]):
+            depth += (word == "(") - (word == ")")
+            if number == 0 or depth > 0 or (first == "EXPLAIN" and number < 4):
+                continue
+            if _starts(word, upper[number - 1], upper[number + 1], upper[number + 2], first):
+                found.add(words[number].start())
+    return sorted(found)
+
+
+def _starts(word: str, before: str, after: str, second: str, first: str) -> bool:
+    name = re.match(r"[\w@#\"`\[]", after) is not None
+    if before in _GOES_ON and not (before == "AS" and first in ("CREATE", "ALTER")):
+        return False
+    match word:
+        case "DELETE":
+            no_name = ("ON", "CASCADE", "SET", "RESTRICT", "NO", "AS", "FROM", "TOP")
+            return after in ("FROM", "TOP") or (name and after not in no_name)
+        case "DROP" | "CREATE" | "ALTER":
+            return after in _OBJECTS or (word == "CREATE" and after == "OR")
+        case "TRUNCATE":
+            return name
+        case "INSERT":
+            return after in ("INTO", "OVERWRITE") or (name and second in ("(", "VALUES", "SELECT"))
+        case "UPDATE":
+            return name and after != "SET" and second in ("SET", ".", "AS")
+        case "MERGE":
+            return after == "INTO" or second == "USING"
+        case "EXEC" | "EXECUTE":
+            return after not in ("ON", "FUNCTION", "PROCEDURE", "AS", "")
+        case "GRANT" | "REVOKE" | "DENY":
+            return name and after not in ("OPTION", "ON")
+        case "SET" | "PRINT" | "WAITFOR" | "RAISERROR" | "COMMIT" | "ROLLBACK":
+            return first in _QUIET and before != "BEGIN"
+        case "SELECT" | "WITH":
+            return first in _QUIET
+    return False
+
+
+_QUIET = set(
+    "SET PRINT USE BEGIN COMMIT ROLLBACK DECLARE SHOW WAITFOR RAISERROR OPEN CLOSE FETCH IF WHILE "
+    "ANALYZE VACUUM LOCK".split()
+)
 
 
 def _brackets(text: str) -> int:

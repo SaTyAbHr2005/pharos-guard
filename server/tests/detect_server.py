@@ -36,10 +36,19 @@ class Database:
         return {"user_id": new_id("usr"), "public_key": base64.b64decode(KEY), "groups": []}
 
 
+class Files:
+    """No files are registered here, because they live in the database."""
+
+    async def compare(self, tenant_id, parts):
+        return [], True
+
+
 @contextlib.asynccontextmanager
 async def life(app):
     detectors = DetectorService()
-    app.state.services = SimpleNamespace(sign_in=SignIn(Database(), None), detectors=detectors)
+    app.state.services = SimpleNamespace(
+        sign_in=SignIn(Database(), None), detectors=detectors, files=Files()
+    )
     detectors.start()
     yield
     await detectors.close()
