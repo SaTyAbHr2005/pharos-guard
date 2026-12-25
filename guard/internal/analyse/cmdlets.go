@@ -70,7 +70,7 @@ func init() {
 		"invoke-restmethod irm":                {params: webParams, slots: "uri", do: webRequest},
 		"start-bitstransfer":                   {params: "source=v destination=v transfertype=v credential=v proxylist=v proxyusage=v asynchronous=s priority=v description=v displayname=v", slots: "source destination", do: bitsTransfer},
 		"start-process saps start":             {params: "filepath=v argumentlist=v args=v workingdirectory=v verb=v windowstyle=v wait=s passthru=s nonewwindow=s redirectstandardoutput=w redirectstandarderror=w redirectstandardinput=r credential=v", slots: "filepath argumentlist", do: startProcess},
-		"send-mailmessage":                     {params: "to=v subject=v body=v smtpserver=v from=v cc=v bcc=v attachments=r credential=v port=v priority=v encoding=v usessl=s bodyashtml=s replyto=v deliverynotificationoption=v", slots: "to subject body smtpserver", do: sendMail},
+		"send-mailmessage":                     {params: "to=l subject=v body=v smtpserver=v from=v cc=l bcc=l attachments=r credential=v port=v priority=v encoding=v usessl=s bodyashtml=s replyto=v deliverynotificationoption=v", slots: "to subject body smtpserver", do: sendMail},
 		"set-location cd sl chdir":             {params: "path=v literalpath=v passthru=s stackname=v", slots: "path", do: setLocation},
 		"push-location pushd":                  {params: "path=v literalpath=v passthru=s stackname=v", slots: "path", do: setLocation},
 		"install-module inmo":                  {params: installParams, slots: "name", do: installModule},
@@ -216,6 +216,8 @@ func (r *reader) parameters(kind cmdlet, args []shell.Word) (given, bool) {
 			case last != "" && !open:
 				g.named[last] = append(g.named[last], w)
 				continue
+			case last != "" && own[last] == "l":
+				g.named[last] = append(g.named[last], w)
 			case last != "" && own[last] != "v":
 				if !r.readable(w) {
 					g.odd = true
@@ -560,9 +562,20 @@ func split(text string) []shell.Word {
 	return list
 }
 
-func sendMail(r *reader, _ call, g given) {
-	for _, w := range g.named["attachments"] {
+func sendMail(r *reader, c call, g given) {
+	files := g.named["attachments"]
+	if len(files) == 0 && c.input {
+		if files = c.given; len(files) == 0 {
+			r.add("read", "unknown", "", partial)
+		}
+	}
+	for _, w := range files {
 		r.item("read", w, exact, alone)
+	}
+	for _, name := range []string{"to", "cc", "bcc"} {
+		for _, w := range g.named[name] {
+			r.recipients(w)
+		}
 	}
 	if server, there := g.first("smtpserver"); there {
 		r.host(server, exact)

@@ -609,6 +609,7 @@ func (r *reader) path(typ string, w shell.Word, certainty string, below depth) {
 	}
 	if place := network.FindStringSubmatch(w.Text); place != nil && r.readable(w) {
 		r.send(place[2], exact)
+		r.relays(w.Text[len(place[0]):])
 		return
 	}
 	forms, labels, ok := r.locate(w, below)

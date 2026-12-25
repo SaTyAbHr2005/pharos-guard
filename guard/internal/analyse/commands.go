@@ -143,8 +143,11 @@ func init() {
 		commands[name] = (*reader).closed
 	}
 	// These talk to services outside, and what they send is not in the text.
-	for name := range strings.FieldsSeq("gh glab aws az gcloud gsutil s3cmd rclone heroku vercel netlify wrangler firebase flyctl http https xh httpie aria2c lynx w3m mail mailx sendmail mutt dig nslookup host whois ping") {
+	for name := range strings.FieldsSeq("gh glab aws az gcloud gsutil s3cmd rclone heroku vercel netlify wrangler firebase flyctl http https xh httpie aria2c lynx w3m dig nslookup host whois ping") {
 		commands[name] = outside
+	}
+	for name := range strings.FieldsSeq("mail mailx nail s-nail bsd-mailx heirloom-mailx mutt neomutt sendmail ssmtp esmtp msmtp msmtpq exim exim4 swaks sendemail mpack blat") {
+		commands[name] = sendsMail
 	}
 	for _, name := range []string{"docker", "podman"} {
 		commands[name] = func(r *reader, c call) {
