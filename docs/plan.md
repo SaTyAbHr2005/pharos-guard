@@ -63,7 +63,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | **Stage 3** | **People** | | |
 | M18 | [Coaching messages](#m18-coaching-messages) | M17 | In progress |
 | M19 | [Approvals](#m19-approvals) | M18 | Done 25 December 2026 |
-| M20 | [Incidents](#m20-incidents) | M19 | In progress |
+| M20 | [Incidents](#m20-incidents) | M19 | Done 25 December 2026 |
 | M21 | [Privacy controls and My activity](#m21-privacy-controls-and-my-activity) | M20 | Not started |
 | M22 | [Policy editor, simulation and Stage 3 check](#m22-policy-editor-simulation-and-stage-3-check) | M21 | Not started |
 | **Stage 4** | **Enterprise reach** | | |
@@ -606,18 +606,24 @@ Some rules were written after seeing the open attacks, so only the held-out part
 
 **Tasks**
 
-- [ ] M20.1 Group related events into one incident
-- [ ] M20.2 Add owner, status, notes and history
-- [ ] M20.3 Store evidence, encrypted, only for incidents
-- [ ] M20.4 Send alerts by email and web request
-- [ ] M20.5 Add a stop switch: an analyst stops one session or one agent, and its next actions are denied
-- [ ] M20.6 Build the incident screens
+- [x] M20.1 Group related events into one incident
+- [x] M20.2 Add owner, status, notes and history
+- [x] M20.3 Store evidence, encrypted, only for incidents
+- [x] M20.4 Send alerts by email and web request
+- [x] M20.5 Add a stop switch: an analyst stops one session or one agent, and its next actions are denied
+- [x] M20.6 Build the incident screens
 
 **Done when**
 
 - One attack from the pretend company creates one incident, not dozens.
 - Evidence cannot be opened without a reason, and every view is logged.
 - After the stop switch is used, the session's next action does not run, shown by the marker test.
+
+**Proven by:** `testbed/tests/test_incidents.py`: none of the 40 open attacks ever made two incidents, not even when the agent did everything 20 times. When it did it 3 times, 28 made one. The 54 normal tasks, done once, made none. `test_an_incident_from_the_edge_to_the_edge` goes the whole way with the real edge, server and object store: an attack, one incident, its evidence with a reason, the stop, a restart, and the lift. `TestNoCommandRunsAfterTheStop` in `guard/cmd/pharos-edge/stop_test.go` is the marker test.
+
+**What an attack does not open:** most attacks that are stopped once open no incident. One stop is not a case.
+
+**Not tested here:** alerts with a real mail provider or a real receiver, another object store than SeaweedFS, and a stop in real sessions of Claude Code and Codex.
 
 ## M21: Privacy controls and My activity
 
