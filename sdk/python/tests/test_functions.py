@@ -235,10 +235,10 @@ def test_a_password_in_a_result_counts(office):
 def test_sessions_are_apart(office):
     with office.guard.session():
         office.find("Asha")
-        with office.guard.session():
-            assert office.send("a@example.net") == "sent"
         with pytest.raises(PharosBlocked):
             office.send("a@example.net")
+    with office.guard.session():
+        assert office.send("a@example.net") == "sent"
     block = office.guard.session()
     with block, pytest.raises(RuntimeError):
         block.__enter__()
@@ -512,3 +512,29 @@ def test_the_kit_needs_no_other_package():
 
 
 SOURCE = str(__import__("pathlib").Path(pharos_guard.__file__).parents[1])
+
+
+def test_a_session_in_a_session_is_a_sub_agent(office):
+    with office.guard.session() as outer:
+        with office.guard.session() as inner:
+            assert inner.to_json()["parent_session_id"] == outer.to_json()["id"]
+        with office.guard.session(name=outer.vendor_id) as same:
+            assert same.to_json()["parent_session_id"] is None
+    with office.guard.session() as later:
+        assert later.to_json()["parent_session_id"] is None
+
+
+def test_labels_of_a_sub_agent_count_outside_too(office):
+    @office.guard.tool(effects=["read"], labels=["confidential"])
+    def salaries():
+        return "a list"
+
+    with office.guard.session():
+        with office.guard.session():
+            assert salaries() == "a list"
+        with pytest.raises(PharosBlocked):
+            office.send("a@example.net")
+    with office.guard.session():
+        salaries()
+        with office.guard.session(), pytest.raises(PharosBlocked):
+            office.send("a@example.net")

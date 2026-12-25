@@ -99,16 +99,17 @@ class Session:
     vendor_id: str
     user: str | None = None
     copied: bool = False  # nobody knows what it has read before
+    parent: str | None = None  # the session around it
     started: bool = field(default=False, compare=False)
     lock: threading.Lock = field(default_factory=threading.Lock, compare=False, repr=False)
 
     def to_json(self) -> dict[str, Any]:
         """Return the session as the contract describes it."""
-        parent = id_from("ses", "python", "unknown", self.vendor_id) if self.copied else None
+        unknown = id_from("ses", "python", "unknown", self.vendor_id)
         return {
             "id": id_from("ses", "python", self.vendor_id),
             "vendor_session_id": self.vendor_id,
-            "parent_session_id": parent,
+            "parent_session_id": unknown if self.copied else self.parent,
             "sub_agent_id": None,
         }
 
@@ -210,8 +211,15 @@ class Guard:
         return protect
 
     def session(self, *, user: str | None = None, name: str | None = None) -> "Block":
-        """Start a session for everything inside a with block."""
-        return Block(self, Session(short(name or new_id("ses")), user=user))
+        """Start a session for everything inside a with block.
+
+        Inside of another session it is a sub-agent, so labels count in both.
+        """
+        outer, vendor_id = current.get(), short(name or new_id("ses"))
+        parent = None
+        if outer is not None and outer.vendor_id != vendor_id:
+            parent = outer.to_json()["id"]
+        return Block(self, Session(vendor_id, user=user, parent=parent))
 
     # The rest is for this package only.
 
