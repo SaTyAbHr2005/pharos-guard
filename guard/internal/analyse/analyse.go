@@ -146,14 +146,17 @@ type reader struct {
 	cwds       []string
 	effects    []contracts.Effect
 	seen       map[string]bool
-	unreadable bool         // one part cannot be read, so nothing about the action is sure
-	partial    bool         // the command at hand gets arguments that cannot be seen
-	powershell bool         // the text at hand is PowerShell
-	own        []string     // labels of Pharos's own places that were touched
-	feed       []shell.Word // file names that the command before gave to the next one in a pipe
-	inOrder    bool         // a command runs only when the one before it worked
-	sourced    bool         // the shell ran a file that can change what later commands mean
-	gitChanged bool         // the settings of git changed, so a remote name can lead anywhere
+	unreadable bool                            // one part cannot be read, so nothing about the action is sure
+	partial    bool                            // the command at hand gets arguments that cannot be seen
+	powershell bool                            // the text at hand is PowerShell
+	own        []string                        // labels of Pharos's own places that were touched
+	feed       []shell.Word                    // file names that the command before gave to the next one in a pipe
+	inOrder    bool                            // a command runs only when the one before it worked
+	sourced    bool                            // the shell ran a file that can change what later commands mean
+	gitChanged bool                            // the settings of git changed, so a remote name can lead anywhere
+	said       said                            // the text that the command before printed
+	written    map[string]script               // files that this command line wrote, by their path
+	outputs    map[*shell.Command][]shell.Word // what listed found out before
 	added      int
 	work       int
 }
@@ -450,8 +453,9 @@ func plain(text string) shell.Word { return shell.Word{Text: text} }
 var (
 	drive = regexp.MustCompile(`^[A-Za-z]:`)
 	// The rest of the path must be plain, so that only the home folder is left to fill in.
-	bashHome       = regexp.MustCompile(`^(\$HOME|\$\{HOME\})([/\\][^$(){}` + "`" + `]*)?$`)
-	powershellHome = regexp.MustCompile(`(?i)^(\$HOME|\$\{HOME\}|\$env:HOME|\$env:USERPROFILE|\$\{env:USERPROFILE\})([/\\][^$(){}` + "`" + `]*)?$`)
+	bashHome       = regexp.MustCompile(`^(\$HOME|\$\{HOME\}|\$PWD|\$\{PWD\})([/\\][^$(){}` + "`" + `]*)?$`)
+	powershellHome = regexp.MustCompile(`(?i)^(\$HOME|\$\{HOME\}|\$env:HOME|\$env:USERPROFILE|\$\{env:USERPROFILE\}|\$PWD(?:\.Path)?|\$\{PWD\})([/\\][^$(){}` + "`" + `]*)?$`)
+	currentFolder  = regexp.MustCompile(`(?i)^\$(?:PWD(?:\.Path)?|\{PWD\})`)
 	noFile         = regexp.MustCompile(`(?i)^(/dev/(null|stdin|stdout|stderr|tty|fd/[0-9]+))$`)
 	windowsNoFile  = regexp.MustCompile(`(?i)^nul:?$`)
 	network        = regexp.MustCompile(`(?i)^/dev/(tcp|udp)/([^/]*)/`)
@@ -460,6 +464,9 @@ var (
 // readable says whether the text of a word is all there.
 func (r *reader) readable(w shell.Word) bool {
 	if !w.Dynamic {
+		return true
+	}
+	if _, ok := r.listed(w); ok {
 		return true
 	}
 	if r.powershell {
@@ -484,8 +491,14 @@ func (r *reader) path(typ string, w shell.Word, certainty string, below depth) {
 	}
 	forms, labels, ok := r.locate(w, below)
 	if ok {
-		r.gitChanged = r.gitChanged || typ == "write" && (below != alone || w.Glob || slices.ContainsFunc(forms, gitSettings.MatchString))
+		if w.From != nil && w.Dynamic {
+			certainty = partial // it is one of the files that a command lists
+		}
+		r.gitChanged = r.gitChanged || typ == "write" && (below != alone || w.Glob || w.From != nil || slices.ContainsFunc(forms, gitSettings.MatchString))
 		r.addPath(typ, forms, labels, certainty)
+		if typ == "write" && certainty == exact && below == alone && !w.Glob {
+			r.wrote(w, "", false, false)
+		}
 	}
 }
 
@@ -524,7 +537,22 @@ func (r *reader) addPath(typ string, forms, labels []string, certainty string) {
 // locate puts a path in the fixed spelling, once as written and once with
 // links followed, and finds its labels.
 func (r *reader) locate(w shell.Word, below depth) (forms, labels []string, ok bool) {
+	if list, found := r.listed(w); found {
+		labels = []string{}
+		for _, one := range list {
+			more, others, ok := r.locate(one, below)
+			if !ok {
+				return nil, nil, false
+			}
+			forms, labels = append(forms, more...), append(labels, others...)
+		}
+		slices.Sort(labels)
+		return forms, slices.Compact(labels), true
+	}
 	text, rest := w.Text, []string(nil)
+	if place := currentFolder.FindString(text); place != "" && w.Dynamic && r.readable(w) {
+		text, w.Dynamic = "."+text[len(place):], false
+	}
 	if folder, _, marked := strings.Cut(text, inside); marked {
 		text, below = folder, max(below, searched)
 	}

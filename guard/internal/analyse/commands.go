@@ -47,7 +47,8 @@ func init() {
 	for name, kind := range changers {
 		commands[name] = func(r *reader, c call) { r.changeFiles(c, kind) }
 	}
-	for name := range strings.FieldsSeq("echo pwd whoami true false : which type uname sleep exit clear basename dirname seq id hostname tty nproc uptime wait set umask") {
+	for name := range strings.FieldsSeq("echo pwd whoami true false : which type uname sleep exit clear basename dirname seq id hostname tty nproc uptime wait set umask " +
+		"shift return break continue shopt mktemp let") {
 		commands[name] = func(*reader, call) {}
 	}
 	for name := range strings.FieldsSeq("test [ [[ unset") {
@@ -59,8 +60,22 @@ func init() {
 		}
 	}
 	commands["printf"] = func(r *reader, c call) {
-		if len(c.args) > 0 && strings.HasPrefix(c.args[0].Text, "-v") { // it sets a variable, which can be PATH
-			r.closed(c)
+		if len(c.args) > 1 && strings.HasPrefix(c.args[0].Text, "-v") { // it sets a variable, which can be PATH
+			name := c.args[1]
+			if c.args[0].Text != "-v" {
+				name = after(c.args[0], 2)
+			}
+			if name.Dynamic || name.Glob || shell.ChangesRun(name.Text) {
+				r.closed(c)
+			}
+		}
+	}
+	// These too set variables.
+	for name := range strings.FieldsSeq("read mapfile readarray getopts") {
+		commands[name] = func(r *reader, c call) {
+			if slices.ContainsFunc(c.args, func(w shell.Word) bool { return w.Dynamic || shell.ChangesRun(w.Text) }) {
+				r.closed(c)
+			}
 		}
 	}
 	commands["arch"] = arch
@@ -152,16 +167,23 @@ func (r *reader) command(one shell.Command, depth int) {
 		}
 	}
 	// What echo or a here-document gives to xargs is known.
-	if one.Piped {
+	if one.Piped && !one.Loose {
 		c.given = r.feed
 	}
+	handed := c.given
 	if one.Input != nil {
 		c.given = nil
 		if !one.Input.Dynamic {
 			c.given = words(one.Input.Text)
 		}
 	}
+	before := r.said
+	r.feed = nil
 	r.run(c)
+	if r.feed == nil && passes(one, r.powershell) {
+		r.feed = handed
+	}
+	defer func() { r.remember(one, before) }()
 	if len(one.Words) > 1 && prints.MatchString(one.Words[0].Text) {
 		r.feed = nil
 		// echo -e, printf and xargs give quotes, backslashes and % a meaning of their own.
@@ -172,7 +194,10 @@ func (r *reader) command(one shell.Command, depth int) {
 				if word.Text == "-n" || word.Text == "-e" {
 					continue
 				}
-				r.feed = append(r.feed, words(word.Text)...)
+				for _, piece := range words(word.Text) {
+					piece.Glob = word.Glob && strings.ContainsAny(piece.Text, "*?[")
+					r.feed = append(r.feed, piece)
+				}
 			}
 		}
 	}
@@ -212,7 +237,7 @@ func (r *reader) run(c call) {
 		}
 		program := c.args[0]
 		c.args = c.args[1:]
-		if program.Text == "" || program.Glob && program.Text != "?" || !r.readable(program) || strings.ContainsAny(program.Text, hidden+inside) {
+		if program.Text == "" || program.Glob && program.Text != "?" || program.From != nil || !r.readable(program) || strings.ContainsAny(program.Text, hidden+inside) {
 			c.name = ""
 			r.closed(c)
 			return
@@ -232,6 +257,9 @@ func (r *reader) run(c call) {
 		if cut >= 0 && !systemFolder.MatchString(text[:cut]) {
 			r.add("execute", "command", c.name, partial)
 			r.path("read", program, exact, alone)
+			if r.runMade(c, program, strings.HasSuffix(base, ".ps1")) {
+				return
+			}
 		}
 		known, wraps := wrappers[c.name]
 		if wraps {
