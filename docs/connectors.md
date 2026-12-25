@@ -426,7 +426,7 @@ OpenAI's own page says to treat hooks as a guardrail and not as a complete bound
 **Calls**
 
 - A refused call never reaches the server. The agent gets `isError` with the `agent_note` and the text for the person. A cleaned version is a second text with the MCP mark `audience: ["user"]`. Which agents follow this mark was not checked, so an agent may read it. If it then sends the cleaned version, Pharos checks that like every call.
-- When the action waits for an approval on the server, the address of the request is a text of its own, before the cleaned version. Its mark is `audience: ["user", "assistant"]`, because the agent has to tell the person.
+- When the action waits for an approval on the server, the address of the request is a text of its own, before the cleaned version. It is marked for both sides, the person and the agent, because the agent has to tell the person.
 - Only the name and the arguments go to the server. The agent's token, its `_meta` and its name stay here.
 - The answer of a server, also an error, is checked before the agent sees it. Secrets are replaced (policy `result.no_secrets`). An answer that cannot be checked, for example because it is larger than 1 MiB, is held back.
 - Pictures, sound and other binary data pass, but nobody looks into them. Binary data that is really text, such as an SVG picture or a settings file, is checked and cleaned like a text.
