@@ -30,3 +30,21 @@ These are measurements from module M13.
 **Real code:** 355 files of Python's own library (tests included): 296 read completely (83%, interval 79% to 87%), none crashed the reader, half in 3 ms, 95% in 144 ms. A file is not read completely when it is too much work or uses tricks such as `__globals__`, or a name that is only known when it runs. Command: `py -3.11 server/tests/detect_measure.py tune`.
 
 **Speed of the service:** 100 questions for each kind, one after the other, without the web part: half in 0.7 to 1.6 ms, 95% in 0.9 to 2.7 ms. The processes were ready after 0.6 s. Measured without the detectors of M14, which will change both.
+
+## After a review
+
+25 December 2026. A reviewer found eight serious ways to get past the readers, and they were closed. These numbers are no held-out numbers, because the examples are known by now.
+
+| | Before the review | After it |
+|---|---|---|
+| `detect_measure.py tune`: Python 19 of 19, hidden 6 of 6, false alarms | 0 | 0 |
+| Held-out examples of the first round | 47, 26 and 21 of all | The same, and no new false alarms |
+| Files of Python's library read completely | 296 of 355 | 292 of 355 |
+| Time for one of these files | half in 3 ms, 95% in 144 ms | half in 5 ms, 95% in 218 ms |
+| Files of the library (without tests) that look calm | 411 of 803 | 319 of 803 |
+
+The files that are not read completely any more use `gc.get_objects`, `f_globals` or SQL that cannot be read. That is right.
+
+61 more tricks after all fixes: 4 were silent, now none. About 525,000 texts that were cut and mixed from the examples (three runs of 90 seconds) found three crashes in the readers. Reading all files of the library found one more. All are corrected. A crash was never silent, because the service then answers `complete` false.
+
+**The cost of the stricter reading:** fewer files of the library look calm (319 instead of 411 of 803). Nearly all of the others now show an `execute` with certainty `partial`, because they use inner parts of Python (names that start with `_`, `idlelib`, `distutils`). Ordinary scripts seldom do that, but this was not measured on scripts of real people.

@@ -585,7 +585,7 @@ Versions and licences were looked up in the npm registry on 24 December 2026. On
 
 **Why:** the content is written by an agent, and it can make a parser hang, eat memory or crash. A thread in Python cannot be ended.
 
-**Meaning:** the API starts two processes. They load all detectors before the first question. After 200 ms the answer is sent with what is there, and `complete` is false. After 2 seconds the process is ended and a new one starts. So a slow detector does not cost a restart. One device can never have all processes, and it keeps its place until the new process is ready. A process gets no passwords. After loading, it cannot open connections, start programs or write files. The API reads only JSON from it.
+**Meaning:** the API starts two processes. They load all detectors before the first question. After 200 ms the answer is sent with what is there, and `complete` is false. After 2 seconds the process is ended and a new one starts. So a slow detector does not cost a restart. One device can never have all processes, and it keeps its place until the new process is ready. A process gets no passwords. After loading, Python itself refuses connections, programs, C libraries, SQLite and writing files. The API reads only JSON from it.
 
 | Limit | Windows | Linux |
 |---|---|---|
