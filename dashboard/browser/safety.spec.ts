@@ -232,11 +232,11 @@ test("a sign-in goes only to our own pages, and only with our own answer", async
   }
   // An answer that belongs to another sign-in
   await page.goto("/callback?code=stolen&state=wrong");
-  await expect(page.getByText("The sign-in did not work.")).toBeVisible();
+  await expect(page.getByRole("main").getByText("The sign-in did not work.")).toBeVisible();
   await page.goto("/callback?code=stolen&state=wrong");
-  await expect(page.getByText("The sign-in did not work.")).toBeVisible();
+  await expect(page.getByRole("main").getByText("The sign-in did not work.")).toBeVisible();
   await page.goto(`/sign-in/start?company=ten_01AAAAAAAAAAAAAAAAAAAAAAAA`);
-  await expect(page.getByText("There is no company with this ID.")).toBeVisible();
+  await expect(page.getByRole("main").getByText("There is no company with this ID.")).toBeVisible();
 });
 
 test("while the server is away, the pages say so", async ({ browser }) => {
