@@ -31,6 +31,7 @@ const (
 	// Used when the settings give no useful time.
 	defaultTime = 250 * time.Millisecond
 	longestTime = 2 * time.Second
+	ordersTime  = 12 * time.Second // the server stops after 10
 )
 
 // ErrNoAnswer means that nobody knows what is in the content.
@@ -57,20 +58,30 @@ func New(server local.Server) *Client {
 // the policy bundle. An error always comes with an empty answer, in which Complete
 // is false. It never holds a part of the content, so it can be logged.
 func (c *Client) Look(ctx context.Context, timeout time.Duration, parts []contracts.DetectPart) (contracts.DetectAnswer, error) {
-	if len(parts) == 0 {
-		return contracts.DetectAnswer{Complete: true}, nil
-	}
 	if timeout <= 0 {
 		timeout = defaultTime
 	}
-	ctx, cancel := context.WithTimeout(ctx, min(timeout, longestTime))
+	return c.look(ctx, "/api/v1/detect", min(timeout, longestTime), parts)
+}
+
+// Orders asks if the parts seem to give orders to an agent. That takes seconds,
+// so nobody should wait for it.
+func (c *Client) Orders(ctx context.Context, parts []contracts.DetectPart) (contracts.DetectAnswer, error) {
+	return c.look(ctx, "/api/v1/detect/orders", ordersTime, parts)
+}
+
+func (c *Client) look(ctx context.Context, path string, timeout time.Duration, parts []contracts.DetectPart) (contracts.DetectAnswer, error) {
+	if len(parts) == 0 {
+		return contracts.DetectAnswer{Complete: true}, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	// Encode also refuses too many parts and a message that is too large.
 	body, err := contracts.Encode(contracts.DetectRequest{SchemaVersion: contracts.Version, Parts: parts})
 	if err != nil {
 		return contracts.DetectAnswer{}, err
 	}
-	data, err := c.ask(ctx, body)
+	data, err := c.ask(ctx, path, body)
 	if err != nil {
 		return contracts.DetectAnswer{}, err
 	}
@@ -106,13 +117,13 @@ func fits(findings []contracts.Finding, parts []contracts.DetectPart) bool {
 	return true
 }
 
-func (c *Client) ask(ctx context.Context, body []byte) ([]byte, error) {
+func (c *Client) ask(ctx context.Context, path string, body []byte) ([]byte, error) {
 	before := c.offset.Load()
-	data, status, clock, err := c.try(ctx, body, time.Duration(before))
+	data, status, clock, err := c.try(ctx, path, body, time.Duration(before))
 	if status == http.StatusUnauthorized && (clock-time.Duration(before)).Abs() > clockError {
 		// The clock of this machine is wrong. Now the token fits the server.
 		c.offset.Store(int64(clock))
-		data, status, _, err = c.try(ctx, body, clock)
+		data, status, _, err = c.try(ctx, path, body, clock)
 	}
 	if err == nil && status != http.StatusOK {
 		err = fmt.Errorf("the detectors answered %d", status)
@@ -121,12 +132,12 @@ func (c *Client) ask(ctx context.Context, body []byte) ([]byte, error) {
 }
 
 // try sends one request. clock is how far the clock of the server is ahead.
-func (c *Client) try(ctx context.Context, body []byte, offset time.Duration) (data []byte, status int, clock time.Duration, err error) {
+func (c *Client) try(ctx context.Context, path string, body []byte, offset time.Duration) (data []byte, status int, clock time.Duration, err error) {
 	token, err := c.token(time.Now().Add(offset))
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.server.Address+"/api/v1/detect", bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.server.Address+path, bytes.NewReader(body))
 	if err != nil || !isSafe(request.URL) {
 		return nil, 0, 0, errors.New("the address of the server is wrong")
 	}

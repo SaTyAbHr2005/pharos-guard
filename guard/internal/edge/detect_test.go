@@ -18,11 +18,20 @@ type pretend struct {
 	err   error
 	parts []Part
 	limit time.Duration
+	// What the server says about orders in a text. It runs in the background.
+	orders func([]Part) (Seen, error)
 }
 
 func (p *pretend) Look(_ context.Context, limit time.Duration, parts []Part) (Seen, error) {
 	p.parts, p.limit = append(p.parts, parts...), limit
 	return p.seen, p.err
+}
+
+func (p *pretend) Orders(ctx context.Context, parts []Part) (Seen, error) {
+	if p.orders == nil {
+		return Seen{Complete: true}, nil
+	}
+	return p.orders(parts)
 }
 
 func found(category string, field string) contracts.Finding {

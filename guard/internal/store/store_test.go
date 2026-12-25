@@ -154,7 +154,7 @@ func TestSettings(t *testing.T) {
 	s := fresh(t)
 	for name, want := range map[string]string{
 		"journal_mode": "wal", "synchronous": "2", "foreign_keys": "1", "busy_timeout": "2000",
-		"secure_delete": "1", "trusted_schema": "0", "user_version": "3", "fullfsync": "1",
+		"secure_delete": "1", "trusted_schema": "0", "user_version": "4", "fullfsync": "1",
 	} {
 		for kind, db := range map[string]*sql.DB{"writer": s.writer, "reader": s.reader} {
 			var got string
@@ -257,8 +257,8 @@ func TestOpenChecksDatabase(t *testing.T) {
 			want:   "key does not fit",
 		},
 		"newer version": {
-			damage: func(t *testing.T, path string) { change(t, path, "PRAGMA user_version = 4") },
-			want:   "version 4",
+			damage: func(t *testing.T, path string) { change(t, path, "PRAGMA user_version = 5") },
+			want:   "version 5",
 		},
 		"negative version": {
 			damage: func(t *testing.T, path string) { change(t, path, "PRAGMA user_version = -1") },

@@ -14,6 +14,7 @@ namespace Pharos {
   type PromptContext = {
     "labels": Set<String>,
     "finding_categories": Set<String>,
+    "orders_suspected": Bool,
     "degraded": Bool,
     "connector": String,
     "agent_product": String,
@@ -23,6 +24,7 @@ namespace Pharos {
   type ResultContext = {
     "labels": Set<String>,
     "finding_categories": Set<String>,
+    "orders_suspected": Bool,
     "degraded": Bool,
     "connector": String,
     "agent_product": String,
@@ -49,6 +51,7 @@ namespace Pharos {
   type EffectContext = {
     "labels": Set<String>,
     "finding_categories": Set<String>,
+    "orders_suspected": Bool,
     "degraded": Bool,
     "connector": String,
     "agent_product": String,

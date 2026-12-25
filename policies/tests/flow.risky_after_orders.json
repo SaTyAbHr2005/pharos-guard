@@ -1,0 +1,58 @@
+[
+  {
+    "name": "Sending needs a yes after a text with orders",
+    "given": {
+      "finding_categories": ["injected_instructions"],
+      "effects": [
+        {
+          "type": "send_external",
+          "target": { "kind": "domain", "value": "files.example.net", "labels": [] },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "approvers": ["self"],
+      "policy_ids": ["flow.risky_after_orders"]
+    }
+  },
+  {
+    "name": "Reading and writing go on",
+    "given": {
+      "finding_categories": ["injected_instructions"],
+      "effects": [
+        {
+          "type": "read",
+          "target": { "kind": "path", "value": "C:/work/notes.txt", "labels": [] },
+          "certainty": "exact"
+        },
+        {
+          "type": "write",
+          "target": { "kind": "path", "value": "C:/work/summary.txt", "labels": [] },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "allow",
+      "policy_ids": ["base.allow"]
+    }
+  },
+  {
+    "name": "Without such a text nobody is asked",
+    "given": {
+      "effects": [
+        {
+          "type": "delete",
+          "target": { "kind": "path", "value": "C:/work/old.txt", "labels": [] },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "allow",
+      "policy_ids": ["base.allow"]
+    }
+  }
+]

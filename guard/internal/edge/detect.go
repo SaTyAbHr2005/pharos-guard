@@ -34,19 +34,26 @@ func partFrom(field, kind, text string) Part { return Part{Field: field, Kind: k
 // it holds nothing private.
 type detectors interface {
 	Look(ctx context.Context, timeout time.Duration, parts []Part) (Seen, error)
+	Orders(ctx context.Context, parts []Part) (Seen, error)
+}
+
+// mayAsk says whether content may go to the server now.
+func (e *Edge) mayAsk(now *rules) bool {
+	if e.detectors == nil || now.version == 0 {
+		return false
+	}
+	if wanted := now.files.AskDetectors; wanted != nil && !*wanted {
+		return false // the company does not want that content leaves the machine
+	}
+	known := e.contact.Load()
+	return known == nil || known.problem == ""
 }
 
 // ask sends parts to the server of the company. Without a server, without a
 // bundle from it, and while it is known to be away, the edge decides alone, as it
 // did before there were detectors.
 func (e *Edge) ask(ctx context.Context, now *rules, action contracts.Action, parts []Part) Seen {
-	if e.detectors == nil || now.version == 0 || len(parts) == 0 {
-		return Seen{Complete: true}
-	}
-	if wanted := now.files.AskDetectors; wanted != nil && !*wanted {
-		return Seen{Complete: true} // the company does not want that content leaves the machine
-	}
-	if known := e.contact.Load(); known != nil && known.problem != "" {
+	if len(parts) == 0 || !e.mayAsk(now) {
 		return Seen{Complete: true}
 	}
 	// What the edge finds itself does not have to leave the machine.

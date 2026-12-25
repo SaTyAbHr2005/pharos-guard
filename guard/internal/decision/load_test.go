@@ -195,3 +195,46 @@ func TestBuiltInPoliciesLoad(t *testing.T) {
 		t.Errorf("%d of %d policies are enforced", len(engine.enforce), len(policies))
 	}
 }
+
+// D-007: a model never blocks alone. A policy about its warning has to ask somebody.
+func TestTheWarningOfAModelCanOnlyAsk(t *testing.T) {
+	const (
+		words = `@what("a") @why("b") @next("c") `
+		scope = ` (principal, action == Pharos::Action::"delete", resource) when { `
+	)
+	for name, c := range map[string]struct {
+		text string
+		fits bool
+	}{
+		"asks":                    {`@on_deny("ask_approval") @approver("self") ` + words + `forbid` + scope + `context.orders_suspected };`, true},
+		"blocks":                  {words + `forbid` + scope + `context.orders_suspected };`, false},
+		"blocks, in brackets":     {words + `forbid` + scope + `context["orders_suspected"] };`, false},
+		"blocks, in other signs":  {words + `forbid` + scope + `context["\u{6f}rders_suspected"] };`, false},
+		"cleans":                  {`@on_deny("redact") ` + words + `forbid` + scope + `context.orders_suspected };`, false},
+		"allows only without one": {`permit` + scope + `!context.orders_suspected };`, false},
+	} {
+		_, err := New([]contracts.Policy{{ID: "x.orders", Mode: "enforce", Cedar: `@id("x.orders") @title("t") ` + c.text}})
+		if (err == nil) != c.fits {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestTheWarningIsNoOtherFinding(t *testing.T) {
+	block := contracts.Policy{ID: "x.any", Mode: "enforce", Cedar: `@id("x.any") @title("t") @what("a") @why("b") @next("c")
+forbid (principal, action == Pharos::Action::"delete", resource) when { !context.finding_categories.isEmpty() };`}
+	builtIn, err := BuiltIn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine, err := New(append(builtIn, block))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := Question{UserID: "usr_1", Connector: "c", AgentProduct: "a", FindingCategories: []string{"injected_instructions"},
+		Tool:    &contracts.EventTool{Kind: "other", Name: "t"},
+		Effects: []contracts.Effect{{Type: "delete", Target: contracts.Target{Kind: "path", Value: "C:/a", Labels: []string{}}, Certainty: "exact"}}}
+	if got := engine.Decide(ask); len(got.Approvers) == 0 || got.Approvers[0] != "self" {
+		t.Errorf("got %+v", got)
+	}
+}

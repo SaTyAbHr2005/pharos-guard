@@ -168,6 +168,47 @@ SELECT NOT EXISTS (SELECT 1 FROM line WHERE session_id <> ?2
 	return known, nil
 }
 
+// family is a session, the ones above it, and everything below the first of them.
+const family = `
+WITH RECURSIVE line (session_id) AS (
+	SELECT ?2
+	UNION
+	SELECT one.parent_session_id FROM line JOIN sessions AS one ON one.tenant_id = ?1 AND one.session_id = line.session_id
+	WHERE one.parent_session_id IS NOT NULL
+	LIMIT ?3
+), family (session_id) AS (
+	SELECT session_id FROM line
+	UNION
+	SELECT child.session_id FROM family CROSS JOIN sessions AS child INDEXED BY sessions_by_parent
+	ON child.tenant_id = ?1 AND child.parent_session_id = family.session_id
+	LIMIT ?3
+)`
+
+// SuspectOrders remembers that a session got a text that seems to give orders to
+// the agent. The session must be stored already.
+func (s *Store) SuspectOrders(ctx context.Context, sessionID string) error {
+	if s.writer == nil {
+		return errReadOnly
+	}
+	if _, err := s.writer.ExecContext(ctx, "UPDATE sessions SET orders = 1 WHERE tenant_id = ? AND session_id = ?", s.tenant, sessionID); err != nil {
+		return fmt.Errorf("store: the session cannot be stored: %w", err)
+	}
+	return nil
+}
+
+// OrdersSuspected says whether this session, or one that belongs to it, got such
+// a text.
+func (s *Store) OrdersSuspected(ctx context.Context, sessionID string) (bool, error) {
+	var found bool
+	err := s.reader.QueryRowContext(ctx, family+`
+SELECT EXISTS (SELECT 1 FROM family JOIN sessions AS one ON one.tenant_id = ?1 AND one.session_id = family.session_id WHERE one.orders = 1)`,
+		s.tenant, sessionID, maxBelow+1).Scan(&found)
+	if err != nil {
+		return false, fmt.Errorf("store: the session cannot be read: %w", err)
+	}
+	return found, nil
+}
+
 // Known says whether this session was seen before.
 func (s *Store) Known(ctx context.Context, sessionID string) (bool, error) {
 	var known bool

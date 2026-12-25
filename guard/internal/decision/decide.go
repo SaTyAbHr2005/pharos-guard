@@ -42,6 +42,9 @@ type Question struct {
 	Result            *Result
 }
 
+// orders is the category of a text that seems to give orders to an agent.
+const orders = "injected_instructions"
+
 // Prompt is a person's message. Its text never reaches a policy.
 type Prompt struct {
 	Labels []string
@@ -215,9 +218,13 @@ func (e *Engine) requests(q Question) ([]request, []string, bool) {
 		UID:     cedar.NewEntityUID(userType, cedar.String(q.UserID)),
 		Parents: cedar.NewEntityUIDSet(groups...),
 	}
+	// A model said this, and it can be wrong or tricked. It has a place of its own,
+	// so that only policies that ask somebody can use it (D-007, see load).
+	sure := slices.DeleteFunc(slices.Clone(q.FindingCategories), func(category string) bool { return category == orders })
 	context := cedar.RecordMap{
 		"labels":             stringSet(labels),
-		"finding_categories": stringSet(q.FindingCategories),
+		"finding_categories": stringSet(sure),
+		"orders_suspected":   cedar.Boolean(len(sure) < len(q.FindingCategories)),
 		"degraded":           cedar.Boolean(q.Degraded),
 		"connector":          cedar.String(q.Connector),
 		"agent_product":      cedar.String(q.AgentProduct),

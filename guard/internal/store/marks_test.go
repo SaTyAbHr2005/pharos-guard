@@ -143,7 +143,7 @@ func TestOlderDatabase(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	change(t, path, "DROP TABLE marks; DROP TABLE effects; ALTER TABLE sessions DROP COLUMN unchecked; PRAGMA user_version = 1")
+	change(t, path, "DROP TABLE marks; DROP TABLE effects; ALTER TABLE sessions DROP COLUMN unchecked; ALTER TABLE sessions DROP COLUMN orders; PRAGMA user_version = 1")
 	reading := options(path)
 	reading.ReadOnly = true
 	_, err := Open(t.Context(), reading)
@@ -160,7 +160,7 @@ func TestOlderDatabase(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	change(t, path, "ALTER TABLE sessions DROP COLUMN unchecked; PRAGMA user_version = 2")
+	change(t, path, "ALTER TABLE sessions DROP COLUMN unchecked; ALTER TABLE sessions DROP COLUMN orders; PRAGMA user_version = 2")
 	s = open(t, options(path))
 	wantLabels(t, s, in, "secret")
 	if got := s.LabelsAt("C:/a", time.Now()); !slices.Equal(got, []string{"secret"}) {
@@ -233,4 +233,27 @@ func TestLaterSubAgents(t *testing.T) {
 	if known, err := s.OriginKnown(t.Context(), next.ID); err != nil || !known {
 		t.Errorf("a normal sub-agent does not count as known: %v, %v", known, err)
 	}
+}
+
+func TestSuspectedOrders(t *testing.T) {
+	s := open(t, options(filepath.Join(t.TempDir(), "edge.db")))
+	parent := session(t)
+	child, stranger := childOf(t, parent), session(t)
+	for _, one := range []contracts.Session{parent, child, stranger} {
+		wantLabels(t, s, one)
+	}
+	want := func(of contracts.Session, suspected bool) {
+		t.Helper()
+		if got, err := s.OrdersSuspected(t.Context(), of.ID); err != nil || got != suspected {
+			t.Errorf("got %v, %v, want %v", got, err, suspected)
+		}
+	}
+	want(child, false)
+	if err := s.SuspectOrders(t.Context(), child.ID); err != nil {
+		t.Fatal(err)
+	}
+	want(child, true)
+	want(parent, true)
+	want(stranger, false)
+	wantLabels(t, s, parent) // it is no label
 }

@@ -74,6 +74,7 @@ type Edge struct {
 	levels map[string]string
 	// Agents that a command starts just now.
 	starting []starting
+	orders   orders
 }
 
 const maxChecked = 10_000
@@ -240,6 +241,9 @@ func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) 
 	// Nobody else waits while the server looks at it.
 	seen := e.ask(ctx, now, action, partsOf(*action.Tool, effects))
 	degraded = degraded || !seen.Complete
+	// A program can hide any effect, so what the server found counts as well.
+	warnings := e.ordersBefore(ctx, now, action, slices.Concat(effects, seen.Effects))
+	seen.Findings = append(seen.Findings, warnings...)
 
 	e.turn.Lock()
 	defer e.turn.Unlock()
@@ -502,6 +506,9 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 	kept := store.Kept{Marks: e.marksFor(now, action.Agent, *action.Tool, effects, sure, true), Unchecked: without(union(known, unchecked), sure)}
 	if err := e.record(ctx, event, sure, kept); err != nil {
 		verdict.Degraded = true
+	}
+	if !holds || answer.Decision != "deny" { // otherwise the agent never gets the text
+		e.lookForOrders(now, action, effects)
 	}
 	return verdict, nil
 }

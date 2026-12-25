@@ -4,6 +4,7 @@
 package decision
 
 import (
+	"bytes"
 	"cmp"
 	"embed"
 	"errors"
@@ -218,6 +219,11 @@ func load(source contracts.Policy, checker *validate.Validator) (*cedar.Policy, 
 	}
 	if err := checker.Policy(source.ID, (*ast.Policy)(policy.AST())); err != nil {
 		return nil, rule{}, fmt.Errorf("does not fit the schema: %w", err)
+	}
+	// Written again by Cedar, every way to write the name looks the same.
+	text := policy.MarshalCedar()
+	if bytes.Contains(text, []byte("orders_suspected")) && notes.strictness != needsApproval {
+		return nil, rule{}, errors.New(`context.orders_suspected needs forbid and @on_deny("ask_approval"), because a model can be wrong`)
 	}
 	return policy, notes, nil
 }

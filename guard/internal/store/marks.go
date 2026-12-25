@@ -246,24 +246,11 @@ func (s *Store) addEffects(ctx context.Context, tx *sql.Tx, session string, effe
 // together with its whole family: the sessions above it, and everything below
 // the first of them. Otherwise each started agent would have a limit of its own.
 func (s *Store) RecentEffects(ctx context.Context, session string, now time.Time) (map[string]int64, error) {
-	rows, err := s.reader.QueryContext(ctx, `
-WITH RECURSIVE line (session_id) AS (
-	SELECT ?2
-	UNION
-	SELECT one.parent_session_id FROM line JOIN sessions AS one ON one.tenant_id = ?1 AND one.session_id = line.session_id
-	WHERE one.parent_session_id IS NOT NULL
-	LIMIT ?4
-), family (session_id) AS (
-	SELECT session_id FROM line
-	UNION
-	SELECT child.session_id FROM family CROSS JOIN sessions AS child INDEXED BY sessions_by_parent
-	ON child.tenant_id = ?1 AND child.parent_session_id = family.session_id
-	LIMIT ?4
-)
+	rows, err := s.reader.QueryContext(ctx, family+`
 SELECT '', count(*) FROM family
 UNION ALL
-SELECT type, sum(count) FROM effects WHERE tenant_id = ?1 AND at > ?3 AND session_id IN (SELECT session_id FROM family) GROUP BY type`,
-		s.tenant, session, now.Add(-RecentTime).UnixMilli(), maxBelow+1)
+SELECT type, sum(count) FROM effects WHERE tenant_id = ?1 AND at > ?4 AND session_id IN (SELECT session_id FROM family) GROUP BY type`,
+		s.tenant, session, maxBelow+1, now.Add(-RecentTime).UnixMilli())
 	if err != nil {
 		return nil, fmt.Errorf("store: the effects cannot be counted: %w", err)
 	}
