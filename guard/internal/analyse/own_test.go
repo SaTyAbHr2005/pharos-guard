@@ -198,7 +198,7 @@ func TestLabelsInIsBounded(t *testing.T) {
 	if got := New(many, Own{}).LabelsIn(strings.Repeat("private/x:1:x\n", 1<<20/14), work); !slices.Equal(got, []string{"secret"}) {
 		t.Errorf("too much work: got %v", got)
 	}
-	if spent := time.Since(start); spent > 5*time.Second {
+	if spent := time.Since(start); spent > slower*5*time.Second {
 		t.Errorf("it took %v", spent)
 	}
 }

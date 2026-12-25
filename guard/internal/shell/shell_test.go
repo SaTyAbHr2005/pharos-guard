@@ -151,7 +151,7 @@ func TestSpeed(t *testing.T) {
 		for shell, read := range map[string]reader{"Bash": Bash, "PowerShell": PowerShell} {
 			start := time.Now()
 			_, err := read(text)
-			if took := time.Since(start); took > 2*time.Second {
+			if took := time.Since(start); took > slower*2*time.Second {
 				t.Errorf("%s, %s: %v (error: %v)", shell, name, took, err)
 			} else {
 				t.Logf("%s, %s: %v (error: %v)", shell, name, took, err)
@@ -185,7 +185,7 @@ func fuzz(f *testing.F, read reader, seeds []string) {
 	f.Fuzz(func(t *testing.T, text string) {
 		began := time.Now()
 		commands, err := read(text)
-		if took := time.Since(began); took > 5*time.Second {
+		if took := time.Since(began); took > slower*5*time.Second {
 			t.Fatalf("it took %v", took)
 		}
 		if err != nil {

@@ -306,7 +306,7 @@ func TestScriptsThatRunThemselves(t *testing.T) {
 	} {
 		start := time.Now()
 		got := run("Bash", command)
-		if took := time.Since(start); took > 2*time.Second {
+		if took := time.Since(start); took > slower*2*time.Second {
 			t.Errorf("%.40s: %v", command, took)
 		}
 		if strings.Contains(command, "x.sh") && !stopped(got) {

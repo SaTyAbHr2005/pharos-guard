@@ -649,13 +649,16 @@ func (s *source) each(name string, rounds []value, body func() ([]Command, error
 		top, mark := s.env, len(s.events)
 		for _, v := range rounds {
 			// Each round starts with what is true for every round.
-			s.i, s.env = at, top.after(s.events[mark:])
+			top, mark = top.after(s.events[mark:]), len(s.events)
+			s.i, s.env = at, top
 			s.assign(name, v)
 			part, err := body()
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, part...)
+			if out = append(out, part...); len(out) > maxCommands {
+				return nil, errLimit // finish would refuse it anyway
+			}
 		}
 		return out, nil
 	})
