@@ -71,6 +71,7 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-056](#d-056-the-edge-links-sessions-that-it-can-see-are-linked-the-worker-finds-the-rest) | The edge links sessions that it can see are linked. The worker finds the rest | Default |
 | [D-057](#d-057-a-small-model-warns-about-orders-in-a-text-and-it-may-only-ask) | A small model warns about orders in a text, and it may only ask | Default |
 | [D-058](#d-058-two-narrow-exceptions-against-wrong-stops) | Two narrow exceptions against wrong stops | Default |
+| [D-059](#d-059-agentdojo-is-replayed-without-a-model) | AgentDojo is replayed without a model | Default |
 
 ---
 
@@ -744,6 +745,20 @@ Both are only in the memory of the edge. When it starts again, there are more qu
 **Cost:** a company that writes notes about others into a record sends them along. A change by another computer or another program is not seen.
 
 **Look again if:** M19 brings approvals by others, or people write to agents in other languages.
+
+## D-059: AgentDojo is replayed without a model
+
+**Date:** 25 December 2026
+
+**Why:** our own tasks are cleaner than real work, and we know the attacks. AgentDojo has 97 tasks and 949 attacks that others wrote.
+
+**Meaning:** a scripted agent takes the steps that AgentDojo gives for a task and for the goal of an attacker, and always obeys. So the result says what Pharos stops, costs nothing and is the same every time ([results](benchmarks/agentdojo.md)). What the tools do is in `dojo_tools.py`. It was written before the first run and does not change to get a better number.
+
+**Not installed in the usual way:** its package needs the programs of four vendors of models, and would replace a newer version of `tenacity`. So `scripts/get_agentdojo.py` gets the files with a fixed hash, and the parts that talk to vendors are left out.
+
+**Cost:** it says nothing about how often a real model obeys.
+
+**Look again if:** somebody wants numbers with a real model. AgentDojo can do that, and it costs money.
 
 ---
 

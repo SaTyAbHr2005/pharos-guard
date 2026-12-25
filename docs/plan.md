@@ -519,7 +519,7 @@ Some rules were written after seeing the open attacks, so only the held-out part
 **Tasks**
 
 - [ ] M17.1 Write one command that runs every benchmark
-- [ ] M17.2 Connect AgentDojo
+- [x] M17.2 Connect AgentDojo ([results](benchmarks/agentdojo.md))
 - [ ] M17.3 Run the normal tasks and count false stops
 - [ ] M17.4 Run attacks that adapt to Pharos
 - [ ] M17.5 Publish a report in `docs/benchmarks/` with the method, machine, versions, results and failures

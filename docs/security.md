@@ -230,6 +230,8 @@ Checked on 24 December 2026. They are never installed on a computer of an employ
 |---|---|---|---|
 | `aiosmtpd` | 1.4.6 | Apache-2.0 | The mail server |
 | `mcp` | 2.4.1 | MIT | The MCP servers |
+| `agentdojo` | 0.1.35 | MIT | Tasks and attacks for measuring. Not installed, see D-059 |
+| `deepdiff`, `docstring-parser`, `email-validator` | 9.3.0, 0.18.0, 2.3.0 | MIT, MIT, Unlicense | AgentDojo needs them |
 | `langchain`, `langgraph` | 1.5.2, 1.2.25 | MIT | The office helper |
 
 ### Packages of the dashboard
