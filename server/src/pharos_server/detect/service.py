@@ -33,6 +33,10 @@ MEMORY = 512 << 20  # bytes for one process, on top of what the loaded detectors
 WORKERS = 2
 MAX_OPEN = 8  # questions of one device at the same time, also those that wait
 MAX_OPEN_IN_ALL = 100
+# A device whose content ended a process twice has to wait. Each time doubles it.
+FIRST_WAIT = 5.0  # seconds
+LONGEST_WAIT = 60.0
+FORGET = 600.0  # seconds without such a thing, and it starts again at zero
 _MAX_ITEMS = 1000
 _MAX_SIZE = 900_000  # bytes of findings and effects. The whole answer may have 1 MiB
 _SEVERITY = {"critical": 0, "high": 1, "medium": 2, "low": 3}
@@ -176,6 +180,8 @@ class _Worker:
                 self._end_process()
             if self._job is not None:
                 self._job.complete = False
+                if not self._closed:
+                    self._service.tell_ended(self._job)
                 self._service.tell_done(self._job)
                 self._last, self._job = self._job, None
             else:
@@ -280,6 +286,7 @@ class DetectorService:
         self._waiting: deque[_Job] = deque()
         self._running: Counter[str] = Counter()
         self._open: Counter[str] = Counter()
+        self._waits: dict[str, tuple[int, float]] = {}  # how often, and until when
 
     def start(self) -> None:
         """Start the processes. They load the detectors before the first question comes."""
@@ -303,6 +310,8 @@ class DetectorService:
     async def look(self, device_id: str, parts: list[DetectPart]) -> DetectAnswer:
         """Return what the detectors find in time. It never fails, except with BusyError."""
         if self._open[device_id] >= MAX_OPEN or self._open.total() >= MAX_OPEN_IN_ALL:
+            raise BusyError
+        if device_id in self._waits and time.monotonic() < self._waits[device_id][1]:
             raise BusyError
         job = _Job(device_id, parts, asyncio.Event(), time.monotonic() + self._answer_time)
         self._open[device_id] += 1
@@ -353,6 +362,19 @@ class DetectorService:
             job.done.set()
 
         self._call(done)
+
+    def tell_ended(self, job: _Job) -> None:
+        """Say that a process ended because of this question."""
+
+        def ended() -> None:
+            now = time.monotonic()
+            known = self._waits.items()
+            self._waits = {name: one for name, one in known if one[1] > now - FORGET}
+            count = self._waits.get(job.device, (0, 0.0))[0] + 1
+            wait = min(FIRST_WAIT * 2 ** min(count - 2, 10), LONGEST_WAIT) if count > 1 else 0.0
+            self._waits[job.device] = (count, now + wait)
+
+        self._call(ended)
 
     def tell_free(self, worker: _Worker, job: _Job | None) -> None:
         """Say that a process waits for work, and which question it had before."""

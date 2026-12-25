@@ -1083,7 +1083,7 @@ The content is not stored and not logged. Nothing in it is ever run.
 - Several parts may have the same `field`, for example a command and the Python inside it. The first one must be the whole text of the field. A finding in a later one has no `location`, because its place in the field is not known.
 - The server answers after at most 200 ms with what it has found until then. A detector that needs longer makes `complete` false. There are at most 1,000 findings and 1,000 effects. When there are more, `complete` is false.
 - `complete` is also false while the detectors are still starting, or when others keep them all busy.
-- A device that asks too much at the same time gets the status 429. The device treats every status except 200 like an answer in which `complete` is false.
+- A device that asks too much at the same time gets the status 429. The same happens for 5 seconds after its content has ended a detector process for the second time in 10 minutes, then for 10 seconds, and so on up to a minute. The device treats every status except 200 like an answer in which `complete` is false.
 - Every part is also compared with the [registered files](#registered-files) of the device's company. A copy of 19 words in a row is always found, and a shorter one sometimes. It is a finding of the detector `registered_files` with the category `confidential_data` about the whole part, and it does not name the file. When the database is slow or away, or a text is too long to compare in time, `complete` is false.
 
 ### Registered files
