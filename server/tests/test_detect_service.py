@@ -200,7 +200,9 @@ def test_what_a_detector_prints_goes_nowhere(capfd):
     assert "hunter2" not in "".join(capfd.readouterr())
 
 
-@pytest.mark.parametrize("order", ["program", "system", "net", "name", "writes", "removes"])
+@pytest.mark.parametrize("order", [
+    "program", "system", "net", "name", "writes", "removes", "sqlite", "library", "times",
+])  # fmt: skip
 def test_a_detector_can_only_look(order, tmp_path):
     marker = tmp_path / "marker"
     if order == "removes":
