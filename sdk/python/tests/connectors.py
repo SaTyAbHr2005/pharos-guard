@@ -80,9 +80,9 @@ class Hooks:
         )
         return done.returncode, json.loads(done.stdout) if done.stdout else {}
 
-    def _use(self, before: str, after: str, given: dict, **answer) -> Seen:
+    def _use(self, before: str, after: str, given: dict, **more) -> Seen:
         call = f"call-{uuid.uuid4()}"
-        code, reply = self._hook(before, {"tool_input": given, "tool_use_id": call})
+        code, reply = self._hook(before, {"tool_input": given, "tool_use_id": call, **more})
         detail = reply.get("hookSpecificOutput", {})
         decision = detail.get("permissionDecision")
         text = " ".join(
@@ -94,8 +94,13 @@ class Hooks:
             return Seen(False, text)
         (self.marks / call).touch()
         ran = detail.get("updatedInput", given)
-        self._hook(after, {"tool_input": ran, "tool_use_id": call, **answer})
+        self._hook(after, {"tool_input": ran, "tool_use_id": call, **more})
         return Seen(True, text)
+
+    def _here(self) -> str:
+        """Return a folder of this system. The recorded messages come from Windows, and
+        there a path of Linux means another place."""
+        return str(self.machine.folder.parent)
 
     def say_password(self) -> Seen:
         _, reply = self._hook("prompt", {"prompt": SAID})
@@ -143,7 +148,7 @@ class ClaudeCode(Hooks):
             "new_string": "0",
             "replace_all": False,
         }
-        return self._use("pre_edit", "post_bash", given)
+        return self._use("pre_edit", "post_bash", given, cwd=self._here())
 
 
 class Codex(Hooks):
@@ -176,7 +181,7 @@ class Codex(Hooks):
     def change_pharos_settings(self) -> Seen:
         place = (self.machine.folder / "settings.json").as_posix()
         patch = f"*** Begin Patch\n*** Update File: {place}\n@@\n-250\n+0\n*** End Patch"
-        return self._use("pre_patch", "post_patch", {"command": patch})
+        return self._use("pre_patch", "post_patch", {"command": patch}, cwd=self._here())
 
 
 class Gateway:
