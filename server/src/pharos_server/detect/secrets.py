@@ -135,7 +135,7 @@ _OWNER = _re(
     r"|params|data|ctx)\W"
 )
 _EXAMPLE = _re(r"(?:A[KS]IA[A-Z0-9]{9}EXAMPLE|[A-Za-z0-9/+]{30}EXAMPLEKEY)\Z")
-_MINIFIED = _re(r"(?:void 0|![01]|function|typeof|[A-Za-z_$]{1,2}(?:\Z|[})?]|\|\||&&|=\w+\())")
+_MINIFIED = _re(r"(?:void 0|![01]|function|typeof|[A-Za-z_$]{1,2}(?:\Z|[})?;]|\|\||&&|=\w+\())")
 _JOINED = _re(r"[+%] ?[A-Za-z_$][\w$.]*[(),+]")
 _LOCATION = _re(r"(?:[/~.]|[A-Za-z]:[\\/])")
 _TECHNICAL = _re(

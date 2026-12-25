@@ -275,7 +275,7 @@ var (
 	// Keys that the documentation of AWS uses.
 	example = regexp.MustCompile(`^(?:A[KS]IA[A-Z0-9]{9}EXAMPLE|[A-Za-z0-9/+]{30}EXAMPLEKEY)$`)
 	// The names in minified code, as in {token:e} and n.token=function.
-	minified = regexp.MustCompile(`^(?:void 0|![01]|function|typeof|[A-Za-z_$]{1,2}(?:$|[})?]|\|\||&&|=\w+\())`)
+	minified = regexp.MustCompile(`^(?:void 0|![01]|function|typeof|[A-Za-z_$]{1,2}(?:$|[})?;]|\|\||&&|=\w+\())`)
 	// In "token: " + x the quote ends a text, and code goes on after it.
 	joined = regexp.MustCompile(`^[+%] ?[A-Za-z_$][\w$.]*[(),+]`)
 	owner  = regexp.MustCompile(`^[&*!]?(?:self|this|config|cfg|settings|args|opts|options|props|req|request|env|user|params|data|ctx)\W`)

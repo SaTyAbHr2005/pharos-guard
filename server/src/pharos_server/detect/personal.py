@@ -128,7 +128,8 @@ def _words(words: str) -> re.Pattern[str]:
 
 
 _PHONE_WORDS = _words(
-    r"phones?|mobiles?|tel|telephone|cell|whatsapp|call(?: \w+)?|contact|फ़ोन|फोन|मोबाइल"
+    r"phones?|phoned|mobiles?|tel|telephone|cell|whatsapp|call(?:s|ed)?(?: \w+)?|contact"
+    r"|फ़ोन|फोन|मोबाइल"
 )
 _CARD_WORDS = _words(r"cards?|visa|mastercard|amex|rupay|debit|credit|कार्ड")
 _AADHAAR_WORDS = _words(r"aadhaar|aadhar|adhaar|uidai|uid|आधार")
@@ -152,7 +153,7 @@ _NAME_LABEL = (
     r"|spouse|father|mother|guest|passenger|cardholder|manager)(?:'?s)?[ _-]?name|surname"
     r"|nominee|patient|applicant|employee|contact person|account holder|card ?holder)"
 )
-_ONE_NAME = r"(?!\d)[^\W\d_a-z][^\W\d_]*(?:['’-][^\W\d_]+)*\.?"
+_ONE_NAME = r"[^\W\d_a-z](?:\.|[^\W\d_]*(?:['’-][^\W\d_]+)*)"  # a word, or an initial
 _LABELLED = re.compile(
     rf"(?<!{_LETTER})(?i:(?P<label>{_NAME_LABEL})|name)[\"']?[ \t]*[:=|][ \t]*[\"']?"
     rf"(?P<name>{_ONE_NAME}(?:[ \t]{_ONE_NAME}){{0,3}})"
@@ -165,7 +166,23 @@ _TITLED = re.compile(
 )
 _NAME_HEADER = re.compile(rf"\s*[\"']?(?:{_NAME_LABEL}|name|employee|customer)[\"']?\s*\Z", re.I)
 _FULL_NAME = re.compile(rf"{_ONE_NAME}(?: {_ONE_NAME})+")
-_ONLY_NAME = re.compile(rf"[\"']?({_ONE_NAME}(?: {_ONE_NAME}){{0,3}})[\"']?")
+_ONLY_NAME = re.compile(rf"\s*[\"']?({_ONE_NAME}(?: {_ONE_NAME}){{0,3}})[\"']?\s*")
+_OF_A_PERSON = re.compile(
+    r"(?<![A-Za-z])(?i:patient|customer|client|employee|candidate|applicant|student|tenant"
+    r"|nominee|guarantor|beneficiary|spouse|father|mother|passenger|guest|resident),? "
+    rf"(?P<name>{_ONE_NAME} {_ONE_NAME}(?: {_ONE_NAME})?)"
+)
+# The language model takes many companies, places and teams for people.
+_NOT_PEOPLE = re.compile(
+    r"\b(?:Ltd|Limited|Inc|LLC|LLP|GmbH|Pvt|Corp|Co|Company|Group|Holdings|Bank|Foods?|Tools?"
+    r"|Textiles?|Systems?|Solutions?|Services?|Industries|Technologies|Logistics|Partners"
+    r"|Hotel|Hospital|Clinic|School|College|University|Library|Museum|Street|Road|Avenue|Lane"
+    r"|Park|Square|City|Town|Island|River|Lake|Mountain|Bridge|Station|Airport|Support|Care"
+    r"|Team|Department|Desk|Office|Relations|Portal|Account|Card|Number|Order|Invoice|Data"
+    r"|Code|Studio|Server|Cloud|Manager|Policy|Report|Project|Program|Plan|January|February"
+    r"|March|April|June|July|August|September|October|November|December|Monday|Tuesday"
+    r"|Wednesday|Thursday|Friday|Saturday|Sunday)\b"
+)
 
 
 class _Table:
@@ -330,7 +347,7 @@ class _Look:
             return "\n" not in self.text[places[at - 1][1] : start]
         return (
             at < len(places)
-            and places[at][0] < end + 12
+            and places[at][0] <= end + 2
             and "\n" not in self.text[end : places[at][0]]
         )
 
@@ -425,6 +442,9 @@ class _Look:
                 self.add("name", start, end, "near")
         for m in _TITLED.finditer(text):
             self.add("name", *m.span("name"), "label")
+        for m in _OF_A_PERSON.finditer(text):
+            if not _NOT_PEOPLE.search(m.group("name")):
+                self.add("name", *m.span("name"), "words")
         for start, end in self.table.cells(_NAME_HEADER):
             heading = self.table.heading(start).strip(" \"'").lower()
             m = _ONLY_NAME.fullmatch(text, start, end)
@@ -450,7 +470,7 @@ class _Look:
 
     def _person(self, start: int, end: int, details: list[Detail]) -> None:
         m = _FULL_NAME.search(self.text, start, end)
-        if m is None:
+        if m is None or _NOT_PEOPLE.search(m.group()):
             return
         start, end = m.span()
         before = self.text[max(0, start - 40) : end + 12]

@@ -258,6 +258,7 @@
     "var a={apiKey:e}",
     "token:!0,password:!1",
     "{password:void 0}",
+    "n.secret=r;export default function(e){}",
     "if token == 0x60:  # x",
     "elif tokenH == other:",
     "def read(self, name, pwd=None):",
