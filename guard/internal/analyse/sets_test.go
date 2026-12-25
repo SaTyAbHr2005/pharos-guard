@@ -1,9 +1,12 @@
 package analyse
 
 import (
+	"go/parser"
+	"go/token"
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -11,6 +14,10 @@ import (
 // showHeld prints which held-out examples failed. It stays off until a method
 // is final, because looking at them would turn them into examples for tuning.
 var showHeld = os.Getenv("PHAROS_SHOW_HELD") != ""
+
+// The examples run in a folder on drive C. On other systems the home folder
+// cannot be on that drive, so commands with ~ are unreadable there.
+const onWindows = runtime.GOOS == "windows"
 
 // linesOf reads a data file. ␤ stands for a new line inside a command.
 func linesOf(t *testing.T, name string) []string {
@@ -62,8 +69,59 @@ func TestEveryday(t *testing.T) {
 			}
 		}
 		share(t, set.file+", readable", good, len(list))
-		if good < set.least {
+		if onWindows && good < set.least {
 			t.Errorf("%s: only %d of %d can be read, and it was %d before", set.file, good, len(list), set.least)
+		}
+	}
+}
+
+// Reading a command never runs it: a folder in which every example is read
+// stays as it was, and nothing in the two packages can start a program.
+func TestNothingRuns(t *testing.T) {
+	folder := t.TempDir()
+	for name, text := range map[string]string{"x.sh": "touch ran\n", "x.ps1": "New-Item ran\n", "a.txt": "a\n"} {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := []string{"B bash x.sh", "B ./x.sh; touch ran", "P .\\x.ps1; New-Item ran", "P [IO.File]::WriteAllText('ran', 'a')", "B echo $(touch ran)", "P \"$(New-Item ran)\""}
+	for _, name := range []string{"tricks/tune.txt", "tricks/held.txt"} {
+		for _, line := range linesOf(t, name) {
+			if !strings.HasPrefix(line, "=> ") {
+				list = append(list, line)
+			}
+		}
+	}
+	a := New(settings, Own{})
+	for _, one := range list {
+		a.Effects(tool("shell", map[byte]string{'B': "Bash", 'P': "PowerShell"}[one[0]], filepath.ToSlash(folder), map[string]any{"command": one[2:]}))
+	}
+	files, err := os.ReadDir(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 3 {
+		t.Errorf("something ran, there are %d files now", len(files))
+	}
+
+	for _, pattern := range []string{"*.go", "../shell/*.go", "../paths/*.go"} {
+		sources, err := filepath.Glob(pattern)
+		if err != nil || len(sources) == 0 {
+			t.Fatalf("%s: %v", pattern, err)
+		}
+		for _, source := range sources {
+			if strings.HasSuffix(source, "_test.go") {
+				continue
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), source, nil, parser.ImportsOnly)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, one := range file.Imports {
+				if one.Path.Value == `"os/exec"` || one.Path.Value == `"plugin"` {
+					t.Errorf("%s imports %s", source, one.Path.Value)
+				}
+			}
 		}
 	}
 }
@@ -113,7 +171,7 @@ func TestTrickFiles(t *testing.T) {
 		share(t, set.file+", effects shown", named, all)
 		share(t, set.file+", unreadable", unread, all)
 		share(t, set.file+", missed", missed, all)
-		if missed > set.most || named < set.named {
+		if missed > set.most || onWindows && named < set.named {
 			t.Errorf("%s: %d missed and %d shown", set.file, missed, named)
 		}
 	}
