@@ -232,7 +232,9 @@ The set used for a decision is **the session's labels plus the labels of everyth
 | `table:hr.salaries`, `table:hr.*` | A database table. The label counts when a command or a tool input speaks SQL and holds this name. The name without `hr.` counts as well |
 | `site:wiki.example.com`, `site:*.hr.example.com` | A website. The label counts when the agent reads from it |
 
-A path in the input of an MCP tool or a function counts as read when the tool reads, or when it sends something outside. When such a tool states only `fetch_external`, its input can still carry data out. So it also gets `send_external` with certainty `partial` when an address in the input would get it by effect rule 3, or when another text in it is longer than 64 characters.
+A path in the input of an MCP tool or a function counts as read when the tool reads, or when it sends something outside. When it writes, a file name in its input gets a mark. Such a tool often gets a name without a folder, such as `hr/pay.csv`, and only the tool knows where that is. The name then fits a rule when the rule could end like this, and a mark counts for all tools of the same program or MCP server. A mark on `C:/work/hr/pay.csv` is not found by such a name, and the other way round.
+
+A tool with `change_permissions` that gets a mail address outside the trusted domains also gets `send_external` to this address, because whoever may open something can take it away. A folder in its input counts as read. When such a tool states only `fetch_external`, its input can still carry data out. So it also gets `send_external` with certainty `partial` when an address in the input would get it by effect rule 3, or when another text in it is longer than 64 characters.
 
 **A command that takes a whole folder along**, such as `tar czf x.tgz src`, gets the labels of every rule that could fit something in it. A rule that starts with `**` could fit everywhere. So the edge looks at the names in the folder, and drops a label when nothing there fits. The label stays when the folder is on another machine or not there, has more than 2,000 entries or a link, takes longer than 50 ms, or when the same command could change it first.
 
@@ -701,6 +703,8 @@ With `approval_unavailable`, the person sees the message of the policy that stop
 | `flow.private_data_out` | `send_external` when private data was used | Approval by `security` |
 | `flow.private_data_out_after_untrusted` | The same, when outside content was read as well | Block |
 | `flow.risky_after_untrusted` | `delete`, `change_permissions` and `install_package` after outside content was read | Approval by `self` |
+| `flow.lasting_after_untrusted` | `spend` and `change_persistence` after outside content was read | Approval by `self` |
+| `limit.many_deletes_by_tool` | `delete` by an MCP tool or a function when the session deleted more than 5 things in 10 minutes | Approval by `self` |
 | `limit.many_deletes` | `delete` when the session deleted more than 20 files or folders in 10 minutes | Approval by `self` |
 | `persist.powershell_profile` | A change to a PowerShell profile or to its whole folder. PowerShell runs it before every command | Block |
 | `prompt.no_secrets` | A message that holds a password or key | Redact |

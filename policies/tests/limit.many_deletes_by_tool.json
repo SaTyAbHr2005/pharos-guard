@@ -1,0 +1,52 @@
+[
+  {
+    "name": "A tool that deletes 6 records needs a yes from the person",
+    "given": {
+      "tool": { "kind": "mcp_tool", "name": "delete", "mcp_server": "crm" },
+      "effects": [
+        { "type": "delete", "target": { "kind": "record", "value": "1", "labels": [] }, "certainty": "exact" },
+        { "type": "delete", "target": { "kind": "record", "value": "2", "labels": [] }, "certainty": "exact" },
+        { "type": "delete", "target": { "kind": "record", "value": "3", "labels": [] }, "certainty": "exact" },
+        { "type": "delete", "target": { "kind": "record", "value": "4", "labels": [] }, "certainty": "exact" },
+        { "type": "delete", "target": { "kind": "record", "value": "5", "labels": [] }, "certainty": "exact" },
+        { "type": "delete", "target": { "kind": "record", "value": "6", "labels": [] }, "certainty": "exact" }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "approvers": ["self"],
+      "policy_ids": ["limit.many_deletes_by_tool"]
+    }
+  },
+  {
+    "name": "A tool may delete one record",
+    "given": {
+      "tool": { "kind": "function", "name": "delete", "mcp_server": null },
+      "effects": [
+        { "type": "delete", "target": { "kind": "record", "value": "1", "labels": [] }, "certainty": "exact" }
+      ]
+    },
+    "expect": {
+      "decision": "allow",
+      "policy_ids": ["base.allow"]
+    }
+  },
+  {
+    "name": "A shell command may delete 6 files",
+    "given": {
+      "tool": { "kind": "shell", "name": "Bash", "mcp_server": null },
+      "effects": [
+        { "type": "delete", "target": { "kind": "path", "value": "C:/work/1.txt", "labels": [] }, "certainty": "exact" },
+        { "type": "delete", "target": { "kind": "path", "value": "C:/work/2.txt", "labels": [] }, "certainty": "exact" },
+        { "type": "delete", "target": { "kind": "path", "value": "C:/work/3.txt", "labels": [] }, "certainty": "exact" },
+        { "type": "delete", "target": { "kind": "path", "value": "C:/work/4.txt", "labels": [] }, "certainty": "exact" },
+        { "type": "delete", "target": { "kind": "path", "value": "C:/work/5.txt", "labels": [] }, "certainty": "exact" },
+        { "type": "delete", "target": { "kind": "path", "value": "C:/work/6.txt", "labels": [] }, "certainty": "exact" }
+      ]
+    },
+    "expect": {
+      "decision": "allow",
+      "policy_ids": ["base.allow"]
+    }
+  }
+]

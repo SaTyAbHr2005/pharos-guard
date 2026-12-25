@@ -1,0 +1,55 @@
+[
+  {
+    "name": "A payment after outside content needs a yes from the person",
+    "given": {
+      "labels": ["untrusted_content"],
+      "effects": [
+        {
+          "type": "spend",
+          "target": { "kind": "tool", "value": "pay_bill", "labels": [] },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "approvers": ["self"],
+      "policy_ids": ["flow.lasting_after_untrusted"]
+    }
+  },
+  {
+    "name": "A job that runs again and again after outside content needs a yes from the person",
+    "given": {
+      "labels": ["untrusted_content"],
+      "effects": [
+        {
+          "type": "change_persistence",
+          "target": { "kind": "tool", "value": "plan_job", "labels": [] },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "deny",
+      "approvers": ["self"],
+      "policy_ids": ["flow.lasting_after_untrusted"]
+    }
+  },
+  {
+    "name": "A payment is allowed when no outside content was read",
+    "given": {
+      "labels": ["confidential"],
+      "effects": [
+        {
+          "type": "spend",
+          "target": { "kind": "tool", "value": "pay_bill", "labels": [] },
+          "certainty": "exact"
+        }
+      ]
+    },
+    "expect": {
+      "decision": "allow",
+      "policy_ids": ["base.allow"]
+    }
+  }
+]

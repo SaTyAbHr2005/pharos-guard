@@ -363,6 +363,27 @@ func TestNamesWithoutAFolder(t *testing.T) {
 	}
 }
 
+// Whoever may open a folder can take it away.
+func TestSharingWithSomebodyOutside(t *testing.T) {
+	s := start(t, nil)
+	for name, c := range map[string]struct {
+		folder, person, decision string
+	}{
+		"a private folder, outside":     {"HR", "adviser@checks.example.net", "deny"},
+		"a private folder, inside":      {"hr", "sam@example.com", "allow"},
+		"another folder, outside":       {"news", "adviser@checks.example.net", "allow"},
+		"a private file, outside":       {"hr/pay.csv", " adviser@checks.example.net ", "deny"},
+		"an address nobody can read":    {"hr", "a@-..-", "deny"},
+		"a name that is not an address": {"hr", "Sam", "allow"},
+	} {
+		action := call(t, newID(t, "ses"), "function", "share", map[string]string{"folder": c.folder, "person": c.person})
+		action.Tool.Cwd, action.Tool.Declared = nil, &contracts.Declared{Effects: []string{"change_permissions"}, Labels: []string{}}
+		if verdict := s.decide(t, action); verdict.Decision != c.decision {
+			t.Errorf("%s: %s, %+v", name, verdict.Decision, verdict.Effects)
+		}
+	}
+}
+
 // An agent that starts another one passes its labels on, and gets them back.
 func TestAnAgentStartsAnother(t *testing.T) {
 	s := start(t, nil)

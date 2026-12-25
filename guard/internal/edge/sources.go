@@ -76,11 +76,13 @@ func (e *Edge) withSources(now *rules, agent contracts.Agent, tool contracts.Too
 	}
 	effects = append(effects, now.places.tablesIn(tool, effects)...)
 	if tool.Kind == "mcp_tool" || tool.Kind == "function" {
+		shared := sharedWith(now, tool, effects)
+		effects = append(effects, shared...)
 		if slices.ContainsFunc(effects, func(effect contracts.Effect) bool {
 			return effect.Type == "read" || effect.Type == "send_external" || hidesOrigin(effect)
 		}) {
 			// A tool that gets the path of a private file reads this file.
-			for _, one := range e.named(now, agent, tool) {
+			for _, one := range e.named(now, agent, tool, len(shared) > 0) {
 				if len(withoutOwn(one.Target.Labels)) > 0 {
 					effects = append(effects, one.Effect)
 				}
@@ -99,6 +101,27 @@ func (e *Edge) withSources(now *rules, agent contracts.Agent, tool contracts.Too
 		}
 	}
 	return effects
+}
+
+// sharedWith returns the people outside the company who get access. Whoever may
+// open a file can take it away, so this is the same as sending it.
+func sharedWith(now *rules, tool contracts.Tool, effects []contracts.Effect) []contracts.Effect {
+	if !slices.ContainsFunc(effects, func(effect contracts.Effect) bool { return effect.Type == "change_permissions" }) {
+		return nil
+	}
+	var found []contracts.Effect
+	_ = eachString(tool.Input, func(text string) { // it was checked as strict JSON before
+		if text = strings.TrimSpace(text); len(text) > maxInputPath || !isMail.MatchString(text) || len(found) == maxNamed {
+			return
+		}
+		_, host, _ := strings.Cut(text, "@")
+		if domain, err := paths.Domain(host); err != nil || !paths.Trusted(now.files.TrustedDomains, domain) {
+			found = append(found, contracts.Effect{
+				Type: "send_external", Target: contracts.Target{Kind: "email", Value: text, Labels: []string{}}, Certainty: "partial",
+			})
+		}
+	})
+	return found
 }
 
 // carriesOut says whether a tool that only fetches something from outside can
@@ -289,8 +312,9 @@ type name struct {
 	mark             string // the place under which it is marked
 }
 
-// named returns a read for every path in the input of a tool.
-func (e *Edge) named(now *rules, agent contracts.Agent, tool contracts.Tool) []name {
+// named returns a read for every path in the input of a tool. With words, a
+// single word counts as the name of a folder as well.
+func (e *Edge) named(now *rules, agent contracts.Agent, tool contracts.Tool, words bool) []name {
 	var found []name
 	count := 0
 	// The input was checked as strict JSON before, so this cannot fail half way.
@@ -301,7 +325,7 @@ func (e *Edge) named(now *rules, agent contracts.Agent, tool contracts.Tool) []n
 		}
 		count++
 		if rest := relative(text); tool.Cwd == nil && rest != "" {
-			found = append(found, e.unplaced(now, agent, tool, rest))
+			found = append(found, e.unplaced(now, agent, tool, rest, words))
 			return
 		}
 		for _, one := range e.place(now, "file_read", text, tool.Cwd) {
@@ -340,14 +364,14 @@ func relative(text string) string {
 // unplaced is for a tool that gets hr/pay.csv and knows itself in which folder
 // that is. The name can still fit a rule, and a mark counts for all tools of the
 // same program or server.
-func (e *Edge) unplaced(now *rules, agent contracts.Agent, tool contracts.Tool, rest string) name {
+func (e *Edge) unplaced(now *rules, agent contracts.Agent, tool contracts.Tool, rest string, words bool) name {
 	owner := "function/" + agent.Product
 	if tool.MCPServer != nil {
 		owner = "mcp/" + *tool.MCPServer
 	}
 	found := name{mark: "?" + strings.ToLower(owner) + "/" + rest}
 	labels := e.store.LabelsAt(found.mark, e.clock())
-	if strings.Contains(rest, "/") || path.Ext(rest) != "" { // a single word is seldom a file
+	if words || strings.Contains(rest, "/") || path.Ext(rest) != "" { // a single word is seldom a file
 		for _, rule := range now.files.PathLabels {
 			if !slices.Contains(labels, rule.Label) && couldEnd(rule.Pattern, rest) {
 				labels = union(labels, []string{rule.Label})
@@ -491,7 +515,7 @@ func (e *Edge) marksFor(now *rules, agent contracts.Agent, tool contracts.Tool, 
 	}
 	if (tool.Kind == "mcp_tool" || tool.Kind == "function") &&
 		slices.ContainsFunc(effects, func(effect contracts.Effect) bool { return effect.Type == "write" }) {
-		for _, one := range e.named(now, agent, tool) {
+		for _, one := range e.named(now, agent, tool, false) {
 			if path.Ext(one.mark) != "" && !strings.Contains(path.Base(one.mark), " ") && !isFolder(one.mark) {
 				add(one.mark, written, one.Target.Labels)
 			}
