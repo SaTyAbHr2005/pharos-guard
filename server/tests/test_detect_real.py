@@ -28,7 +28,10 @@ def ask(*questions, **settings):
                     assert time.monotonic() < end, "the detectors do not start"
                     await asyncio.sleep(0.05)
                 begin = time.monotonic()
-                found.append((await service.look("dev", parts), time.monotonic() - begin))
+                # A device whose content ends processes has to wait, so each question has its own.
+                found.append(
+                    (await service.look(f"dev{len(found)}", parts), time.monotonic() - begin)
+                )
             return found
         finally:
             await service.close()
