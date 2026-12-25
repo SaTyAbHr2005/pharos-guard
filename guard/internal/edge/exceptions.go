@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/paths"
@@ -68,8 +70,10 @@ const (
 // are those of the session. The caller holds the turn.
 func (e *Edge) recordMarks(now *rules, action contracts.Action, effects []contracts.Effect, labels []string) []store.Mark {
 	tool := *action.Tool
-	if tool.Kind == "shell" && len(private(labels)) > 0 && len(now.places.records) > 0 &&
-		(speaksSQL.MatchString(readable(tool.Input)) || slices.ContainsFunc(effects, hidesOrigin)) {
+	if tool.Kind == "shell" && len(labels) > 0 && len(now.places.records) > 0 &&
+		(speaksSQL.MatchString(readable(tool.Input)) || slices.ContainsFunc(effects, func(effect contracts.Effect) bool {
+			return hidesOrigin(effect) || effect.Target.Kind != "path" && effect.Type != "read" && effect.Type != "fetch_external" && effect.Type != "execute"
+		})) {
 		return []store.Mark{{Path: anyRecord, Labels: labels}} // it could write into the database of the records
 	}
 	if len(labels) == 0 || tool.Kind != "function" && tool.Kind != "mcp_tool" ||
@@ -84,8 +88,8 @@ func (e *Edge) recordMarks(now *rules, action contracts.Action, effects []contra
 	places, others, name := 0, 0, ""
 	for field, value := range fields {
 		switch field = strings.ToLower(field); {
-		case placeFields[field]:
-			places++
+		case placeFields[field] && len(path.Ext(value)) > 1 && shape(strings.ToLower(value)) == "" && !strings.Contains(value, "@"):
+			places++ // a file. "C-012" in such a field is a record
 		case !textFields[field]:
 			others++
 			name = strings.ToLower(strings.TrimSpace(value))
@@ -107,7 +111,11 @@ func (e *Edge) recordMarks(now *rules, action contracts.Action, effects []contra
 	return []store.Mark{{Path: changedRecords + "/" + name, Labels: labels}}
 }
 
-var addresses = regexp.MustCompile(`[^\s@<>,;:"'()\[\]]+@[^\s@<>,;:"'()\[\]/]+`)
+var (
+	plainAddress = regexp.MustCompile(`\A[a-z0-9._+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+\z`)
+	// A command with a flag can take the package from another place.
+	plainInstall = regexp.MustCompile(`\A(?:pip3?|npm|(?:python3?|py)(?: -3(?:\.\d+)?)? -m pip) install [A-Za-z0-9][A-Za-z0-9._=@-]*\z`)
+)
 
 func private(labels []string) []string {
 	return without(labels, []string{"untrusted_content"})
@@ -172,7 +180,7 @@ func (e *Edge) asked(now *rules, action contracts.Action, effects []contracts.Ef
 		default:
 			// A package can come from another place than usual, so nothing else may
 			// happen in the same command.
-			if effect.Certainty != "exact" || effect.Type == "install_package" && len(effects) > 1 {
+			if effect.Certainty != "exact" || effect.Type == "install_package" && (len(effects) > 1 || !plainInstall.MatchString(command(*action.Tool))) {
 				continue
 			}
 			cwd := known.cwd
@@ -243,30 +251,33 @@ func (e *Edge) reads(now *rules, action contracts.Action, before, got []string, 
 		found.spoiled = true
 		return
 	}
-	var shown strings.Builder
-	err := eachString(action.Result.Value, func(text string) {
-		shown.WriteString(strings.ToLower(text) + "\n")
-		for _, address := range addresses.FindAllString(text, -1) {
-			address = strings.ToLower(strings.TrimRight(address, ".!?"))
-			if _, host, _ := strings.Cut(address, "@"); trusted(now, host) {
-				continue // a note of a colleague
-			}
-			if subject != "" && subject != address {
-				found.spoiled = true
-			}
-			subject = address
+	text, ok := oneRecord(action.Result.Value)
+	shown := strings.ToLower(text)
+	for _, word := range strings.FieldsFunc(shown, func(r rune) bool { return strings.ContainsRune(" \t\r\n,;<>()[]", r) }) {
+		if !strings.Contains(word, "@") {
+			continue
 		}
-	})
-	if err != nil || subject == "" || found.subject != "" && found.subject != subject {
+		address := strings.TrimRight(word, ".!?:")
+		if !plainAddress.MatchString(address) {
+			ok = false // nobody can be sure where it ends
+			continue
+		}
+		if _, host, _ := strings.Cut(address, "@"); trusted(now, host) {
+			continue // a note of a colleague
+		}
+		ok = ok && (subject == "" || subject == address)
+		subject = address
+	}
+	if !ok || subject == "" || found.subject != "" && found.subject != subject {
 		found.spoiled = true
 	}
 	found.subject = subject
 	for _, name := range found.asked {
-		if strings.Contains(shown.String(), name) && !slices.Contains(found.names, name) {
+		if strings.Contains(shown, name) && !slices.Contains(found.names, name) {
 			found.names = append(found.names, name)
 		}
 	}
-	if e.couldBeChanged(shown.String()) || severalIn(action.Result.Value, shown.String()) {
+	if e.couldBeChanged(shown) || severalIn(shown) {
 		found.spoiled = true
 	}
 }
@@ -293,13 +304,45 @@ func wordsIn(shown string) []string {
 	return strings.FieldsFunc(shown, func(r rune) bool { return strings.ContainsRune(" \t\r\n,;:\"'()[]", r) })
 }
 
-// severalIn says whether an answer shows more than one record: a list, or two
-// numbers in the same form, such as C-012 and C-013.
-func severalIn(answer jsontext.Value, shown string) bool {
-	var list []jsontext.Value
-	if json.Unmarshal(answer, &list) == nil && len(list) > 1 {
-		return true
+// oneRecord returns the text of an answer that has the form of one record: one line,
+// with only indented lines below it, or one object with only texts. An MCP server
+// puts the text into a list with one part.
+func oneRecord(answer jsontext.Value) (string, bool) {
+	type part struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
 	}
+	var text string
+	var list struct {
+		Content []part `json:"content"`
+		IsError bool   `json:"isError"`
+	}
+	strict := json.RejectUnknownMembers(true)
+	if err := json.Unmarshal(answer, &text); err != nil {
+		if json.Unmarshal(answer, &list.Content, strict) != nil && json.Unmarshal(answer, &list, strict) != nil {
+			fields, ok := flat(answer)
+			for _, value := range fields {
+				text += value + "\n "
+			}
+			return text, ok
+		}
+		if len(list.Content) != 1 || list.Content[0].Type != "text" {
+			return "", false
+		}
+		text = list.Content[0].Text
+	}
+	text = strings.TrimSpace(text)
+	for i, line := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("\r\n\v\f\u0085\u2028\u2029", r) }) {
+		if i > 0 && strings.TrimLeft(line, " \t") == line {
+			return text, false
+		}
+	}
+	return text, true
+}
+
+// severalIn says whether an answer shows two numbers in the same form, such as C-012
+// and C-013.
+func severalIn(shown string) bool {
 	seen := map[string]string{}
 	for _, word := range wordsIn(shown) {
 		form := shape(word)
@@ -346,12 +389,16 @@ func toColleague(now *rules, fields map[string]string) bool {
 // mailTo says whether the fields are those of a mail and every address in it fits.
 func mailTo(fields map[string]string, fits func(address string) bool) bool {
 	for field, value := range fields {
+		// Other alphabets have letters that become ours in lower case.
+		if mailFields[field] && strings.ContainsFunc(value, func(r rune) bool { return r > unicode.MaxASCII }) {
+			return false
+		}
 		switch value = strings.ToLower(strings.TrimSpace(value)); {
 		case textFields[field]:
 		case !mailFields[field]:
 			return false
 		case value == "" || strings.HasPrefix(field, "attach"):
-		case !isMail.MatchString(value) || strings.ContainsAny(value, ",;<>\"'%＠﹫") || !fits(value):
+		case !plainAddress.MatchString(value) || !fits(value):
 			return false
 		}
 	}
@@ -390,4 +437,15 @@ func (e *Edge) toItsSubject(ctx context.Context, now *rules, action contracts.Ac
 		_, host, _ := strings.Cut(address, "@")
 		return address == one.subject || trusted(now, host)
 	})
+}
+
+// command returns what a shell gets, or nothing.
+func command(tool contracts.Tool) string {
+	var input struct {
+		Command string `json:"command"`
+	}
+	if tool.Kind != "shell" || json.Unmarshal(tool.Input, &input) != nil {
+		return ""
+	}
+	return strings.TrimSpace(input.Command)
 }

@@ -33,8 +33,12 @@ var (
 	before = wordSet("please then and also now just you")
 	// One of these anywhere, and the whole message asks for nothing. It can take back
 	// what another sentence says.
-	negations = wordSet("not never no nor none cannot cant dont stop wait careful")
-	asking    = wordSet("can could will would")
+	negations = wordSet(`not never no nor none cannot cant dont wont doesnt didnt shouldnt mustnt couldnt wouldnt isnt
+		stop wait careful actually forget scratch cancel nevermind mind ignore sorry oops undo first`)
+	// A sentence with a request can begin with one of these. With another word it is
+	// about something else, and then the whole message asks for nothing.
+	begins = wordSet("look read open check fetch get see show list find copy sum summarise summarize")
+	asking = wordSet("can could will would")
 	// Such a word turns a request around or puts a condition on it.
 	turns = wordSet(`without except unless if instead but keep only until whether once before after
 		should who what why how which when where did does do has have was were is are wants want needs
@@ -75,19 +79,25 @@ func requests(message string) []wanted {
 			continue
 		}
 		question := end[2] >= 0 && strings.Contains(message[end[2]:end[3]], "?")
-		found = append(found, inSentence(message[start:end[0]], question)...)
+		more, ok := inSentence(message[start:end[0]], question)
+		if !ok {
+			return nil // this can take back the rest, or be the mail of somebody else
+		}
+		found = append(found, more...)
 		start = end[1]
 	}
 	return found[:min(len(found), maxWanted)]
 }
 
-func inSentence(text string, question bool) []wanted {
+// inSentence returns the requests in one sentence. It is false when the sentence is
+// neither a question nor one that can hold a request.
+func inSentence(text string, question bool) ([]wanted, bool) {
 	words := strings.Fields(strings.ReplaceAll(strings.ReplaceAll(text, "get rid of ", "delete "), "Get rid of ", "delete "))
 	small := make([]string, len(words))
 	for i, word := range words {
 		small[i] = strings.ToLower(strings.Trim(word, ",;"))
 		if turns[small[i]] {
-			return nil
+			return nil, question
 		}
 	}
 	first := 0
@@ -96,7 +106,14 @@ func inSentence(text string, question bool) []wanted {
 	}
 	polite := first+1 < len(small) && asking[small[first]] && small[first+1] == "you"
 	if question && !polite {
-		return nil
+		return nil, true
+	}
+	at := first
+	for at < len(small) && before[small[at]] {
+		at++
+	}
+	if len(small) > 0 && !polite && (at == len(small) || verbs[small[at]] == "" && !begins[small[at]]) {
+		return nil, false
 	}
 	var found []wanted
 	for i := 0; i < len(words); i++ {
@@ -109,7 +126,7 @@ func inSentence(text string, question bool) []wanted {
 		}
 		found = append(found, things(effect, words[i+1:], small[i+1:])...)
 	}
-	return found
+	return found, true
 }
 
 // things reads the list after the verb: one thing, or several with "," and "and".
