@@ -149,6 +149,13 @@ func TestWhatTheServerFinds(t *testing.T) {
 	verdict, _, _ := run(both, "python report.py")
 	expect(t, "code that reads and sends", verdict, "deny", "approval_unavailable", "flow.private_data_out")
 
+	answers := Seen{Complete: true, Effects: append(slices.Clone(both.Effects), does("fetch_external", "domain", "files.example.net"))}
+	verdict, _, _ = run(answers, "python report.py")
+	expect(t, "the answer to what it sends", verdict, "deny", "approval_unavailable", "flow.private_data_out")
+	answers.Effects = append(answers.Effects, does("fetch_external", "domain", "news.example.net"))
+	verdict, _, _ = run(answers, "python report.py")
+	expect(t, "it reads another place as well", verdict, "deny", "policy", "flow.private_data_out_after_untrusted")
+
 	trusted := Seen{Complete: true, Effects: []contracts.Effect{does("read", "path", "hr/pay.csv"), does("send_external", "domain", "files.example.com")}}
 	verdict, _, _ = run(trusted, "python report.py")
 	expect(t, "code that sends inside the company", verdict, "allow", "policy", "base.allow")

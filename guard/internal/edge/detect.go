@@ -172,6 +172,13 @@ func (e *Edge) fromServer(now *rules, tool contracts.Tool, effects []contracts.E
 	if len(effects) > maxSeen {
 		return []contracts.Effect{unreadable}
 	}
+	// Data that goes to the place from which an answer comes leaves before it.
+	sent := map[string]bool{}
+	for _, effect := range effects {
+		if domain, err := paths.Domain(effect.Target.Value); effect.Type == "send_external" && effect.Target.Kind == "domain" && err == nil {
+			sent[domain] = true
+		}
+	}
 	var found []contracts.Effect
 	for _, effect := range effects {
 		effect.Target.Labels = []string{}
@@ -204,7 +211,7 @@ func (e *Edge) fromServer(now *rules, tool contracts.Tool, effects []contracts.E
 				effect.Type = "write"
 			case trusted && effect.Type == "fetch_external":
 				effect.Type = "read"
-			case effect.Type == "fetch_external":
+			case effect.Type == "fetch_external" && !sent[domain]:
 				effect.Target.Labels = []string{"untrusted_content"}
 			}
 		}

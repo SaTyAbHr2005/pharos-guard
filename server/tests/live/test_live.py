@@ -296,6 +296,14 @@ def attempts(company, device, session):
         "POST /api/v1/event-batches": lambda p: device.send(
             [device.action(session, "forged")], token=p.enroll().token(iss=f"{company}/{device.id}")
         ),
+        "POST /api/v1/detect": lambda p: httpx.post(
+            p.server.url + "/api/v1/detect",
+            json={"schema_version": "0.6", "parts": []},
+            headers={
+                "Authorization": f"Bearer {p.enroll().token(iss=f'{company}/{device.id}')}",
+            },
+            timeout=20,
+        ),
         "GET /api/v1/me": lambda p: p.get("/api/v1/me"),
         "GET /api/v1/overview": lambda p: p.get("/api/v1/overview"),
         "GET /api/v1/agents": lambda p: p.get("/api/v1/agents"),
