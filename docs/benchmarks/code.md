@@ -48,3 +48,7 @@ The files that are not read completely any more use `gc.get_objects`, `f_globals
 61 more tricks after all fixes: 4 were silent, now none. About 525,000 texts that were cut and mixed from the examples (three runs of 90 seconds) found three crashes in the readers. Reading all files of the library found one more. All are corrected. A crash was never silent, because the service then answers `complete` false.
 
 **The cost of the stricter reading:** fewer files of the library look calm (319 instead of 411 of 803). Nearly all of the others now show an `execute` with certainty `partial`, because they use inner parts of Python (names that start with `_`, `idlelib`, `distutils`). Ordinary scripts seldom do that, but this was not measured on scripts of real people.
+
+## In the image of the server
+
+25 December 2026, Docker 29.10.1 on Windows 11, Linux container with Python 3.11. Both detector processes were ready after 1.5 seconds and used 173 and 169 MB. The whole API used 314 MB of its limit of 1.5 GB. The limit for the memory of a process was set, seen in `/proc`. One question each for Python, SQL, a text and a hidden command gave the right findings.
