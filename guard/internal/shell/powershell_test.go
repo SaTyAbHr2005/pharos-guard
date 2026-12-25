@@ -204,5 +204,9 @@ func FuzzPowerShell(f *testing.F) {
 	fuzz(f, PowerShell, []string{
 		"r`m x | iex", "a @'\nb\n'@ c", "a @\"\n$(b)\n\"@", "$x = curl y; $env:A='b'", "dir | ? { $_.A -eq 1 } | % { rm $_ }",
 		`& "a b" -c:d,e 2>&1 >$null`, "a <# b #> # c", `"a" | b (c) @(d) "$(e)"`, "'", "`", "${", "@'", "a &&\r\nb",
+		"function f([int]$a, $b = 'c') { param() d $a $b @args }; f 1 -b (e).f[0]", "foreach ($x in 1..3) { if ($x -gt 2) { break } else { $y += \"$x\" } }; a $y",
+		"$h = @{ a = 1; b = { c $_ } }; $h.d = 'e'; f @h; $h.b", "try { a } catch [x.y] { $_ } finally { b }; switch -Regex ($x) { 'a' { b } default { c } }",
+		"for ($i = 0; $i -lt 3; $i++) { ('{0:d2}' -f $i).Replace('0','1') -replace 'a','b' }", "[IO.File]::Copy('a', $b); (New-Object Net.WebClient).DownloadFile('c','d')",
+		"$x, $y = 'a b'.Split(' '); & { param($z) $z } $x | % { $_.FullName }", "[int]$n = 1; do { $n++ } until ($n -eq 3); iex 'a $n'",
 	})
 }

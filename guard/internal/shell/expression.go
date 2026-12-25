@@ -55,10 +55,10 @@ func wordSet(list string) map[string]bool {
 
 // expression reads values with signs between them. With comma, a,b is one value.
 func (p *pwsh) expression(comma bool) (value, error) {
-	if err := p.enter(); err != nil {
+	if err := p.dive(); err != nil {
 		return value{}, err
 	}
-	defer p.leave()
+	defer p.rise()
 	first, err := p.term(comma)
 	if err != nil {
 		return value{}, err
@@ -127,10 +127,10 @@ func (p *pwsh) term(comma bool) (value, error) {
 
 // unit reads one value with the signs in front of it, such as ! and [int].
 func (p *pwsh) unit() (value, error) {
-	if err := p.enter(); err != nil {
+	if err := p.dive(); err != nil {
 		return value{}, err
 	}
-	defer p.leave()
+	defer p.rise()
 	if p.peek() == ',' { // ,$x is a list with one item
 		p.i++
 		v, err := p.unit()
@@ -284,10 +284,10 @@ func (p *pwsh) primary(argument bool) (value, error) {
 
 // hash reads @{ a = 1; b = 2 }.
 func (p *pwsh) hash() (value, error) {
-	if err := p.enter(); err != nil {
+	if err := p.dive(); err != nil {
 		return value{}, err
 	}
-	defer p.leave()
+	defer p.rise()
 	p.i += len("@{")
 	t := &table{}
 	for {

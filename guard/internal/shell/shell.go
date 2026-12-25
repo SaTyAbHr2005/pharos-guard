@@ -8,6 +8,7 @@
 package shell
 
 import (
+	"bytes"
 	"errors"
 	"regexp"
 	"strings"
@@ -53,6 +54,7 @@ const (
 	maxWords     = 2000
 	maxRedirects = 100
 	maxDepth     = 12
+	maxDives     = 60
 	maxBraces    = 100
 )
 
@@ -94,6 +96,7 @@ type source struct {
 	s        string
 	i        int
 	depth    int
+	dives    int
 	steps    int
 	filled   int
 	assigned bool      // an assignment without a command was read
@@ -126,10 +129,22 @@ func (s *source) enter() error {
 	if s.depth > maxDepth+1 {
 		return errDepth
 	}
-	return nil
+	return s.step() // a part in brackets can be read twice, so nesting multiplies
 }
 
 func (s *source) leave() { s.depth-- }
+
+// dive counts the levels inside an expression. One pair of brackets makes
+// several of them, so they have a wider limit of their own.
+func (s *source) dive() error {
+	s.dives++
+	if s.dives > maxDives {
+		return errDepth
+	}
+	return s.step()
+}
+
+func (s *source) rise() { s.dives-- }
 
 // step counts one word or command, also when a loop is read again. It limits
 // the time for the whole text.
@@ -320,6 +335,15 @@ func (s *source) fill(w *word, one Word, loose bool) error {
 		return errLimit
 	}
 	quoted, text := w.Quoted, one.Text
+	// $x with the value b behind it is ${x}b, not $xb.
+	if at := bytes.LastIndexByte(w.text, '$'); text != "" && w.nameEnd > 0 && w.nameEnd == len(w.text) && at >= 0 && at+1 < len(w.text) && w.text[at+1] != '{' && isNameByte(text[0]) {
+		name := string(w.text[at+1:])
+		w.text = append(append(append(w.text[:at:at], "${"...), name...), '}')
+		w.nameEnd = 0
+		if w.From != nil && w.From.Mark == "$"+name {
+			w.From = &Source{Mark: "${" + name + "}", Commands: w.From.Commands}
+		}
+	}
 	w.Glob = w.Glob || one.Glob
 	if loose {
 		w.filled = true

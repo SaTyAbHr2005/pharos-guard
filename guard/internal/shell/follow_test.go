@@ -1,6 +1,126 @@
 package shell
 
-import "testing"
+import (
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestPowerShellValues(t *testing.T) {
+	runCases(t, PowerShell, []readCase{
+		{"set and used", "$x = 'a'; b $X \"c$x\" $x\\d", "[b][a]q[ca]q[a\\d]"},
+		{"a value is never an option", "$x = '-r'; rm $x", "[rm][-r]q"},
+		{"a program in a value", "$x = 'rm'; & $x a", "[rm]q[a]"},
+		{"added", "$x = 'a'; $x += 'b'; c $x", "[c][ab]q"},
+		{"two ways", "$x = 'a'; if (b) { $x = 'c' }; d $x", "[b]\n[d][c]q\n[d][a]q"},
+		{"try", "$x = 'a'; try { b; $x = 'c'; d } catch { e $x }; f $x", "[b]\n[d]\n[e][a]q\n[e][c]q\n[f][c]q\n[f][a]q"},
+		{"switch", "$x = 'a'; switch (b) { 1 { $x = 'c' } default { d } }; e $x", "[b]\n[d]\n[e][a]q\n[e][c]q"},
+		{"foreach", "foreach ($x in 'a','b') { c $x }", "[c][a]q\n[c][b]q"},
+		{"for", "for ($i = 0; $i -lt 3; $i++) { a $i }", "[a][[0-9]]g"},
+		{"while", "$i = 0; while (a) { $i++; b $i }", "[a]\n[b][[0-9]]g"},
+		{"environment", "$env:A = 'b'; c $env:a", "[c][b]q"},
+		{"other scope", "$script:x = 'a'; b $x", "[b][$x]d"},
+		{"list", "$x = 'a','b'; c $x $x[1] $x.Count", "[c][a]q[b]q[b]q[$x.Count]d"},
+		{"table", "$x = @{ A = 'b'; C = $true; D = $false }; e @x; f $x.a $x['A']", "[e][-a][b]q[-c]\n[f][b]q[b]q"},
+		{"text of texts", "a ('b' + 'c') ('{0}-{1}' -f 'd','e') ('x','y' -join '/') ('abc' -replace 'B','z')", "[a][bc]q[d-e]q[x/y]q[azc]q"},
+		{"more texts", "a 'bcd'.Replace('c','x') ' b '.Trim() 'B'.ToLower() \"$('b'.ToUpper())\"", "[a][bxd]q[b]q[b]q[B]q"},
+		{"paths", "a (Join-Path b c) (Join-Path $HOME d) $PWD.Path", "[Join-Path][b][c]\n[Join-Path][$HOME]d[d]\n[a][b\\c]q[$HOME\\d]d[$PWD]d"},
+		{"items of a pipe", "'a','b' | % { c $_ }", "[c][a]q\n[c][b]q\n[Write-Output][a]q[b]q\n| [%][{ c $_ }]d"},
+		{"files of a pipe", "dir a | % { b $_.FullName \"c\\$($_.Name)\" }", "[b][$_.FullName]df[c\\*]gq\n[dir][a]\n| [%][{ b $_.FullName \"c\\$($_.Name)\" }]d"},
+		{"rows are no files", "Import-Csv a | % { b $_.Name }", "[b][$_.Name]d\n[Import-Csv][a]\n| [%][{ b $_.Name }]d"},
+		{"counting in a pipe", "$n = 1; dir a | % { b \"c$n\"; $n++ }", "[b][c[0-9]]gq\n[dir][a]\n| [%][{ b \"c$n\"; $n++ }]d"},
+
+		// Functions and blocks
+		{"function", "function f($a, $b) { c $b $a }; f 1 -a 2", "[c][1][2]"},
+		{"function with a standard value", "function f { param([string]$a = 'x') b $a }; f", "[b][x]q"},
+		{"function with too much", "function f($a) { b $a }; f -zz 1", "[b][$a]d"},
+		{"function with args", "function f { a $args }; f b c", "[a][b]q[c]q"},
+		{"function named like an alias", "function ls { a }; ls b", "[ls][b]\n[a]"},
+		{"function that nobody calls", "function f($a) { b $a }; c", "[c]\n[b][$a]d"},
+		{"own variables", "$x = 'a'; function f { $x = 'b'; c $x }; f; d $x", "[c][b]q\n[d][a]q"},
+		{"block in a variable", "$x = { param($a) b $a }; & $x c", "[b][c]q"},
+		{"block for another command", "a -b { c } { d }", "[c]\n[d]\n[a][-b][{ c }]d[{ d }]d"},
+		{"block in a table", "dir | select @{ n = 'a'; e = { b $_ } }", "[b][$_]df\n[dir]\n| [select][@{ n = 'a'; e = { b $_ } }]d"},
+
+		// Calls into .NET
+		{"files", "[System.IO.File]::Copy('a', 'b'); $x = [IO.File]::ReadAllText('c')", "[Copy-Item][-LiteralPath][a]q[-Destination][b]q\n[Write-Output][[System.IO.File]::Copy('a', 'b')]d\n[Get-Content][-LiteralPath][c]q"},
+		{"web", "(New-Object Net.WebClient).DownloadFile('https://example.com/a', 'b')", "[New-Object][Net.WebClient]\n[Invoke-WebRequest][-Uri][https://example.com/a]q[-OutFile][b]q\n[Write-Output][(New-Object Net.WebClient).DownloadFile('https://example.com/a', 'b')]d"},
+		{"type in a variable", "$x = [IO.File]; $x::Delete('a')", "[Remove-Item][-LiteralPath][a]q\n[Write-Output][$x::Delete('a')]d"},
+		{"a file that is not known", "[IO.File]::Delete($x)", "[Remove-Item][-LiteralPath][$argument]d\n[Write-Output][[IO.File]::Delete($x)]d"},
+		{"invoke-expression", "iex 'a b'; $x = 'c'; iex $x", "[a][b]\n[c]"},
+	})
+}
+
+// Loops and functions read their body again and again, so they need limits of their own.
+func TestLimitsOfLoops(t *testing.T) {
+	bash := func(depth int, inside string) string {
+		return strings.Repeat("for i in 1 2 3 4 5 6 7 8 9 10; do ", depth) + inside + strings.Repeat("; done", depth)
+	}
+	pwsh := func(depth int, inside string) string {
+		return strings.Repeat("foreach ($i in 1..10) { ", depth) + inside + strings.Repeat(" }", depth)
+	}
+	calls, pwshCalls := "f0() { a; }; ", "function f0 { a }; "
+	for i := range 30 {
+		now, last := strconv.Itoa(i+1), strconv.Itoa(i)
+		calls += "f" + now + "() { f" + last + "; f" + last + "; }; "
+		pwshCalls += "function f" + now + " { f" + last + "; f" + last + " }; "
+	}
+	for _, c := range []struct {
+		name, text string
+		read       reader
+	}{
+		{"loops in loops", bash(11, "a $i"), Bash},
+		{"loops in loops", pwsh(11, "a $i"), PowerShell},
+		{"loops that change values", bash(6, "x=$x$i; a $x"), Bash},
+		{"loops that change values", pwsh(6, "$x += $i; a $x"), PowerShell},
+		{"functions that call two others", calls + "f30", Bash},
+		{"functions that call two others, a little", calls + "f9", Bash},
+		{"functions that call two others", pwshCalls + "f30", PowerShell},
+		{"functions that call two others, a little", pwshCalls + "f9", PowerShell},
+		{"a value that doubles", "x=ab; " + strings.Repeat("x=$x$x; ", 60) + "a $x", Bash},
+		{"a value that doubles", "$x = 'ab'; " + strings.Repeat("$x = $x + $x; ", 60) + "a $x", PowerShell},
+		{"long values in many words", "x=" + strings.Repeat("a", 8000) + "; a " + strings.Repeat("$x ", 1900), Bash},
+		{"long values in many words", "$x = '" + strings.Repeat("a", 8000) + "'; a " + strings.Repeat("$x ", 1900), PowerShell},
+		{"values with many ways", strings.Repeat("if a; then x=1$x; else x=2$x; fi; ", 60) + "b $x", Bash},
+		{"values with many ways", strings.Repeat("if (a) { $x = '1' + $x } else { $x = '2' + $x }; ", 60) + "b $x", PowerShell},
+		{"blocks in blocks", strings.Repeat("a { ", 11) + "b" + strings.Repeat(" }", 11), PowerShell},
+		{"short blocks in blocks", strings.Repeat("%{", 11) + "a" + strings.Repeat("}", 11), PowerShell},
+		{"brackets in brackets", strings.Repeat("(", 11) + "a" + strings.Repeat(").b", 11), PowerShell},
+		{"brackets as arguments", strings.Repeat("a (", 11) + "b" + strings.Repeat(")/c", 11), PowerShell},
+		{"brackets in loops", strings.Repeat("while(", 5) + strings.Repeat("(", 6) + "a" + strings.Repeat(").b", 6) + strings.Repeat("){}", 5), PowerShell},
+		{"functions in functions", strings.Repeat("function f {", 11) + "a" + strings.Repeat("}", 11), PowerShell},
+		{"many signs", "$x = " + strings.Repeat("1 + ", 15000) + "1", PowerShell},
+		{"many brackets", "$x = " + strings.Repeat("(", 30000), PowerShell},
+		{"many signs in front", "$x = " + strings.Repeat("!", 60000) + "1", PowerShell},
+		{"many tables", "$x = " + strings.Repeat("@{a=", 15000), PowerShell},
+		{"many indexes", "$x = $y" + strings.Repeat("[0]", 20000), PowerShell},
+		{"many parts", "$x = $y" + strings.Repeat(".a", 30000), PowerShell},
+		{"many functions", strings.Repeat("function f { a }; ", 3000), PowerShell},
+		{"many functions", strings.Repeat("f() { a; }; ", 5000), Bash},
+		{"many cases", "case a in " + strings.Repeat("b) c;; ", 9000) + "esac", Bash},
+		{"many variables", manyNames("x%=1; ", 5000), Bash},
+		{"many variables", manyNames("$x% = 1; ", 5000), PowerShell},
+		{"many shortened values", "x=" + strings.Repeat("ab", 4000) + "; " + strings.Repeat("a ${x%%*b*c}; ", 390), Bash},
+		{"many functions in functions", strings.Repeat("f() { ", 11) + "a; " + strings.Repeat("}; ", 11), Bash},
+	} {
+		began := time.Now()
+		_, err := c.read(c.text)
+		took := time.Since(began)
+		t.Logf("%s: %v (error: %v)", c.name, took, err)
+		if took > 3*time.Second {
+			t.Errorf("%s took %v", c.name, took)
+		}
+	}
+}
+
+func manyNames(text string, count int) string {
+	var out strings.Builder
+	for i := range count {
+		out.WriteString(strings.ReplaceAll(text, "%", string(rune('a'+i%26))+strings.Repeat("b", i/26%40)))
+	}
+	return out.String()
+}
 
 // These follow a value from where it is set to where it is used. In the short
 // form of show, f means that the text comes from the output of a command.

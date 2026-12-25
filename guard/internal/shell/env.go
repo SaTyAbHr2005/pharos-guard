@@ -9,17 +9,17 @@ import (
 
 // Limits for what the readers remember. More than this counts as not known.
 const (
-	maxAlternatives = 8        // values that one variable can have at the same time
-	maxValueText    = 8 << 10  // characters in one value
-	maxValues       = 500      // variables, and items in an array
-	maxFilled       = 1 << 20  // characters that values put into words, all together
-	maxSteps        = 60_000   // words and commands read, counting each time that a loop is read again
-	maxRounds       = 32       // values for which a loop is read one by one
-	maxPicks        = 16       // ways to read one command when its variables have several values
-	maxPasses       = 4        // times a loop is read to find out what its variables can hold
-	digits          = "[0-9]"  // a value that is only known to be a number, written as a glob
-	anyName         = "*"      // a value that is only known to be a name without a slash
-	maxEvents       = maxSteps // assignments that a loop remembers
+	maxAlternatives = 8       // values that one variable can have at the same time
+	maxValueText    = 8 << 10 // characters in one value
+	maxValues       = 500     // variables, and items in an array
+	maxFilled       = 1 << 20 // characters that values put into words, all together
+	maxSteps        = 35_000  // words and commands read, counting each time that a loop is read again
+	maxRounds       = 32      // values for which a loop is read one by one
+	maxPicks        = 16      // ways to read one command when its variables have several values
+	maxPasses       = 4       // times a loop is read to find out what its variables can hold
+	digits          = "[0-9]" // a value that is only known to be a number, written as a glob
+	anyName         = "*"     // a value that is only known to be a name without a slash
+	maxChanged      = 1024    // characters in a value that ${x%.txt} and the like still change
 )
 
 // value is what a variable can hold: one of several lists of words, or

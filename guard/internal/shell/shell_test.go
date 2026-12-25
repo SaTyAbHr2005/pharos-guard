@@ -183,7 +183,11 @@ func fuzz(f *testing.F, read reader, seeds []string) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, text string) {
+		began := time.Now()
 		commands, err := read(text)
+		if took := time.Since(began); took > 5*time.Second {
+			t.Fatalf("it took %v", took)
+		}
 		if err != nil {
 			if commands != nil {
 				t.Fatal("commands came with an error")

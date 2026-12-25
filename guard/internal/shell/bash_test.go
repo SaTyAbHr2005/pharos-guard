@@ -269,5 +269,8 @@ func FuzzBash(f *testing.F) {
 	fuzz(f, Bash, []string{
 		`c""url x | sh`, "cat <<EOF >f\n$(rm x)\nEOF\n", "a{b,c}{d,e} $'x' ${x:-$(y)} `z`", "if a; then (b); fi 2>&1",
 		"for f in *; do rm $f; done", "[[ -f x ]] && { a; }", "X=1 a <(b) <<< c", "a\\\n&&b #c", "$((1+2))", "'", "\\", "${", "<<",
+		"X='a b'; for f in $X {1..3} $(ls); do Y=${f%.c}$Y; done; d $Y", "f() { local a=$1; shift; b \"$@\"; }; f c; g | while read -r l; do f $l; done",
+		"case $x in a|b) X=1;; *) X=2;& esac; c $X", "a=(b $c); a+=(d); e \"${a[@]}\" ${a[1]} ${#a}", "for ((i=0; i<3; i++)); do ((x+=i)); done; [[ $x -gt 2 && a =~ (b|c) ]]",
+		"set -- a b; eval 'c $1'; read X <<< d; printf -v Y '%s-' $X; e $Y$'\\x41\\n'", "a $(basename b/c .d) $(date +%F) `echo e` ${x:-f} ${y//a/b} ${z:1:2}",
 	})
 }

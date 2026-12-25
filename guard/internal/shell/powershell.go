@@ -66,6 +66,9 @@ var (
 	pwshOption   = regexp.MustCompile(`^-[A-Za-z_?][A-Za-z0-9_?=+/\\*%!~^@#-]*`)
 	pwshStart    = regexp.MustCompile(`^(?:[A-Za-z0-9_./\\~]|[%?]$)`)
 	pwshValue    = regexp.MustCompile(`^(?:['"$(@{\[!,+]|-[0-9.($]|--|(?i:-(?:not|bnot|split|join)\b))`)
+	pwshGlued    = regexp.MustCompile(`^(?:[%?]|[A-Za-z][A-Za-z-]*)\{`)
+	pwshCase     = regexp.MustCompile(`^[A-Za-z0-9_.*?-]+`)
+	pwshCounts   = regexp.MustCompile(`^(?:(?:\+\+|--)\$[A-Za-z0-9_]+|\$[A-Za-z0-9_]+(?:\+\+|--))$`)
 	pwshRequires = regexp.MustCompile(`(?i)^#requires`)
 	pwshWord     = regexp.MustCompile(`^[A-Za-z]+`)
 	pwshLabel    = regexp.MustCompile(`^:[A-Za-z_][A-Za-z0-9_]*[ \t]+`)
@@ -448,9 +451,11 @@ func (p *pwsh) selection() ([]Command, error) {
 					return err
 				}
 			default:
-				if err := p.bare(&word{}); err != nil {
-					return err
+				word := pwshCase.FindString(p.s[p.i:])
+				if word == "" {
+					return errSyntax
 				}
+				p.i += len(word)
 			}
 			before := p.env
 			part, err := p.body()
@@ -1169,6 +1174,10 @@ func (p *pwsh) element(piped bool) (answer, error) {
 			return answer{}, err
 		}
 	}
+	if pwshCounts.MatchString(raw) && p.peek() != '|' { // it prints nothing
+		p.assigned = true
+		return answer{v: v}, nil
+	}
 	if out.Redirects == nil {
 		return answer{v: v, pure: true, raw: raw}, nil
 	}
@@ -1255,9 +1264,15 @@ func (p *pwsh) command(piped bool) (answer, error) {
 			name = Word{Text: "."}
 			break
 		}
-		w, err := p.word()
-		if err != nil {
-			return answer{}, err
+		w := &word{}
+		if short := pwshGlued.FindString(p.s[p.i:]); short != "" { // %{ $_ }
+			w.Text = short[:len(short)-1]
+			p.i += len(w.Text)
+		} else {
+			var err error
+			if w, err = p.word(); err != nil {
+				return answer{}, err
+			}
 		}
 		raw := p.s[at:p.i]
 		lower := strings.ToLower(raw)

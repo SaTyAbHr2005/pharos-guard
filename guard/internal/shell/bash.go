@@ -1983,6 +1983,9 @@ func (b *bash) changed(name string, v value, op string, operand Word, slash int,
 	if !there || w.Dynamic && !homeValue.MatchString(w.Text) {
 		return value{}
 	}
+	if len(w.Text)+len(pattern) > maxChanged {
+		return value{} // comparing takes the square of this
+	}
 	if w.Glob || w.Dynamic {
 		return changedGlob(w, op, pattern)
 	}
