@@ -41,6 +41,8 @@ class Settings:
     decision_clients: str = "pharos-dashboard"
     # The file with the channels and passwords of Slack and Teams. Without it nothing is sent.
     chat_file: str = ""
+    # The file with the addresses and passwords for alerts. Without it nothing is sent.
+    alerts_file: str = ""
 
     def __post_init__(self) -> None:
         """Refuse an address that somebody on the way could change."""

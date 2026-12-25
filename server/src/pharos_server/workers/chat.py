@@ -9,7 +9,6 @@ lost while the request is open.
 import asyncio
 import json
 import logging
-import signal
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +22,7 @@ from ..chat.message import Request, make_request, read_context
 from ..chat.web import SendError, web_client
 from ..database import Database
 from ..settings import read_settings
+from .loop import serve, stop_signal
 
 _log = logging.getLogger("pharos.chat")
 _BETWEEN = 1.0  # seconds. Slack allows one message in a second for each channel
@@ -80,19 +80,7 @@ class Worker:
 
     async def run(self, stop: asyncio.Event) -> None:
         """Work until stop is set."""
-        await asyncio.gather(*(self._serve(one, stop) for one in self._chat.companies))
-
-    async def _serve(self, tenant_id: str, stop: asyncio.Event) -> None:
-        while not stop.is_set():
-            try:
-                pause = await self.once(tenant_id)
-            except Exception as problem:  # noqa: BLE001 - the text could hold something private
-                _log.error("%s: the news wait: %s", tenant_id, type(problem).__name__)
-                pause = _PAUSE
-            try:
-                await asyncio.wait_for(stop.wait(), pause)
-            except TimeoutError:
-                pass
+        await serve(self._chat.companies, self.once, stop, _log)
 
     async def once(self, tenant_id: str) -> float:
         """Send one line of this company, and return the seconds until the next one."""
@@ -230,15 +218,9 @@ async def _main() -> None:
     settings = read_settings().need("database_url", "chat_file", "dashboard_url")
     chat = read_chat(Path(settings.chat_file), settings.dashboard_url)
     database, client = Database(settings.database_url), web_client()
-    stop = asyncio.Event()
-    for one in (signal.SIGINT, signal.SIGTERM):
-        try:
-            asyncio.get_running_loop().add_signal_handler(one, stop.set)
-        except NotImplementedError:  # Windows ends the program right away, which is fine too
-            pass
     await database.open()
     try:
-        await Worker(database, chat, client).run(stop)
+        await Worker(database, chat, client).run(stop_signal())
     finally:
         await client.aclose()
         await database.close()

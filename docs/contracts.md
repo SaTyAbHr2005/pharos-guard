@@ -1191,9 +1191,10 @@ A new incident, one that became more severe and one that opened again write a li
 ```
 
 - An alert says the severity, the titles of the rules, the number of sessions and events, the time, and a link. With `details` also the name of the person and the agents. **Never a preview, a path or content.**
-- A web request is a `POST` with JSON: `{ "type", "incident_id", "severity", "title", "rules", "sessions", "events", "first_at", "last_at", "url" }`. `type` is `opened`, `worse` or `reopened`. The header `Pharos-Signature` is `t=<seconds>,v1=<HMAC-SHA-256 of "<t>.<body>" with the secret, in hexadecimal>`. The receiver has to check both.
+- A web request is a `POST` with JSON: `{ "type", "incident_id", "severity", "title", "rules", "sessions", "events", "first_at", "last_at", "url" }`. `type` is `opened`, `worse`, `reopened` or `more`. `rules` is `[{ "id", "version", "title" }]`. With `details` there are also `person` and `agents`. The header `Pharos-Signature` is `t=<seconds>,v1=<HMAC-SHA-256 of "<t>.<body>" with the secret, in hexadecimal>`. The receiver has to check both.
 - Only `https`, no redirects. Email goes only over TLS.
-- It tries again with growing pauses for 24 hours. A message can arrive twice.
+- At most 20 alerts in 10 minutes. Then one alert of the type `more` stands for all others. Its field `more` has the number for each severity, and everything about a single incident is null.
+- It tries again with growing pauses for 24 hours. A message can arrive twice. How to set it up is in [alerts.md](alerts.md).
 
 ### Approvals
 

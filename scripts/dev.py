@@ -9,7 +9,8 @@ py -3.11 scripts/dev.py down    stops the services and keeps their data
 py -3.11 scripts/dev.py reset   stops them and deletes their data
 
 With PHAROS_CHAT_FILE set to a file like deploy/chat.example.json, serve and images also
-send messages to Slack and Microsoft Teams. See docs/chat.md.
+send messages to Slack and Microsoft Teams. See docs/chat.md. With PHAROS_ALERTS_FILE they
+send alerts by email and web request. See docs/alerts.md.
 
 The passwords are random and made at the first start. They are in
 deploy/local/dev.json, which is not committed. It uses the standard library only.
@@ -71,7 +72,8 @@ def values() -> dict[str, str]:
 
 
 def environment(part: str) -> dict[str, str]:
-    """Return the settings of one part: owner, api, worker, chat, decision or dashboard."""
+    """Return the settings of one part: owner, api, worker, chat, alerts, decision
+    or dashboard."""
     made = values()
     if part == "dashboard":
         return {
@@ -93,7 +95,7 @@ def environment(part: str) -> dict[str, str]:
     if part == "decision":
         return common
     place = f"127.0.0.1:{made['PHAROS_POSTGRES_PORT']}/pharos"
-    if part == "chat":  # it needs no queue and no history
+    if part in ("chat", "alerts"):  # it needs no queue and no history
         address = f"postgresql://pharos_app:{made['PHAROS_POSTGRES_APP_PASSWORD']}@{place}"
         page = f"http://127.0.0.1:{DASHBOARD_PORT}"
         return common | {"PHAROS_DATABASE_URL": address, "PHAROS_DASHBOARD_URL": page}
@@ -176,6 +178,8 @@ def serve() -> int:
     }
     if os.environ.get("PHAROS_CHAT_FILE"):
         commands["chat"] = [sys.executable, "-m", "pharos_server.workers.chat"]
+    if os.environ.get("PHAROS_ALERTS_FILE"):
+        commands["alerts"] = [sys.executable, "-m", "pharos_server.workers.alerts"]
     running = [
         subprocess.Popen(command, env={**os.environ, **environment(part)})  # noqa: S603
         for part, command in commands.items()
@@ -218,8 +222,9 @@ def compose(*words: str) -> int:
         return 1
     command = [docker, "compose", "-f", str(ROOT / "deploy/compose.yaml"), *words]
     user = {} if sys.platform == "win32" else {"PHAROS_USER": str(os.getuid())}
-    if chat := os.environ.get("PHAROS_CHAT_FILE"):  # Compose would look for it in deploy/
-        user["PHAROS_CHAT_FILE"] = str(Path(chat).resolve())
+    for name in ("PHAROS_CHAT_FILE", "PHAROS_ALERTS_FILE"):
+        if file := os.environ.get(name):  # Compose would look for it in deploy/
+            user[name] = str(Path(file).resolve())
     done = subprocess.run(  # noqa: S603 - fixed commands, no shell
         command, env={**os.environ, **values(), **user}, timeout=TIME_LIMIT, check=False
     )
@@ -228,12 +233,14 @@ def compose(*words: str) -> int:
 
 def main() -> int:
     """Run one command."""
-    chat = ("--profile", "chat") if os.environ.get("PHAROS_CHAT_FILE") else ()
+    extra = ("--profile", "chat") if os.environ.get("PHAROS_CHAT_FILE") else ()
+    extra += ("--profile", "alerts") if os.environ.get("PHAROS_ALERTS_FILE") else ()
+    every = ("--profile", "images", "--profile", "chat", "--profile", "alerts")
     commands = {
         "up": ("up", "--detach", "--wait"),
-        "images": ("--profile", "images", *chat, "up", "--build", "--detach", "--wait"),
-        "down": ("--profile", "images", "--profile", "chat", "down"),
-        "reset": ("--profile", "images", "--profile", "chat", "down", "--volumes"),
+        "images": ("--profile", "images", *extra, "up", "--build", "--detach", "--wait"),
+        "down": (*every, "down"),
+        "reset": (*every, "down", "--volumes"),
     }
     programs = {"serve": serve, "publish": publish, "dashboard": dashboard}
     if len(sys.argv) == 2 and sys.argv[1] in programs:  # noqa: PLR2004

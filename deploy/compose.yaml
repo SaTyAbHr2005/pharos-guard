@@ -145,6 +145,22 @@ services:
     secrets: ["chat"]
     mem_limit: 256m
 
+  # Only with a file for alerts, see docs/alerts.md
+  alerts:
+    <<: *server
+    profiles: ["alerts"]
+    command: ["python", "-m", "pharos_server.workers.alerts"]
+    environment:
+      PHAROS_DATABASE_URL: postgresql://pharos_app:${PHAROS_POSTGRES_APP_PASSWORD:?run scripts/dev.py}@postgres:5432/pharos
+      PHAROS_DASHBOARD_URL: http://127.0.0.1:47620
+      PHAROS_ALERTS_FILE: /run/secrets/alerts
+    depends_on:
+      postgres: { condition: service_healthy }
+    # On Linux, only the person who made the file can read it.
+    user: ${PHAROS_USER:-10001}
+    secrets: ["alerts"]
+    mem_limit: 256m
+
   api:
     <<: *server
     command: ["python", "-m", "uvicorn", "pharos_server.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "47615", "--no-access-log", "--limit-concurrency", "200"]
@@ -202,6 +218,8 @@ secrets:
     file: ./local/server-keys.json
   chat:
     file: ${PHAROS_CHAT_FILE:-./chat.example.json}
+  alerts:
+    file: ${PHAROS_ALERTS_FILE:-./alerts.example.json}
 
 volumes:
   postgres:

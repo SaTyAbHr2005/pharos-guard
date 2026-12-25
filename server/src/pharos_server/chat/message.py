@@ -72,7 +72,7 @@ def make_request(
         approval_id=approval_id,
         status=status,
         who=clean(who, 100) or "Somebody",
-        agent=_AGENTS.get(str(context.get("agent")), "An agent"),
+        agent=agent_name(context.get("agent")),
         effects=tuple(one for one in context.get("effects") or () if isinstance(one, dict)),
         summary=clean(summary, 2000),
         what=clean(words.get("what"), 200),
@@ -97,6 +97,11 @@ def read_context(value: Any) -> dict[str, Any]:
     """Read the context as the database gives it."""
     found = json.loads(value) if isinstance(value, str) else value
     return found if isinstance(found, dict) else {}
+
+
+def agent_name(agent: Any) -> str:
+    """Return the name of an agent for people. A name that is not known is not shown."""
+    return _AGENTS.get(str(agent), "An agent")
 
 
 def clean(text: Any, most: int) -> str:

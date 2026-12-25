@@ -76,6 +76,7 @@ class Company(_Part):
 
 TenantName = Annotated[str, Field(pattern=r"^ten_[0-7][0-9A-HJKMNP-TV-Z]{25}$")]
 _FILE = TypeAdapter(dict[TenantName, Company])
+_KNOWN = {"slack", "teams", "team_id", "bot_token", "signing_secret", "channels", "details"}
 
 
 class Chat:
@@ -102,26 +103,31 @@ class Chat:
 
 def read_chat(path: Path, dashboard_url: str) -> Chat:
     """Read and check the file."""
-    try:
-        with path.open("rb") as file:
-            data = file.read(_MAX_FILE + 1)
-    except OSError as problem:
-        raise ChatConfigError(f"no chat file: {type(problem).__name__}") from None
-    if len(data) > _MAX_FILE:
-        raise ChatConfigError("the chat file is too large")
-    try:
-        value = json.loads(data.decode("utf-8"), object_pairs_hook=_once)
-    except (ValueError, RecursionError):
-        raise ChatConfigError("the chat file is not JSON, or has a name twice") from None
-    try:
-        companies = _FILE.validate_python(value)
-    except ValidationError as problem:
-        raise ChatConfigError(f"the chat file is wrong at: {_places(problem)}") from None
+    companies = read_private(path, "chat", _FILE, _KNOWN)
     teams = [one.slack.team_id for one in companies.values() if one.slack]
     if len(teams) != len(set(teams)):
         # Otherwise nobody could say for which company somebody pressed a button.
         raise ChatConfigError("two companies in the chat file have the same team_id")
     return Chat(companies, dashboard_url)
+
+
+def read_private(path: Path, name: str, shape: TypeAdapter, known: set[str]) -> Any:
+    """Read a JSON file that holds passwords. An error only names places that are known."""
+    try:
+        with path.open("rb") as file:
+            data = file.read(_MAX_FILE + 1)
+    except OSError as problem:
+        raise ChatConfigError(f"no {name} file: {type(problem).__name__}") from None
+    if len(data) > _MAX_FILE:
+        raise ChatConfigError(f"the {name} file is too large")
+    try:
+        value = json.loads(data.decode("utf-8"), object_pairs_hook=_once)
+    except (ValueError, RecursionError):
+        raise ChatConfigError(f"the {name} file is not JSON, or has a name twice") from None
+    try:
+        return shape.validate_python(value)
+    except ValidationError as problem:
+        raise ChatConfigError(f"the {name} file is wrong at: {_places(problem, known)}") from None
 
 
 def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -131,15 +137,11 @@ def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return found
 
 
-_KNOWN = {"slack", "teams", "team_id", "bot_token", "signing_secret", "channels", "details"}
-
-
-def _places(problem: ValidationError) -> str:
+def _places(problem: ValidationError, known: set[str]) -> str:
     """Name the wrong places. A name that is not ours could be a secret in the wrong place."""
     found = {
         ".".join(
-            str(one) if one in _KNOWN or str(one).startswith("ten_") else "?"
-            for one in error["loc"]
+            str(one) if one in known or str(one).startswith("ten_") else "?" for one in error["loc"]
         )
         for error in problem.errors(include_input=False, include_url=False, include_context=False)
     }

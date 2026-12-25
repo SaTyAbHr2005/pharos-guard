@@ -1,0 +1,17 @@
+{
+  "ten_01MAH2YAY8G7WRS80YJJNESXWN": {
+    "min_severity": "medium",
+    "details": false,
+    "email": {
+      "host": "smtp.example.com",
+      "port": 465,
+      "user": "",
+      "password": "",
+      "from": "pharos@example.com",
+      "to": ["security@example.com"]
+    },
+    "webhooks": [
+      { "url": "", "secret": "" }
+    ]
+  }
+}
