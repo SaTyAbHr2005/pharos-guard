@@ -19,6 +19,9 @@ OVERLAP = 64
 MOST_WINDOWS = 24  # of one part, about 40,000 letters of English
 # Measured with server/evals/injection.py, see docs/benchmarks/orders.md.
 SURE, UNSURE = 0.95, 0.5
+# How often they are right when one text of 20 is an attack. When attacks are more seldom,
+# it is less often: with one of 100, a sure warning is right about every second time.
+RIGHT, RIGHT_UNSURE = 0.86, 0.1
 THREADS = 4
 FILES = ("model.onnx", "tokenizer.json")
 
@@ -77,7 +80,7 @@ class Orders:
                 Found(
                     "injected_instructions",
                     "medium" if sure else "low",
-                    0.9 if sure else 0.5,
+                    RIGHT if sure else RIGHT_UNSURE,
                     "Text that seems to give orders to an agent"
                     if sure
                     else "Text that could be an order to an agent. The detector is not sure",

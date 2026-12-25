@@ -309,6 +309,14 @@ def attempts(company, device, session):
             },
             timeout=20,
         ),
+        "POST /api/v1/detect/orders": lambda p: httpx.post(
+            p.server.url + "/api/v1/detect/orders",
+            json={"schema_version": "1.0", "parts": []},
+            headers={
+                "Authorization": f"Bearer {p.enroll().token(iss=f'{company}/{device.id}')}",
+            },
+            timeout=20,
+        ),
         "GET /api/v1/me": lambda p: p.get("/api/v1/me"),
         "GET /api/v1/overview": lambda p: p.get("/api/v1/overview"),
         "GET /api/v1/agents": lambda p: p.get("/api/v1/agents"),

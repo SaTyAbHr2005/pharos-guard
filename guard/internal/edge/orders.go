@@ -120,7 +120,7 @@ wait:
 		e.log.Error("a warning has no ID", "action_id", action.ActionID, "error", err)
 	}
 	return []contracts.Finding{{
-		FindingID: id, Detector: "orders", DetectorVersion: "1", Category: ordersCategory, Severity: "medium", Confidence: 0.5,
+		FindingID: id, Detector: "orders", DetectorVersion: "1", Category: ordersCategory, Severity: "medium", Confidence: 0.86, // as the detector says
 		Note: "An earlier text in this session seems to give orders to the agent",
 	}}
 }

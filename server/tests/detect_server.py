@@ -18,7 +18,7 @@ from fastapi import FastAPI  # noqa: E402
 
 from pharos_server.api import detect  # noqa: E402
 from pharos_server.api.app import _add_errors  # noqa: E402
-from pharos_server.detect.service import DetectorService  # noqa: E402
+from pharos_server.detect.service import DetectorService, orders_service  # noqa: E402
 from pharos_server.ids import new_id  # noqa: E402
 from pharos_server.signin import SignIn  # noqa: E402
 
@@ -46,12 +46,15 @@ class Files:
 @contextlib.asynccontextmanager
 async def life(app):
     detectors = DetectorService()
+    orders = orders_service(str(Path(__file__).parents[1] / "models/orders"))
     app.state.services = SimpleNamespace(
-        sign_in=SignIn(Database(), None), detectors=detectors, files=Files()
+        sign_in=SignIn(Database(), None), detectors=detectors, orders=orders, files=Files()
     )
     detectors.start()
+    orders.start()
     yield
     await detectors.close()
+    await orders.close()
 
 
 app = FastAPI(lifespan=life)
