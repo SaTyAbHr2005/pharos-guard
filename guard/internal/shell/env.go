@@ -32,13 +32,42 @@ type value struct {
 	block *function // PowerShell: a script block
 	class string    // PowerShell: a type such as [IO.File] in lower case, or $true, $false and $null
 	plain bool      // PowerShell: only data, such as numbers and the rows of a table. Its text is not known
+	fresh bool      // plain, and just made, so that no other variable can hold the same thing
 }
 
-// table is a hash table of PowerShell. It is never changed either.
+// table is a hash table of PowerShell at one moment. In PowerShell a table is a
+// reference: after $g = $h, a change of $g changes $h too. So a change here
+// makes a new table with the same id, which every holder of the old one gets.
 type table struct {
+	id   *int
 	keys []string // in lower case
 	vals []value
 	open bool // it can have more keys than these
+	// Made by [pscustomobject]. It has properties, and no arguments for a command.
+	object bool
+}
+
+// holds says whether a value is this table or has it inside.
+func (v value) holds(id *int) bool {
+	return v.table != nil && (v.table.id == id || slices.ContainsFunc(v.table.vals, func(one value) bool { return one.holds(id) }))
+}
+
+// copied is a new table with the same content.
+func (t *table) copied() *table {
+	n := *t
+	n.id = new(int)
+	return &n
+}
+
+// without drops a key.
+func (t *table) without(key string) *table {
+	n := &table{id: t.id, open: t.open, object: t.object}
+	for i, one := range t.keys {
+		if one != strings.ToLower(key) {
+			n.keys, n.vals = append(n.keys, one), append(n.vals, t.vals[i])
+		}
+	}
+	return n
 }
 
 func (t *table) get(key string) (value, bool) {
@@ -50,7 +79,7 @@ func (t *table) get(key string) (value, bool) {
 }
 
 func (t *table) with(key string, v value) *table {
-	n := &table{keys: slices.Clone(t.keys), vals: slices.Clone(t.vals), open: t.open}
+	n := &table{id: t.id, keys: slices.Clone(t.keys), vals: slices.Clone(t.vals), open: t.open, object: t.object}
 	key = strings.ToLower(key)
 	switch at := slices.Index(n.keys, key); {
 	case at >= 0:
@@ -69,7 +98,7 @@ func number() value         { return one(Word{Text: digits, Glob: true}) }
 func (v value) known() bool { return len(v.alts) > 0 }
 
 func (v value) same(o value) bool {
-	return v.list == o.list && v.from == o.from && v.table == o.table && v.block == o.block && v.class == o.class && v.plain == o.plain &&
+	return v.list == o.list && v.from == o.from && v.table == o.table && v.block == o.block && v.class == o.class && v.plain == o.plain && v.fresh == o.fresh &&
 		slices.EqualFunc(v.alts, o.alts, slices.Equal[[]Word])
 }
 

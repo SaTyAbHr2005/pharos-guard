@@ -16,7 +16,7 @@ func PowerShell(text string) ([]Command, error) {
 	if strings.ContainsAny(text, "\r\u2018\u2019\u201a\u201b\u201c\u201d\u201e") {
 		return nil, errCharacter
 	}
-	p := &pwsh{source: source{s: text, env: start}}
+	p := &pwsh{source: source{s: text, env: start.set(webClean, one(Word{Text: "clean"}))}}
 	out, _, err := p.list(0)
 	if err == nil {
 		out, err = p.uncalled(out)
@@ -33,6 +33,10 @@ type pwsh struct {
 	glued bool     // the last value had a .Name, a [0] or a call behind it
 	moved bool     // the current folder changed. The calls of .NET do not follow it
 	leaks []string // variables that a function set for its caller
+
+	touched []*int // the tables that changed, in this order
+	doubts  int    // how often something changed that cannot be told
+	mixed   int    // how often a fresh value got a part that can be shared
 }
 
 // answer is one statement: its commands, or a value that runs nothing by itself.
@@ -826,6 +830,7 @@ func (p *pwsh) call(f *function, args []arg, item value, own bool) ([]Command, v
 		return nil, value{}, err
 	}
 	calls, before, mark, leaks, up := p.calls, p.env, len(p.events), p.leaks, p.up
+	touched, doubts, mixed, web := len(p.touched), p.doubts, p.mixed, false
 	p.calls, p.leaks = append(slices.Clip(calls), f), nil
 	p.watched++
 	f.called = true
@@ -848,9 +853,23 @@ func (p *pwsh) call(f *function, args []arg, item value, own bool) ([]Command, v
 		return err
 	})
 	if own {
+		web = p.env.vars[webClean].known()
 		p.env = before
 		for _, name := range p.leaks {
 			p.assign(name, value{})
+		}
+		// Its variables are gone, but what it did to a table of the caller stays.
+		for _, id := range p.touched[touched:] {
+			p.replace(id, value{plain: true})
+		}
+		if p.doubts > doubts {
+			p.unsure()
+		}
+		if p.mixed > mixed {
+			p.putInside(value{})
+		}
+		if !web && before.vars[webClean].known() {
+			p.assign(webClean, value{})
 		}
 	} else {
 		if returns.MatchString(strings.ToLower(f.body)) {
@@ -1051,13 +1070,72 @@ func (p *pwsh) setPart(m []string) ([]Command, error) {
 		return nil, err
 	}
 	key := strings.Trim(m[2], `.[]'"`)
-	if old.table != nil && m[3] == "=" && !strings.ContainsAny(key, `.[]'"$`) {
-		p.assign(name, value{table: old.table.with(key, v)})
-	} else {
-		p.assign(name, value{plain: true})
+	direct := !strings.ContainsAny(key, `.[]'"$`)
+	if webSettings.MatchString(m[2]) {
+		p.assign(webClean, value{})
+	}
+	switch {
+	case old.table != nil && direct && m[3] == "=":
+		p.change(old.table, old.table.with(key, v))
+	case old.fresh && direct: // its parts are not known anyway, and nothing else holds it
+		p.putInside(v)
+	default:
+		p.unsure()
 	}
 	return out, nil
 }
+
+// change replaces a table everywhere, because every name for it is a reference.
+func (p *pwsh) change(old, now *table) {
+	p.touched = append(p.touched, old.id)
+	p.replace(old.id, value{table: now})
+}
+
+func (p *pwsh) replace(id *int, now value) {
+	for name, v := range p.env.vars {
+		switch {
+		case v.table != nil && v.table.id == id:
+			p.assign(name, now)
+		case v.holds(id):
+			p.assign(name, value{plain: true})
+		}
+	}
+}
+
+// unsure is for a change of something that cannot be told. Every table and
+// list can be another name for it, so none of them is known any more.
+func (p *pwsh) unsure() {
+	p.doubts++
+	for name, v := range p.env.vars {
+		if v.table != nil || v.list || v.fresh {
+			p.assign(name, value{plain: true})
+		}
+	}
+}
+
+// putInside is for a value that became a part of a fresh one. When the value can
+// be a table, something else holds it too, so nothing counts as fresh any more.
+func (p *pwsh) putInside(values ...value) {
+	if !shareable(values) {
+		return
+	}
+	p.mixed++
+	for name, v := range p.env.vars {
+		if v.fresh {
+			p.assign(name, value{plain: true})
+		}
+	}
+}
+
+func shareable(values []value) bool {
+	return slices.ContainsFunc(values, func(v value) bool { return !v.known() && !v.fresh })
+}
+
+// webClean is no variable of PowerShell. It holds something as long as no web
+// client got headers, a proxy or the like.
+const webClean = "(web)"
+
+var webSettings = regexp.MustCompile(`(?i)header|proxy|credential|querystring|baseaddress|cookie`)
 
 // pipeline reads one pipeline, once for every value that its variables can have.
 func (p *pwsh) pipeline() (answer, error) {
@@ -1530,7 +1608,7 @@ func (p *pwsh) splat(add func(option string, v value, words ...Word) error) erro
 	switch {
 	case p.dry:
 		return nil
-	case v.table != nil && !v.table.open:
+	case v.table != nil && !v.table.open && !v.table.object:
 		if err := p.runTable(v.table); err != nil {
 			return err
 		}

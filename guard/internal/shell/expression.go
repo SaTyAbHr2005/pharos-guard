@@ -29,8 +29,15 @@ var safeMethods = wordSet("tostring trim trimstart trimend split toupper tolower
 
 // Methods that are safe only when the value is known to be data. On other
 // things they can change something: Replace of a file writes over another one.
-var dataMethods = wordSet("replace insert remove removeat add addrange clear append appendline appendformat push pop peek enqueue dequeue sort reverse next nextdouble stop start restart reset " +
-	"selectnodes selectsinglenode getvalue count subtract join concat item createelement createattribute appendchild setattribute getattribute")
+var dataMethods = wordSet("replace append appendline appendformat peek next nextdouble stop start restart reset " +
+	"selectnodes selectsinglenode getvalue count subtract join concat item createelement createattribute getattribute")
+
+// These are safe in the same way, but they change the value itself, and with it
+// every other variable that holds it.
+var changingMethods = wordSet("insert remove removeat add addrange clear push pop enqueue dequeue sort reverse appendchild setattribute set_item")
+
+// Methods of [array] that change the lists they get.
+var changingStatics = wordSet("reverse sort copy constrainedcopy clear fill resize setvalue")
 
 // Properties that are numbers or dates, whatever they belong to.
 var countProperties = wordSet("count length")
@@ -208,8 +215,14 @@ func cast(kind string, v value) value {
 	case !castTypes[kind]:
 		return value{}
 	case (kind == "pscustomobject" || kind == "ordered") && v.table != nil:
-		return v
-	case kind == "char" || kind == "bool" || kind == "boolean" || kind == "datetime" || kind == "byte[]" || kind == "char[]" || strings.HasPrefix(kind, "collections"):
+		// A new thing with the same parts.
+		n := v.table.copied()
+		n.object = kind == "pscustomobject"
+		return value{table: n}
+	case strings.HasPrefix(kind, "collections"):
+		// A list gets a copy of what is in it. A hash table stays the same one.
+		return value{plain: true, fresh: kind != "collections.hashtable" && v.known()}
+	case kind == "char" || kind == "bool" || kind == "boolean" || kind == "datetime" || kind == "byte[]" || kind == "char[]":
 		return value{plain: true} // [char]65 is A
 	case v.known():
 		return v
@@ -297,7 +310,7 @@ func (p *pwsh) hash() (value, error) {
 	}
 	defer p.rise()
 	p.i += len("@{")
-	t := &table{}
+	t := &table{id: new(int)}
 	for {
 		if err := p.blanks(true); err != nil {
 			return value{}, err
@@ -338,7 +351,7 @@ func (p *pwsh) hash() (value, error) {
 		if known {
 			t = t.with(key, v)
 		} else {
-			t = &table{keys: t.keys, vals: t.vals, open: true}
+			t = &table{id: t.id, keys: t.keys, vals: t.vals, open: true}
 		}
 		if err := p.blanks(false); err != nil {
 			return value{}, err
@@ -658,6 +671,9 @@ var (
 		"git python python3 py node npm npx pnpm yarn dotnet docker go cargo hostname whoami cmd java mvn curl.exe git.exe kubectl gh")
 )
 
+// makesNew are commands whose output no variable can hold already.
+var makesNew = wordSet("convertfrom-json convertfrom-csv import-csv ipcsv")
+
 func allIn(commands []Command, first map[string]bool) bool {
 	for i, c := range commands {
 		name := strings.ToLower(c.Words[0].Text)
@@ -746,10 +762,43 @@ func (p *pwsh) method(v value, name string, args []value) (value, error) {
 			return v, nil
 		}
 	}
-	if safeMethods[name] || dataMethods[name] && v.data() {
+	if v.table != nil && name == "clone" && len(args) == 0 {
+		return value{table: v.table.copied()}, nil
+	}
+	if changingMethods[name] && v.data() && !p.dry {
+		p.changedBy(v, name, args)
+	}
+	if safeMethods[name] || (dataMethods[name] || changingMethods[name]) && v.data() {
 		return value{plain: true}, nil
 	}
 	return value{}, errExpansion
+}
+
+// changedBy follows a method that changes the thing it belongs to. What it does
+// to a table with a known key is easy to tell.
+func (p *pwsh) changedBy(v value, name string, args []value) {
+	if _, there := v.single(); there && !v.list {
+		return // a text never changes. Its methods give a new one
+	}
+	key := Word{}
+	known := false
+	if len(args) > 0 {
+		key, known = args[0].single()
+		known = known && !key.Dynamic && !key.Glob
+	}
+	switch {
+	case v.table != nil && !v.table.object && known && (name == "add" || name == "set_item") && len(args) == 2:
+		p.change(v.table, v.table.with(key.Text, args[1]))
+	case v.table != nil && !v.table.object && known && name == "remove" && len(args) == 1:
+		p.change(v.table, v.table.without(key.Text))
+	case v.table != nil && name == "clear" && len(args) == 0:
+		p.change(v.table, &table{id: v.table.id})
+	case v.fresh: // a list of its own, which is not known anyway
+		p.putInside(args...)
+	default:
+		p.unsure()
+		p.assign(webClean, value{}) // it can be the headers of a web client
+	}
 }
 
 // staticValue is a property of a type, such as [Environment]::NewLine.
@@ -808,8 +857,11 @@ func (p *pwsh) static(class, method string, args []value) (value, error) {
 	case "console::setout", "console::seterror", "console::setin":
 		return value{}, errExpansion
 	}
+	if class == "array" && changingStatics[method] && !p.dry {
+		p.unsure()
+	}
 	if safeTypes[class] {
-		return value{plain: true}, nil
+		return value{plain: true, fresh: method == "new" && !shareable(args)}, nil
 	}
 	return value{}, errExpansion
 }
@@ -856,6 +908,10 @@ func (p *pwsh) request(args []value, option string, file []value) (value, error)
 	if err != nil {
 		return value{}, err
 	}
+	clean := p.env.vars[webClean].known()
+	if w, one := args[0].single(); !clean && one && !strings.Contains(w.Text, "://") {
+		words = []Word{{Text: "$address", Dynamic: true}} // it can belong to a base address
+	}
 	out := Command{Words: append([]Word{{Text: "Invoke-WebRequest"}, {Text: "-Uri"}}, words...)}
 	if option != "" {
 		if words, err = p.words(file[0], "$argument"); err != nil {
@@ -865,6 +921,9 @@ func (p *pwsh) request(args []value, option string, file []value) (value, error)
 			return value{}, errExpansion
 		}
 		out.Words = append(append(out.Words, Word{Text: option}), words...)
+	}
+	if !clean { // the client got something before that goes along
+		out.Words = append(out.Words, Word{Text: "-Headers"}, Word{Text: "data", Quoted: true})
 	}
 	p.inner = append(p.inner, out)
 	return value{plain: true}, p.step()
@@ -876,6 +935,9 @@ func (p *pwsh) result(out []Command) value {
 		return value{}
 	}
 	unknown := value{from: &Source{Commands: slices.Clip(out)}, plain: allIn(out, givesData)}
+	if last := out[len(out)-1]; last.Piped && !last.Loose && makesNew[strings.ToLower(last.Words[0].Text)] {
+		unknown.fresh = true
+	}
 	if len(out) != 1 || out[0].Words[0].Dynamic || out[0].Redirects != nil {
 		return unknown
 	}
@@ -926,9 +988,10 @@ func (p *pwsh) result(out []Command) value {
 		return value{plain: true}
 	case "new-object":
 		if len(rest) > 0 && OnlyData(rest[0].Text) {
-			return value{plain: true}
+			return value{plain: true, fresh: !slices.ContainsFunc(rest, func(w Word) bool { return w.Dynamic })}
 		}
 	}
+	unknown.fresh = makesNew[strings.ToLower(out[0].Words[0].Text)]
 	return unknown
 }
 
