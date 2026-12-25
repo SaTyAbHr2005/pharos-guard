@@ -28,7 +28,7 @@ from ..database import Database
 from ..ids import new_id
 from ..queue import Batch
 
-_MOST_FACTS = 5000  # of one person and one rule that are looked at together
+_MOST_FACTS = 5000  # of one person and one rule that are read together
 _MOST_EVENTS = 200  # in one incident
 _MOST_SESSIONS = 50
 _KEEP = timedelta(days=2)  # longer than any rule looks back
@@ -179,18 +179,21 @@ def _result(event: dict[str, Any]) -> str:
     return "stopped"
 
 
-def chains(rule: Rule, facts: Iterable[Fact], roots: Mapping[str, str]) -> list[list[Fact]]:
+def chains(
+    rule: Rule, facts: Iterable[Fact], roots: Mapping[str, str], ends: Iterable[Fact] | None = None
+) -> list[list[Fact]]:
     """Return the facts of every complete sequence, oldest first.
 
     roots names the first session above each one, because a sub-agent and its parent
-    are one task.
+    are one task. With ends, only sequences that end with one of these facts count.
     """
     by_task: list[dict[str, list[Fact]]] = [defaultdict(list) for _ in rule.steps]
 
     def task(fact: Fact) -> str:
         return roots.get(fact.session_id, fact.session_id)
 
-    for fact in sorted(set(facts)):
+    facts = sorted(set(facts))
+    for fact in facts:
         by_task[fact.step][task(fact)].append(fact)
 
     def before(step: int, need: int, relation: str, taken: list[Fact]) -> list[Fact]:
@@ -213,7 +216,8 @@ def chains(rule: Rule, facts: Iterable[Fact], roots: Mapping[str, str]) -> list[
 
     complete = []
     end = len(rule.steps) - 1
-    for last in sorted(one for rows in by_task[end].values() for one in rows):
+    wanted = facts if ends is None else ends
+    for last in sorted({one for one in wanted if one.step == end}):
         taken = [last]
         for step in range(end, -1, -1):
             need = rule.steps[step].count - (1 if step == end else 0)
@@ -284,7 +288,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING"""
 _FACTS = """
 SELECT at, device_sequence, event_id, step, action_id, session_id FROM sequence_events
 WHERE tenant_id = $1 AND user_id = $2 AND rule = $3 AND at BETWEEN $4 AND $5
-ORDER BY at DESC LIMIT $6"""
+ORDER BY at"""
 _PARENTS = """
 SELECT session_id, parent_session_id FROM sessions
 WHERE tenant_id = $1 AND user_id = $2 AND session_id = ANY($3) AND parent_session_id IS NOT NULL"""
@@ -328,26 +332,59 @@ async def _check_person(
                 for f in facts
             ],
         )  # fmt: skip
-        first = min(one.at for one in facts) - rule.within
-        last = max(one.at for one in facts) + rule.within
-        rows = await connection.fetch(_FACTS, tenant_id, user_id, name, first, last, _MOST_FACTS)
-        near = [Fact(*row) for row in rows]
+        for first, last in spans([one.at for one in facts], rule.within):
+            await _check_span(connection, tenant_id, user_id, rule, first, last)
+
+
+def spans(times: list[datetime], within: timedelta) -> list[tuple[datetime, datetime]]:
+    """Return the times in which a new fact can be part of a sequence.
+
+    A computer that was offline sends old and new events together. What happened far
+    away from both does not matter.
+    """
+    found: list[tuple[datetime, datetime]] = []
+    for at in sorted(times):
+        if found and at - within <= found[-1][1]:
+            found[-1] = (found[-1][0], at + within)
+        else:
+            found.append((at - within, at + within))
+    return found
+
+
+async def _check_span(
+    connection: asyncpg.Connection,
+    tenant_id: str,
+    user_id: str,
+    rule: Rule,
+    first: datetime,
+    last: datetime,
+) -> None:
+    """Read the facts from the oldest one on, a part at a time, so that none is left out."""
+    known: list[Incident] | None = None
+    before: list[Fact] = []
+    cursor = await connection.cursor(_FACTS, tenant_id, user_id, rule.name, first, last)
+    while rows := await cursor.fetch(_MOST_FACTS):
+        part = [Fact(*row) for row in rows]
+        # Facts of the same moment can be in two parts, so this looks at them again.
+        ends = [one for one in before if one.at == part[0].at] + part
+        near = before + part
         roots = await _roots(connection, tenant_id, user_id, {one.session_id for one in near})
-        complete = chains(rule, near, roots)
-        if not complete:
-            continue
-        asked = (tenant_id, user_id, first - rule.within, last + rule.within)
-        known = [Incident(*row) for row in await connection.fetch(_INCIDENTS, *asked)]
-        for chain in complete:
-            add(known, rule, user_id, chain)
-        await connection.executemany(
-            _SAVE,
-            [
-                (tenant_id, i.incident_id, i.user_id, i.rules, i.severity, i.session_ids,
-                 i.event_ids, i.first_at, i.last_at)
-                for i in known if i.changed
-            ],
-        )  # fmt: skip
+        if complete := chains(rule, near, roots, ends):
+            if known is None:
+                asked = (tenant_id, user_id, first - rule.within, last + rule.within)
+                known = [Incident(*row) for row in await connection.fetch(_INCIDENTS, *asked)]
+            for chain in complete:
+                add(known, rule, user_id, chain)
+        oldest = part[-1].at - rule.within
+        before = [one for one in near if one.at >= oldest][-_MOST_FACTS:]
+    await connection.executemany(
+        _SAVE,
+        [
+            (tenant_id, i.incident_id, i.user_id, i.rules, i.severity, i.session_ids,
+             i.event_ids, i.first_at, i.last_at)
+            for i in known or () if i.changed
+        ],
+    )  # fmt: skip
 
 
 async def _roots(

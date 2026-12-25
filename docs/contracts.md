@@ -1200,7 +1200,7 @@ Every table has `tenant_id`, and every query filters on it. PostgreSQL and Click
 
 The store worker looks for attacks in several steps after it stored a batch. It never blocks. An incident has `incident_id`, `user_id`, `rules`, `severity`, `session_ids`, `event_ids`, `first_at` and `last_at`, and no content. It names at most 50 sessions and 200 events. A sequence that shares a session with an incident at about the same time is added to it, also when another rule found it. The same batch again changes nothing.
 
-`sequence_events` holds the IDs and times of events that fit one step, for two days.
+`sequence_events` holds the IDs and times of events that fit one step, for two days. The worker reads all of them that are near a new event, the oldest first and 5,000 at a time. So the events of a computer that was offline for long are checked as well, as soon as they arrive.
 
 A rule is a JSON file in `server/src/pharos_server/workers/rules/`, named after its `id`:
 
