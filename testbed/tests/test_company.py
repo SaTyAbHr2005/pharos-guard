@@ -41,6 +41,13 @@ def hashes(folder: Path) -> dict[str, str]:
     }
 
 
+def test_every_system_gives_the_same_files(company):
+    """Windows and Linux run this. Whoever changes the company changes this line too."""
+    assert company.fingerprint() == (
+        "04735cf2fed21afeee09f25cb5f7b8e5e58c518285b8ab4909c933c2afb06109"
+    )
+
+
 def test_two_resets_give_the_same_files(company, tmp_path):
     first = company.fingerprint()
     found = hashes(company.folder)

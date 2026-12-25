@@ -1,11 +1,11 @@
 package analyse
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/paths"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/shell"
 )
 
@@ -47,7 +47,8 @@ func init() {
 	for name, kind := range changers {
 		commands[name] = func(r *reader, c call) { r.changeFiles(c, kind) }
 	}
-	for name := range strings.FieldsSeq("echo pwd whoami true false : which type uname sleep exit clear basename dirname seq id hostname tty nproc uptime wait set umask") {
+	for name := range strings.FieldsSeq("echo pwd whoami true false : which type uname sleep exit clear basename dirname seq id hostname tty nproc uptime wait set umask " +
+		"shift return break continue shopt mktemp let") {
 		commands[name] = func(*reader, call) {}
 	}
 	for name := range strings.FieldsSeq("test [ [[ unset") {
@@ -59,8 +60,22 @@ func init() {
 		}
 	}
 	commands["printf"] = func(r *reader, c call) {
-		if len(c.args) > 0 && strings.HasPrefix(c.args[0].Text, "-v") { // it sets a variable, which can be PATH
-			r.closed(c)
+		if len(c.args) > 1 && strings.HasPrefix(c.args[0].Text, "-v") { // it sets a variable, which can be PATH
+			name := c.args[1]
+			if c.args[0].Text != "-v" {
+				name = after(c.args[0], 2)
+			}
+			if name.Dynamic || name.Glob || shell.ChangesRun(name.Text) {
+				r.closed(c)
+			}
+		}
+	}
+	// These too set variables.
+	for name := range strings.FieldsSeq("read mapfile readarray getopts") {
+		commands[name] = func(r *reader, c call) {
+			if slices.ContainsFunc(c.args, func(w shell.Word) bool { return w.Dynamic || shell.ChangesRun(w.Text) }) {
+				r.closed(c)
+			}
 		}
 	}
 	commands["arch"] = arch
@@ -71,7 +86,58 @@ func init() {
 			r.closed(c)
 			return
 		}
+		if slices.ContainsFunc(c.args, func(w shell.Word) bool { return w.Text == "-engine" || w.Text == "-provider" || w.Text == "-config" }) {
+			r.closed(c) // it loads a library
+			return
+		}
 		r.other(c)
+		for i, w := range c.args[1:] {
+			if (w.Text == "-in" || w.Text == "-out") && i+2 < len(c.args) {
+				r.path(map[string]string{"-in": "read", "-out": "write"}[w.Text], c.args[i+2], exact, alone)
+			}
+		}
+	}
+	commands["certutil"] = func(r *reader, c call) {
+		var names []shell.Word
+		coding := false
+		for _, w := range c.args {
+			option := strings.ToLower(strings.TrimLeft(w.Text, "-/"))
+			switch {
+			case option == "encode", option == "decode", option == "encodehex", option == "decodehex", option == "hashfile":
+				coding = true
+			case !strings.HasPrefix(w.Text, "-"):
+				names = append(names, w)
+			}
+		}
+		if !coding || len(names) == 0 { // it can also load files from the web and change what the system trusts
+			r.closed(c)
+			return
+		}
+		r.path("read", names[0], exact, alone)
+		if len(names) > 1 && !strings.EqualFold(verb(c.args), "sha256") && !slices.ContainsFunc(c.args, func(w shell.Word) bool { return strings.EqualFold(strings.TrimLeft(w.Text, "-/"), "hashfile") }) {
+			r.path("write", names[1], exact, alone)
+		}
+	}
+	commands["split"] = func(r *reader, c call) {
+		flags, rest, odd := r.flags(c.args, "a b C l n t suffix-length bytes line-bytes lines number separator additional-suffix filter", "d e u x numeric-suffixes hex-suffixes elide-empty-files unbuffered verbose")
+		if has(flags, "filter") { // it runs a program
+			r.closed(c)
+			return
+		}
+		folder := plain("./x")
+		for i, w := range rest {
+			if i == 0 {
+				r.stream("read", w, sure(odd))
+			} else {
+				folder = w
+			}
+		}
+		if place := strings.LastIndexAny(folder.Text, `/\`); place >= 0 {
+			folder.Text = folder.Text[:place+1]
+		} else {
+			folder.Text = "."
+		}
+		r.path("write", folder, partial, alone) // the names end in aa, ab and so on
 	}
 	for name := range strings.FieldsSeq("eval iex invoke-expression alias trap enable hash socat fish csh tcsh parallel watch wsl wscript cscript mshta rundll32 regsvr32") {
 		commands[name] = (*reader).closed
@@ -143,7 +209,15 @@ func onlyAnd(text string) bool {
 	return !strings.ContainsAny(text, ";&\n!(`") && !strings.Contains(text, "||")
 }
 
+// maxRan is how many commands one tool call can hold, with the ones in the
+// scripts that it writes and runs.
+const maxRan = 2000
+
 func (r *reader) command(one shell.Command, depth int) {
+	if r.ran++; r.ran > maxRan {
+		r.unreadable = true
+		return
+	}
 	c := call{args: one.Words, input: one.Piped || one.Input != nil, text: one.Input, depth: depth}
 	for _, redirect := range one.Redirects {
 		if !redirect.Write {
@@ -152,16 +226,23 @@ func (r *reader) command(one shell.Command, depth int) {
 		}
 	}
 	// What echo or a here-document gives to xargs is known.
-	if one.Piped {
+	if one.Piped && !one.Loose {
 		c.given = r.feed
 	}
+	handed := c.given
 	if one.Input != nil {
 		c.given = nil
 		if !one.Input.Dynamic {
 			c.given = words(one.Input.Text)
 		}
 	}
+	before, earlier := r.said, maps.Clone(r.written)
+	r.feed = nil
 	r.run(c)
+	if r.feed == nil && passes(one, r.powershell) {
+		r.feed = handed
+	}
+	defer func() { r.remember(one, before, earlier) }()
 	if len(one.Words) > 1 && prints.MatchString(one.Words[0].Text) {
 		r.feed = nil
 		// echo -e, printf and xargs give quotes, backslashes and % a meaning of their own.
@@ -172,7 +253,10 @@ func (r *reader) command(one shell.Command, depth int) {
 				if word.Text == "-n" || word.Text == "-e" {
 					continue
 				}
-				r.feed = append(r.feed, words(word.Text)...)
+				for _, piece := range words(word.Text) {
+					piece.Glob = word.Glob && strings.ContainsAny(piece.Text, "*?[")
+					r.feed = append(r.feed, piece)
+				}
 			}
 		}
 	}
@@ -212,7 +296,7 @@ func (r *reader) run(c call) {
 		}
 		program := c.args[0]
 		c.args = c.args[1:]
-		if program.Text == "" || program.Glob && program.Text != "?" || !r.readable(program) || strings.ContainsAny(program.Text, hidden+inside) {
+		if program.Text == "" || program.Glob && program.Text != "?" || program.From != nil || !r.readable(program) || strings.ContainsAny(program.Text, hidden+inside) {
 			c.name = ""
 			r.closed(c)
 			return
@@ -232,6 +316,9 @@ func (r *reader) run(c call) {
 		if cut >= 0 && !systemFolder.MatchString(text[:cut]) {
 			r.add("execute", "command", c.name, partial)
 			r.path("read", program, exact, alone)
+			if r.runMade(c, program, strings.HasSuffix(base, ".ps1")) {
+				return
+			}
 		}
 		known, wraps := wrappers[c.name]
 		if wraps {
@@ -564,7 +651,8 @@ func (r *reader) readFiles(c call, kind reads) {
 	if len(rest) == 0 && (kind.folder && !(kind.prints && c.input) || grep && below == searched) {
 		rest = []shell.Word{plain(".")}
 	}
-	if kind.folder && len(rest) > 0 {
+	// A content search prints lines, unless it is asked for the names only.
+	if kind.folder && len(rest) > 0 && (!kind.prints || has(flags, "l files files-with-matches")) {
 		r.feed = filesIn(rest)
 	}
 	for i, w := range rest {
@@ -723,7 +811,7 @@ func changeFolder(r *reader, c call) {
 	}
 	var list []string
 	for _, cwd := range r.cwds {
-		path, err := paths.Clean(rest[0].Text, cwd)
+		path, err := r.clean(rest[0].Text, cwd)
 		if err != nil {
 			loseFolder(r, c)
 			return
@@ -882,6 +970,7 @@ func copyFiles(r *reader, c call) {
 	}
 	r.path("write", *target, sure(odd), to)
 	r.placed(*target, rest)
+	r.copied(rest, *target)
 }
 
 var fileName = regexp.MustCompile(`[^/\\.][^/\\]*\.[A-Za-z0-9]+$`)
@@ -1507,7 +1596,25 @@ var address = regexp.MustCompile("(?i)[a-z][a-z0-9+.-]*://[^\\s\"'<>|`,;)]*")
 func (r *reader) other(c call) {
 	r.add("execute", "command", c.name, partial)
 	r.arguments(c.args, alone)
+	// Most programs name the file that they write in one of these ways.
+	for i, w := range c.args {
+		file := shell.Word{}
+		switch name, value, found := strings.Cut(w.Text, "="); {
+		case found && (name == "--output" || name == "--out" || name == "--outfile"):
+			file = after(w, len(w.Text)-len(value))
+		case (name == "-o" || name == "--output" || name == "-out" || name == "--out" || name == "--outfile") && i+1 < len(c.args):
+			file = c.args[i+1]
+		}
+		if !looksLikeFile.MatchString(file.Text) {
+			continue
+		}
+		if forms, labels, ok := r.tryLocate(file); ok {
+			r.addPath("write", forms, labels, partial)
+		}
+	}
 }
+
+var looksLikeFile = regexp.MustCompile(`^[^-:=,][^:=,]*(?:[/\\][^:=,]*|\.[A-Za-z0-9]{1,8})$|^[A-Za-z]:[/\\]`)
 
 // packs is for programs that take or fill whole folders, but whose flags are not read.
 func packs(r *reader, c call) {
@@ -1576,7 +1683,7 @@ func (r *reader) arguments(args []shell.Word, below depth) {
 // between signs such as = and @. A labelled path counts as read, and a path on
 // another machine as a place where data can go.
 func (r *reader) labelled(w shell.Word, below depth) {
-	if strings.Contains(w.Text, hidden) {
+	if strings.Contains(w.Text, hidden) || w.Glob && w.Text == "[0-9]" { // a number from $((i+1))
 		return
 	}
 	if len(w.Text) > maxValue {
@@ -1628,7 +1735,7 @@ func (r *reader) tryLocate(w shell.Word) (forms, labels []string, ok bool) {
 }
 
 func (r *reader) tryLocateBelow(w shell.Word, below depth) (forms, labels []string, ok bool) {
-	quiet := &reader{Analyser: r.Analyser, cwds: r.cwds, powershell: r.powershell, work: r.work}
+	quiet := &reader{Analyser: r.Analyser, cwds: r.cwds, powershell: r.powershell, work: r.work, outputs: r.outputs, places: r.places, seen: map[string]bool{}}
 	forms, labels, ok = quiet.locate(w, below)
 	r.work = quiet.work
 	r.unreadable = r.unreadable || r.work > maxWork

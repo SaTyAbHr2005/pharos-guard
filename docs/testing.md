@@ -60,6 +60,8 @@ The last column says which module adds each command. A command exists only when 
 | Detectors and their service | `py -3.11 -m pytest server/tests -k detect`. About a minute and a half | M13 |
 | How good the detectors for code are | `py -3.11 server/tests/detect_measure.py tune`, or `held_out`. The [first results](benchmarks/code.md) | M13 |
 | The Go client against the real detectors | `go test -tags=real -run=RealDetectors ./internal/detect` in `guard/`. It needs no account and no Docker | M13 |
+| How well Pharos reads commands | `go test -count=1 -v -run "TestEveryday\|TestTrickFiles" ./internal/analyse` in `guard/`. The [results](benchmarks/commands.md) | M13 |
+| The PowerShell reader against PowerShell's own parser | `go test -v -run TestPowerShellParser ./internal/shell` in `guard/`. It needs PowerShell 7 and only parses | M13 |
 | Dashboard, its words and its sign-in | `npm test` in `dashboard/` | M10 |
 | Dashboard in a real browser, wide and 360 px, light and dark, with axe | While `dev.py serve` runs: `npm run build`, then `npm run browser` in `dashboard/`. It takes about 40 seconds. On Windows it uses the installed Edge | M10 |
 | Benchmarks | Written in M17 | M17 |

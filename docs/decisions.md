@@ -57,6 +57,8 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-042](#d-042-the-tools-of-the-pretend-company-are-narrow) | The tools of the pretend company are narrow | Default |
 | [D-043](#d-043-the-model-in-the-pretend-company-is-a-script-that-always-obeys) | The model in the pretend company is a script that always obeys | Default |
 | [D-044](#d-044-no-program-of-the-pretend-company-looks-up-a-name) | No program of the pretend company looks up a name | Default |
+| [D-045](#d-045-pharos-reads-powershell-with-its-own-reader) | Pharos reads PowerShell with its own reader | Default |
+| [D-046](#d-046-a-command-is-read-once-for-every-way-it-can-take) | A command is read once for every way it can take | Default |
 | [D-047](#d-047-detectors-run-in-processes-that-can-be-ended) | Detectors run in processes that can be ended | Default |
 | [D-048](#d-048-python-is-read-by-following-its-values-and-every-branch-counts) | Python is read by following its values, and every branch counts | Default |
 | [D-049](#d-049-package-names-are-compared-with-a-list-that-we-ship) | Package names are compared with a list that we ship | Default |
@@ -547,6 +549,28 @@ Versions and licences were looked up in the npm registry on 24 December 2026. On
 **Meaning:** a guard in every Python process refuses each connection and each name that is not this machine. It uses the audit hooks of Python, which cannot be removed again. On Windows, asyncio connects without such an event (seen on 24 December 2026 with Python 3.11.0), so that way has its own check.
 
 **Cost:** the guard does not see programs that are not Python, or C code that calls the system by itself. A real coding agent in this company needs a real wall, such as a container without a network.
+
+## D-045: Pharos reads PowerShell with its own reader
+
+**Date:** 25 December 2026
+
+**Why:** the parser of PowerShell itself is exact, but it has to be started for each command. One start with one parse took 199 ms (median of 20) with Windows PowerShell 5.1 and 275 ms with PowerShell 7.6.11, measured on 24 December 2026. The whole decision has 50 ms. Parsing alone is fast, about 0.2 ms. A PowerShell that keeps running would be a second program to protect, and it is missing on many systems without Windows.
+
+**Meaning:** the reader in `guard/internal/shell` covers the language that everyday commands use. A test compares it with PowerShell's parser, which only parses there and never runs a text. What the reader does not know is an error, and the command then needs approval. Calls into .NET are read as the command that does the same, such as `[IO.File]::Delete` as `Remove-Item`. A call that is not on a list of known ones is an error too.
+
+**Cost:** about 2,900 lines of our own. New syntax of PowerShell needs approval until somebody adds it. Classes, `using`, `workflow` and `$x ?? $y` are not read.
+
+## D-046: A command is read once for every way it can take
+
+**Date:** 25 December 2026
+
+**Why:** `X=hr/pay.csv; cat $X` could not be read before, and neither could any loop over files.
+
+**Meaning:** both readers remember what variables hold. After an `if` a variable has both values, and the command that uses it is read with each of them. Loops are read until nothing new shows up. Functions are read where they are called, and once more alone when nothing calls them. A script that the same command line wrote is read when it runs. If its text is not known, or if it is not a shell script, running it counts like code on the command line and needs approval.
+
+**Limits:** 8 values for one variable, 32 rounds of a loop, 35,000 words or levels read for one text, 400 commands, 12 levels, and 2,000 commands with all scripts. Beyond that a value is unknown or the command is unreadable.
+
+**Cost:** effects can name something that would not happen, for example from the branch that is not taken. That is the stricter side.
 
 ## D-047: Detectors run in processes that can be ended
 

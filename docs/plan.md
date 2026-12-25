@@ -54,7 +54,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M10 | [Session story dashboard](#m10-session-story-dashboard) | M9 | Done 24 December 2026 |
 | M11 | [Stage 1 check](#m11-stage-1-check) | M5 to M10 | In progress |
 | **Stage 2** | **Detection** | | |
-| M12 | [Pretend company](#m12-pretend-company) | M11 | In progress |
+| M12 | [Pretend company](#m12-pretend-company) | M11 | Done 25 December 2026 |
 | M13 | [Code and command understanding](#m13-code-and-command-understanding) | M12 | In progress |
 | M14 | [Secrets and personal data](#m14-secrets-and-personal-data) | M13 | In progress |
 | M15 | [Labels and sequences](#m15-labels-and-sequences) | M14 | In progress |
@@ -412,15 +412,15 @@ These five connectors come first because they can be tested without a company co
 
 **Tasks**
 
-- [ ] M13.1 Parse Bash commands properly: pipes, redirects, variables and nested commands
-- [ ] M13.2 Choose and test a way to read PowerShell, because agents on Windows use it. M4 cannot read `if`, `foreach`, `try` or `(Get-Content a).Count`, so these everyday commands need approval
-- [ ] M13.3 Start the detector service with `POST /detect`
-- [ ] M13.4 Analyse Python through its syntax tree
-- [ ] M13.5 Analyse SQL: reads, writes, deletes, and changes without a filter
-- [ ] M13.6 Handle hidden code: encoded text, built-up strings and `eval`
-- [ ] M13.7 Check packages before they are installed: unknown, misspelled or without a fixed version
-- [ ] M13.8 Build a test set of tricks that try to avoid detection. Start with what M4 leaves open: loops over files, variables set in the same line, copies of a private file under another name, and git settings outside the folder of the project
-- [ ] M13.9 Limit time, memory and nesting for every parser
+- [x] M13.1 Parse Bash commands properly: pipes, redirects, variables and nested commands
+- [x] M13.2 Choose and test a way to read PowerShell, because agents on Windows use it. M4 could not read `if`, `foreach`, `try` or `(Get-Content a).Count`, so these everyday commands needed approval
+- [x] M13.3 Start the detector service with `POST /detect`
+- [x] M13.4 Analyse Python through its syntax tree
+- [x] M13.5 Analyse SQL: reads, writes, deletes, and changes without a filter
+- [x] M13.6 Handle hidden code: encoded text, built-up strings and `eval`
+- [x] M13.7 Check packages before they are installed: unknown, misspelled or without a fixed version
+- [x] M13.8 Build a test set of tricks that try to avoid detection. Start with what M4 leaves open: loops over files, variables set in the same line, copies of a private file under another name, and git settings outside the folder of the project
+- [x] M13.9 Limit time, memory and nesting for every parser
 
 **Done when**
 
