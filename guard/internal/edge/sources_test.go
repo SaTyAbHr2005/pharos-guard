@@ -325,6 +325,44 @@ func TestPathsInToolInputs(t *testing.T) {
 	}
 }
 
+// A function gets a name and knows itself in which folder that is.
+func TestNamesWithoutAFolder(t *testing.T) {
+	s := start(t, func(files *local.Files) {
+		files.Settings.PathLabels = []contracts.PathLabel{{Pattern: "**/files/hr/**", Label: "confidential"}, {Pattern: "**/*.key", Label: "secret"}}
+	})
+	use := func(session, product string, effects []string, input any) contracts.Verdict {
+		action := call(t, session, "function", "work", input)
+		action.Tool.Cwd, action.Tool.Declared = nil, &contracts.Declared{Effects: effects, Labels: []string{}}
+		action.Agent.Product = product
+		return s.decide(t, action)
+	}
+	read, send := []string{"read"}, []string{"send_external"}
+	for text, want := range map[string][]string{
+		"hr/pay.csv": {"confidential"}, `HR\pay.csv`: {"confidential"}, "./x/../hr/pay.csv": {"confidential"}, "../files/hr/a": {"confidential"},
+		"hr./pay.csv": {"confidential"}, "a/b.key": {"secret"},
+		"hr": {}, "shared/hr-news.md": {}, "x/pay.csv": {}, "see hr/pay.csv for more": {}, "a@hr.example.net": {}, "https://hr/pay.csv": {}, "": {}, "..": {}, "/": {},
+	} {
+		session := newID(t, "ses")
+		if got := use(session, "helper", read, map[string]string{"path": text}).Labels; !slices.Equal(got, want) {
+			t.Errorf("%q gives %q, want %q", text, got, want)
+		}
+	}
+	// A copy, and then another session of the same program.
+	use(newID(t, "ses"), "helper", []string{"read", "write"}, map[string]string{"source": "hr/pay.csv", "target": "shared/menu.txt"})
+	for name, c := range map[string]struct {
+		product, path, decision string
+	}{
+		"the copy":            {"helper", "Shared/./menu.txt", "deny"},
+		"another file":        {"helper", "shared/other.txt", "allow"},
+		"another program":     {"cook", "shared/menu.txt", "allow"},
+		"the folder above it": {"helper", "shared", "allow"},
+	} {
+		if verdict := use(newID(t, "ses"), c.product, send, map[string]string{"attach": c.path}); verdict.Decision != c.decision {
+			t.Errorf("%s: %s, %+v", name, verdict.Decision, verdict.Effects)
+		}
+	}
+}
+
 // An agent that starts another one passes its labels on, and gets them back.
 func TestAnAgentStartsAnother(t *testing.T) {
 	s := start(t, nil)

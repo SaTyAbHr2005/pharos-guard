@@ -243,7 +243,7 @@ func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) 
 	if action.Tool.Kind == "file_write" {
 		more = nil // writing a program does not run it
 	}
-	effects = e.withSources(now, action.Agent.Connector, *action.Tool, append(effects, more...))
+	effects = e.withSources(now, action.Agent, *action.Tool, append(effects, more...))
 	known, guessed, err := e.labels(ctx, action)
 	recent, recentErr := e.store.RecentEffects(ctx, action.Session.ID, e.clock())
 	degraded = degraded || err != nil || recentErr != nil
@@ -283,7 +283,7 @@ func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) 
 	}
 	var kept store.Kept
 	if mayRun {
-		kept = store.Kept{Marks: e.marksFor(now, *action.Tool, effects, union(known, labels), false), Effects: decision.Count(effects)}
+		kept = store.Kept{Marks: e.marksFor(now, action.Agent, *action.Tool, effects, union(known, labels), false), Effects: decision.Count(effects)}
 		e.startsAgents(action, effects)
 	}
 	if err := e.record(ctx, event, union(known, labels), kept); err != nil {
@@ -373,7 +373,7 @@ func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.E
 		return refused, nil
 	}
 	again := append(effectsOf(now.analyser, action.Agent.Connector, tool), with.effects...)
-	second := ask(tool, e.withSources(now, action.Agent.Connector, tool, again), nil)
+	second := ask(tool, e.withSources(now, action.Agent, tool, again), nil)
 	switch second.Decision {
 	case "deny":
 		return second, nil
@@ -443,7 +443,7 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 
 	e.turn.Lock()
 	defer e.turn.Unlock()
-	effects = e.withSources(now, action.Agent.Connector, *action.Tool, effects)
+	effects = e.withSources(now, action.Agent, *action.Tool, effects)
 	labels = union(labels, readLabels(effects))
 	if shown.Len() > 0 {
 		labels = union(labels, e.marksIn(now, shown.String(), folderOf(*action.Tool)))
@@ -492,7 +492,7 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 		event.Verdict, event.Enforcement = eventVerdict(verdict, now), &enforcement
 	}
 	e.startEnded(action)
-	kept := store.Kept{Marks: e.marksFor(now, *action.Tool, effects, union(known, labels), true)}
+	kept := store.Kept{Marks: e.marksFor(now, action.Agent, *action.Tool, effects, union(known, labels), true)}
 	if err := e.record(ctx, event, union(known, labels), kept); err != nil {
 		verdict.Degraded = true
 	}

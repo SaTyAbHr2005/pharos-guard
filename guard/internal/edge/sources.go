@@ -62,8 +62,8 @@ func splitRules(settings contracts.Settings) (contracts.Settings, places) {
 // withSources adds the labels that the analyser cannot know: those of marked
 // files, of internal sites, of database tables, and of paths in the input of a
 // tool that Pharos knows only by its settings.
-func (e *Edge) withSources(now *rules, agent string, tool contracts.Tool, effects []contracts.Effect) []contracts.Effect {
-	effects = e.withoutGuesses(now, tool, e.withMarks(now, agent, tool, effects))
+func (e *Edge) withSources(now *rules, agent contracts.Agent, tool contracts.Tool, effects []contracts.Effect) []contracts.Effect {
+	effects = e.withoutGuesses(now, tool, e.withMarks(now, agent.Connector, tool, effects))
 	for i, effect := range effects {
 		if effect.Target.Kind != "domain" || effect.Type != "read" && effect.Type != "fetch_external" {
 			continue
@@ -80,9 +80,9 @@ func (e *Edge) withSources(now *rules, agent string, tool contracts.Tool, effect
 			return effect.Type == "read" || effect.Type == "send_external" || hidesOrigin(effect)
 		}) {
 			// A tool that gets the path of a private file reads this file.
-			for _, place := range e.named(now, tool) {
-				if len(withoutOwn(place.Target.Labels)) > 0 {
-					effects = append(effects, place)
+			for _, one := range e.named(now, agent, tool) {
+				if len(withoutOwn(one.Target.Labels)) > 0 {
+					effects = append(effects, one.Effect)
 				}
 			}
 		}
@@ -283,9 +283,15 @@ func (e *Edge) marksIn(now *rules, shown, folder string) []string {
 	return labels
 }
 
+// name is something in the input of a tool that can be the path of a file.
+type name struct {
+	contracts.Effect        // reading it
+	mark             string // the place under which it is marked
+}
+
 // named returns a read for every path in the input of a tool.
-func (e *Edge) named(now *rules, tool contracts.Tool) []contracts.Effect {
-	var found []contracts.Effect
+func (e *Edge) named(now *rules, agent contracts.Agent, tool contracts.Tool) []name {
+	var found []name
 	count := 0
 	// The input was checked as strict JSON before, so this cannot fail half way.
 	_ = eachString(tool.Input, func(text string) {
@@ -294,9 +300,76 @@ func (e *Edge) named(now *rules, tool contracts.Tool) []contracts.Effect {
 			return
 		}
 		count++
-		found = append(found, e.place(now, "file_read", text, tool.Cwd)...)
+		if rest := relative(text); tool.Cwd == nil && rest != "" {
+			found = append(found, e.unplaced(now, agent, tool, rest))
+			return
+		}
+		for _, one := range e.place(now, "file_read", text, tool.Cwd) {
+			if one.Target.Kind == "path" {
+				found = append(found, name{one, one.Target.Value})
+			}
+		}
 	})
 	return found
+}
+
+var (
+	startsAnywhere = regexp.MustCompile(`\A(?:[A-Za-z]:|[/~$%])`)
+	isMail         = regexp.MustCompile(`\A[^@/\s]+@[^@/\s]+\z`)
+)
+
+// relative returns a path without a known start in one spelling, in lower case.
+// It is empty for a text that starts somewhere or cannot be a file.
+func relative(text string) string {
+	text = strings.ToLower(strings.ReplaceAll(text, `\`, "/"))
+	if startsAnywhere.MatchString(text) || strings.Contains(text, "://") || isMail.MatchString(text) || strings.ContainsAny(text, "\x00") {
+		return ""
+	}
+	var kept []string
+	for part := range strings.SplitSeq(path.Clean(text), "/") {
+		part, _, _ = strings.Cut(part, ":") // file.txt::$DATA is the same file
+		// Windows ignores dots and spaces at the end of a name. This also drops
+		// "..", because nobody knows where that leads.
+		if part = strings.TrimRight(part, ". "); part != "" {
+			kept = append(kept, part)
+		}
+	}
+	return strings.Join(kept, "/")
+}
+
+// unplaced is for a tool that gets hr/pay.csv and knows itself in which folder
+// that is. The name can still fit a rule, and a mark counts for all tools of the
+// same program or server.
+func (e *Edge) unplaced(now *rules, agent contracts.Agent, tool contracts.Tool, rest string) name {
+	owner := "function/" + agent.Product
+	if tool.MCPServer != nil {
+		owner = "mcp/" + *tool.MCPServer
+	}
+	found := name{mark: "?" + strings.ToLower(owner) + "/" + rest}
+	labels := e.store.LabelsAt(found.mark, e.clock())
+	if strings.Contains(rest, "/") || path.Ext(rest) != "" { // a single word is seldom a file
+		for _, rule := range now.files.PathLabels {
+			if !slices.Contains(labels, rule.Label) && couldEnd(rule.Pattern, rest) {
+				labels = union(labels, []string{rule.Label})
+			}
+		}
+	}
+	found.Effect = contracts.Effect{
+		Type: "read", Target: contracts.Target{Kind: "record", Value: rest, Labels: labels}, Certainty: "partial",
+	}
+	return found
+}
+
+// couldEnd says whether a path that ends like this can fit a rule. A part of the
+// rule with a fixed name has to be in it. Otherwise every path could.
+func couldEnd(pattern, rest string) bool {
+	all := strings.Split(strings.ToLower(strings.ReplaceAll(pattern, `\`, "/")), "/")
+	for from, part := range all {
+		if (from == 0 && part == "**" || !strings.ContainsAny(part, "*?") && part != "") && paths.Match("/"+strings.Join(all[from:], "/"), "/"+rest) {
+			return true
+		}
+	}
+	return false
 }
 
 // place returns the effects of a file tool on one path, with all labels.
@@ -378,7 +451,7 @@ func isTable(rule, name string) bool {
 // What the action itself copies keeps every label. A file that a session writes
 // later gets only the labels for private data. Most sessions read something from
 // outside, and every file of a project would soon count as outside content.
-func (e *Edge) marksFor(now *rules, tool contracts.Tool, effects []contracts.Effect, known []string, ran bool) []store.Mark {
+func (e *Edge) marksFor(now *rules, agent contracts.Agent, tool contracts.Tool, effects []contracts.Effect, known []string, ran bool) []store.Mark {
 	copied := readLabels(effects)
 	written := union(copied, without(known, []string{"untrusted_content"}))
 	if len(written) == 0 {
@@ -418,10 +491,9 @@ func (e *Edge) marksFor(now *rules, tool contracts.Tool, effects []contracts.Eff
 	}
 	if (tool.Kind == "mcp_tool" || tool.Kind == "function") &&
 		slices.ContainsFunc(effects, func(effect contracts.Effect) bool { return effect.Type == "write" }) {
-		for _, one := range e.named(now, tool) {
-			place := one.Target.Value
-			if one.Target.Kind == "path" && path.Ext(place) != "" && !isFolder(place) {
-				add(place, written, one.Target.Labels)
+		for _, one := range e.named(now, agent, tool) {
+			if path.Ext(one.mark) != "" && !strings.Contains(path.Base(one.mark), " ") && !isFolder(one.mark) {
+				add(one.mark, written, one.Target.Labels)
 			}
 		}
 	}
