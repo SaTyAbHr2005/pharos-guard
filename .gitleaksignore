@@ -6,3 +6,6 @@
 # A made-up word after "curl -u" in early versions of two tests.
 0d245420f0cfeb0b6514344b14f71a5e0bc42748:server/tests/test_detect_sql.py:curl-auth-user:195
 b33c1c618027a580a71c63112fe3de6d0dd4ce64:server/tests/test_detect_code.py:curl-auth-user:201
+# An example UUID as a made-up client secret, and an empty place in a template.
+66c2ebeb1fe501c9d3bb4d51fe1db8c863d78545:guard/internal/leaks/testdata/cases.json:generic-api-key:120
+205b67776b8aaa07790637634c6d1c02fed83ff6:server/evals/texts.py:curl-auth-user:241
