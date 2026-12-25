@@ -3,6 +3,7 @@ package edge
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -172,20 +173,27 @@ func TestWhatTheServerFinds(t *testing.T) {
 		t.Errorf("a file of nobody: %+v", verdict)
 	}
 	mine, server := withServer(t, Seen{Complete: true})
+	// A folder of this system. A path of Linux means another place in a folder of Windows.
+	here := filepath.Dir(mine.files.Folder)
+	program := func() contracts.Action {
+		action := bash(t, newID(t, "ses"), "python report.py")
+		action.Tool.Cwd = &here
+		return action
+	}
 	server.seen.Effects = []contracts.Effect{does("write", "path", mine.files.Folder+"/settings.json")}
-	expect(t, "code that changes Pharos", mine.decide(t, bash(t, newID(t, "ses"), "python report.py")), "deny", "self_protection")
+	expect(t, "code that changes Pharos", mine.decide(t, program()), "deny", "self_protection")
 
 	// A path gets the same checks as one in a command: the folder, links and files
 	// that a system reads by itself.
 	server.seen.Effects = []contracts.Effect{does("write", "path", "~/.bashrc"), does("write", "path", "D:/home/sam/Documents/PowerShell/profile.ps1")}
-	startup := mine.decide(t, bash(t, newID(t, "ses"), "python report.py"))
+	startup := mine.decide(t, program())
 	if expect(t, "code that changes a startup file", startup, "deny", "policy", "persist.powershell_profile"); !slices.ContainsFunc(startup.Effects, func(effect contracts.Effect) bool {
 		return effect.Type == "change_persistence" && strings.HasSuffix(effect.Target.Value, "/.bashrc")
 	}) {
 		t.Errorf("the change of .bashrc is missing: %+v", startup.Effects)
 	}
 	server.seen.Effects = []contracts.Effect{does("delete", "path", mine.files.Folder)}
-	expect(t, "code that deletes Pharos", mine.decide(t, bash(t, newID(t, "ses"), "python report.py")), "deny", "self_protection")
+	expect(t, "code that deletes Pharos", mine.decide(t, program()), "deny", "self_protection")
 
 	labelled, s, session := run(Seen{Complete: true, Findings: []contracts.Finding{found("personal_data", field)}}, "make all")
 	if !slices.Contains(labelled.Labels, "personal_data") || !slices.Contains(s.labelsOf(t, session), "personal_data") {

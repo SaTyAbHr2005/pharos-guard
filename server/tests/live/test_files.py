@@ -37,7 +37,7 @@ def detect(device, *texts):
     parts = [{"field": f"/{i}", "kind": "text", "text": one} for i, one in enumerate(texts)]
     answer = httpx.post(
         device.server.url + "/api/v1/detect",
-        json={"schema_version": "0.6", "parts": parts},
+        json={"schema_version": "1.0", "parts": parts},
         headers={"Authorization": f"Bearer {device.token()}"},
         timeout=30,
     )

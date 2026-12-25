@@ -523,6 +523,9 @@ def test_a_session_goes_on_at_another_device(people):
     second.send([second.action(session, "three", "deny")])
     # Somebody else with the same ID has a session of their own.
     stranger.send([stranger.action(session, "not hers")])
+    story(people["priya"], session, 3)
+    # The events are there a moment before the marks of the session.
+    wait_for(lambda: story(people["priya"], session, 3)["session"]["stopped"])
     found = story(people["priya"], session, 3)
     assert [step["preview"] for step in found["steps"]] == ["one", "two", "three"]
     assert found["session"]["stopped"] is True and found["events_missing"] == 0
