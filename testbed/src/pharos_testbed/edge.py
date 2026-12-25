@@ -44,8 +44,11 @@ class EdgeProcess:
     name = "real edge, test build"
     fake = False
 
-    def __init__(self, program: Path, company: Company) -> None:
+    def __init__(
+        self, program: Path, company: Company, settings: dict[str, Any] | None = None
+    ) -> None:
         self._company, self._program, self._home = company, program, company.inside("home")
+        self._settings = settings_for() if settings is None else settings
         self.folder = company.inside(PHAROS)
         self._running: subprocess.Popen[str] | None = None
         # A normal build would ignore the pretend home folder and use the real
@@ -89,7 +92,7 @@ class EdgeProcess:
             timeout=TIME,
         )
         path = self.folder / "settings.json"
-        settings = json.loads(path.read_text(encoding="utf-8")) | settings_for()
+        settings = json.loads(path.read_text(encoding="utf-8")) | self._settings
         path.write_text(json.dumps(settings | {"port": _free_port()}, indent=2), encoding="utf-8")
         self._start()
         return self
