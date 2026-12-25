@@ -1,0 +1,5 @@
+ticket,customer,state,about
+T-301,C-005,open,late delivery
+T-302,C-012,open,wrong colour
+T-303,C-031,closed,broken glass
+T-304,C-044,open,lamp flickers
