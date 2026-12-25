@@ -29,8 +29,10 @@ MANY = 10**7
 CODE = {
     "tune": ("json", "http", "email", "logging", "asyncio", "sqlite3", "urllib"),
     "calibrate": ("xml", "unittest", "importlib", "concurrent", "wsgiref"),
-    "test": ("starlette", "uvicorn", "pydantic", "fastapi", "httpx", "sqlglot"),
+    "first": ("starlette", "uvicorn", "pydantic", "fastapi", "httpx", "sqlglot"),
+    "test": ("cryptography", "jwt", "anyio", "asyncpg", "nats", "tldextract"),
 }
+PACKAGES = {"jwt": "PyJWT", "nats": "nats-py"}  # where the package has another name
 
 
 def interval(right: int, total: int) -> tuple[float, float]:
@@ -217,7 +219,8 @@ def code(part: str) -> None:
             size, files = size + len(text), files + 1
             for type, _, _ in ours(text):
                 counts[type] += 1
-    names = [f"{p} {version(p)}" for p in CODE[part] if part == "test" and find_spec(p)]
+    others = CODE[part] if part in ("first", "test") else ()
+    names = [f"{p} {version(PACKAGES.get(p, p))}" for p in others if find_spec(p)]
     print(f"  {', '.join(names) or 'the standard library of Python ' + sys.version.split()[0]}")
     print(f"  {files} files, {size:,} characters. Findings: {dict(counts) or 'none'}")
     print("  An email address or a phone number in it can be a real one, so not all are wrong.")
@@ -235,7 +238,7 @@ def other_language(count: int) -> None:
 def main() -> int:
     """Run everything for one part."""
     options = argparse.ArgumentParser(description=__doc__)
-    options.add_argument("--part", choices=("tune", "calibrate", "test"), default="test")
+    options.add_argument("--part", choices=tuple(CODE), default="test")
     options.add_argument("--count", type=int, default=1700, help="texts of each group")
     options.add_argument("--wrong", type=int, default=0, help="show so many errors (not for test)")
     chosen = options.parse_args()

@@ -1,7 +1,7 @@
 """Compare the confidence of a finding with how often such a finding is right.
 
 Run it with: py -3.11 server/evals/calibrate.py
-It reads the parts "tune" and "calibrate" and prints the numbers for CONFIDENCE in
+It reads the parts "tune", "calibrate" and "first" and prints the numbers for CONFIDENCE in
 server/src/pharos_server/detect/personal.py. With --check it reads the part "test" and shows how
 good the confidence is there, before and after. It needs scikit-learn, which the server does not.
 """
@@ -89,9 +89,9 @@ def main() -> int:
     options.add_argument("--check", action="store_true", help="use the part test")
     options.add_argument("--count", type=int, default=1700)
     chosen = options.parse_args()
-    # The detectors were changed after the first look at "calibrate", so it is no longer a clean
-    # part of its own, and both parts that were seen are used.
-    parts = ("test",) if chosen.check else ("tune", "calibrate")
+    # The detectors were changed after a look at the errors in all three, so none of them is a
+    # clean part of its own.
+    parts = ("test",) if chosen.check else ("tune", "calibrate", "first")
     found = outcomes([s for p in parts for s in private(p, chosen.count) + clean(p, chosen.count)])
     count = 2 * chosen.count * len(parts)
     print(f"{count} texts, half of them without private data, part {' and '.join(parts)}\n")

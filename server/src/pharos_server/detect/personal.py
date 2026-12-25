@@ -75,9 +75,9 @@ TYPES = {
 }
 
 # How often a finding of this type was right, by what it is based on: (right + 1) of
-# (findings + 2), and never more than 0.99. Measured with server/evals/calibrate.py on 25
-# December 2026, with 5,200 made-up texts. Real texts are harder, so read it as an order and
-# not as a promise.
+# (findings + 2), and never more than 0.99. Measured with server/evals/calibrate.py
+# --count 700 on 25 December 2026, with 4,200 made-up texts. Real texts are harder, so read
+# it as an order and not as a promise.
 CONFIDENCE = {
     ("card", "words"): 0.99,
     ("iban", "check digit"): 0.99,
@@ -88,13 +88,13 @@ CONFIDENCE = {
     ("voter", "words"): 0.99,
     ("email", "form"): 0.99,
     ("upi", "form"): 0.99,
-    ("upi", "words"): 0.99,
+    ("upi", "words"): 0.98,
     ("account", "words"): 0.99,
     ("phone", "words"): 0.99,
     ("ifsc", "words"): 0.99,
     ("name", "label"): 0.99,
     ("name", "words"): 0.99,
-    ("name", "near"): 0.63,
+    ("name", "near"): 0.45,
 }
 NOT_MEASURED = 0.5  # the texts had no finding with this basis
 
@@ -487,8 +487,15 @@ class _Look:
             m = _ONLY_NAME.fullmatch(text, start, end)
             if m and (heading != "name" or details):
                 self.add("name", *m.span(1), "label")
-        windows = [] if self.table.names else [(d.start - 100, d.end + 100) for d in details]
-        windows += [(m.start(), m.end() + 80) for m in _PEOPLE_WORDS.finditer(text)]
+        # Whole lines where possible, because the model reads half sentences badly.
+        places = [] if self.table.names else [(d.start, d.end) for d in details]
+        places += [m.span() for m in _PEOPLE_WORDS.finditer(text)]
+        windows = []
+        for start, end in places:
+            first = max(0, start - 200)
+            before = text.rfind("\n", first, max(first, start - 60))
+            after = text.find("\n", end + 60, end + 200)
+            windows.append((max(first, before + 1), after if after >= 0 else end + 200))
         for start, end in self._pieces(windows):
             if most <= 0:
                 return False
@@ -512,8 +519,8 @@ class _Look:
         if m is None or _NOT_PEOPLE.search(m.group()):
             return
         start, end = m.span()
-        before = self.text[max(0, start - 40) : end + 12]
-        if _PEOPLE_WORDS.search(before):
+        around = self.text[max(0, start - 40) : end + 40]
+        if _PEOPLE_WORDS.search(around):
             self.add("name", start, end, "words")
         elif self._beside(details, start, end):
             self.add("name", start, end, "near")

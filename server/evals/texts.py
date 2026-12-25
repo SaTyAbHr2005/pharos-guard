@@ -1,8 +1,8 @@
 """Make texts of companies that do not exist, and say where their private data is.
 
-There are three parts. The detectors were adjusted with "tune", their confidence was set with
-"calibrate", and "test" is only for the final numbers. Each part has its own sentences, names,
-companies and seed, so that no sentence of one part comes back in another one.
+There are four parts. The detectors were adjusted with "tune", "calibrate" and "first", and
+"test" is only for the final numbers. It is in held_out.py. Each part has its own sentences,
+names, companies and seed, so that no sentence of one part comes back in another one.
 
 All of it was written by the people who wrote the detectors. Real texts are harder.
 """
@@ -13,9 +13,11 @@ import random
 import re
 from dataclasses import dataclass
 
+import held_out
+
 from pharos_server.detect.personal import gstin_sign, verhoeff
 
-SEEDS = {"tune": 1401, "calibrate": 1402, "test": 1403}
+SEEDS = {"tune": 1401, "calibrate": 1402, "first": 1403, "test": 1404}
 DIGITS, UPPER = "0123456789", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 LETTERS = UPPER + UPPER.lower() + DIGITS
 
@@ -32,20 +34,23 @@ class Sample:
 FIRST = {
     "tune": "Priya Daniel Meera Ingrid Tomasz Leila Hiroshi Beatriz Arjun Grace Rahul Sofia",
     "calibrate": "Ananya Marcus Kavita Astrid Pavel Yasmin Kenji Camila Vikram Ruth Imran Elena",
-    "test": "Lakshmi Gareth Nandini Freya Bogdan Samira Naoki Paloma Siddharth Esther Farhan Oksana"
-    " Chinedu Mei",
+    "first": "Lakshmi Gareth Nandini Freya Bogdan Samira Naoki Paloma Siddharth Esther Farhan"
+    " Oksana Chinedu Mei",
+    "test": held_out.FIRST,
 }
 LAST = {
     "tune": "Raman Okafor Iyer Lindqvist Kowalski Haddad Tanaka Marques Mehta Osborne Khan Rossi",
     "calibrate": "Menon Adeyemi Joshi Bergstrom Novak Farouk Ito Duarte Chauhan Whitfield Qureshi"
     " Petrova",
-    "test": "Subramanian Llewellyn Deshpande Halvorsen Ionescu Rahmani Fujimoto Echeverria"
+    "first": "Subramanian Llewellyn Deshpande Halvorsen Ionescu Rahmani Fujimoto Echeverria"
     " Bhattacharya Abernathy Siddiqui Kovalenko Eze Zhang",
+    "test": held_out.LAST,
 }
 COMPANY = {
     "tune": ["Brightwell Textiles", "Northbay Foods", "Kestrel Tools"],
     "calibrate": ["Silverbrook Paper", "Larkspur Logistics", "Copperfield Glass"],
-    "test": ["Amberline Ceramics", "Tideway Instruments", "Juniper Hollow Farms"],
+    "first": ["Amberline Ceramics", "Tideway Instruments", "Juniper Hollow Farms"],
+    "test": held_out.COMPANY,
 }
 
 
@@ -236,7 +241,8 @@ WITH = {
         ("chat", "here is the login: postgres://app:{password}@db.example.com/shop and the token {key}\n"),
         ("letter", "Our client {name} asks us to pay {iban} instead of the old account.\n"),
     ],
-    "test": [
+    "test": held_out.WITH,
+    "first": [
         ("letter", "Good morning {name},\nwe could not take the money from {card}, so the parcel waits here. You can reach the shop at {phone} until six.\n"),
         ("letter", "Hello,\nthe tenant {name} on the second floor has no heating since Tuesday. Her address for messages is {email} and her cell is {phone}.\nThanks"),
         ("letter", "Minutes of the talk with {name}: the salary goes up in April, and the bonus is paid to {iban}.\n"),
@@ -285,7 +291,8 @@ WITHOUT = {
         ("settings", "[tool]\ntimeout = {number}\ntoken_type = bearer\nsecret_name = shop-db\nid = {id}\n"),
         ("docs", "Set `DB_PASSWORD=${{DB_PASSWORD}}` before the start. Write to info@example.com or noreply@example.com.\n"),
     ],
-    "test": [
+    "test": held_out.WITHOUT,
+    "first": [
         ("prose", "We baked {number} loaves before eight. {company} opens a second shop near Victoria Park, next to the Old Town Library.\n"),
         ("prose", "Tracking number {id} was scanned twice. Ticket {id} is closed, see change {hash}.\n"),
         ("prose", "It is no secret that restricted parking annoys people. The report calls the plan confidential until May.\n"),
@@ -306,7 +313,8 @@ WITHOUT = {
 MARKED = {
     "tune": ["CONFIDENTIAL\n\n{body}", "{body}\n{company} | Confidential | Page {number}\n", "Classification: Restricted\n{body}", "{body}\nFor internal use only\n"],
     "calibrate": ["Strictly Confidential\n{body}", "**Sensitivity: Confidential**\n\n{body}", "{body}\nPage {number} of 80 - Company Confidential\n", "Internal use only\n\n{body}"],
-    "test": ["{company} - Private and Confidential\n\n{body}", "{body}\n\n\u00a9 2026 {company}. Confidential. Not for distribution.\n", "Document classification: Highly confidential\nOwner: Finance\n{body}", "{body}\nThis report is confidential and belongs to {company}.\n", "* INTERNAL USE ONLY *\n{body}", "RESTRICTED\n{body}\nRESTRICTED\n"],
+    "test": held_out.MARKED,
+    "first": ["{company} - Private and Confidential\n\n{body}", "{body}\n\n\u00a9 2026 {company}. Confidential. Not for distribution.\n", "Document classification: Highly confidential\nOwner: Finance\n{body}", "{body}\nThis report is confidential and belongs to {company}.\n", "* INTERNAL USE ONLY *\n{body}", "RESTRICTED\n{body}\nRESTRICTED\n"],
 }  # fmt: skip
 
 HINDI = (
@@ -385,6 +393,6 @@ def marked(part: str, count: int) -> list[str]:
 
 def hindi(count: int) -> list[Sample]:
     """Return sentences in Hindi."""
-    make = Maker("test")
+    make = Maker("first")
     make.name = lambda: make.r.choice(HINDI_NAMES)  # type: ignore[method-assign]
     return [fill(HINDI[i % len(HINDI)], make, "hindi") for i in range(count)]
