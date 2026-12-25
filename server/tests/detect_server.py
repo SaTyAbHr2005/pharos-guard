@@ -8,6 +8,7 @@ import base64
 import contextlib
 import socket
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -57,6 +58,12 @@ async def life(app):
     await orders.close()
 
 
+def end_with_the_test(server):
+    """Stop when the test is gone. On Windows it only ends the launcher of Python."""
+    sys.stdin.read()
+    server.should_exit = True
+
+
 app = FastAPI(lifespan=life)
 app.include_router(detect.router, prefix="/api/v1")
 _add_errors(app)
@@ -64,4 +71,6 @@ _add_errors(app)
 if __name__ == "__main__":
     listening = socket.create_server(("127.0.0.1", 0))
     print(listening.getsockname()[1], flush=True)
-    uvicorn.Server(uvicorn.Config(app, log_level="error")).run([listening])
+    program = uvicorn.Server(uvicorn.Config(app, log_level="error"))
+    threading.Thread(target=end_with_the_test, args=(program,), daemon=True).start()
+    program.run([listening])

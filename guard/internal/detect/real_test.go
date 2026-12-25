@@ -44,6 +44,11 @@ func TestRealDetectors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	stays, err := command.StdinPipe() // the program ends when this closes
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = stays.Close(), command.Wait() }()
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
