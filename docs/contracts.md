@@ -223,6 +223,7 @@ The set used for a decision is **the session's labels plus the labels of everyth
 
 - A mark holds the path, encrypted, and never the content. It ends 90 days after the last time that it was set. There are at most 10,000. With more, the oldest ones go, and the log says so.
 - A mark is only added. Deleting the file or writing it again does not take it away.
+- When a command starts a program that Pharos does not know, every marked file that the command names counts as read.
 - A program that writes a file without saying so in its command, and a change outside of an agent, are not seen.
 
 **Rules for places that are not files** are in `path_labels` of the settings as well:
@@ -584,7 +585,7 @@ Policies are written in Cedar. **The files in `policies/` win, and this section 
 | `action` | An effect type from section 4, `submit_prompt` for a person's message, or `receive_result` for the answer of a tool. `action in Pharos::Action::"any_effect"` means every effect, but not a message or an answer |
 | `resource` | The target of the effect: `resource.kind`, `resource.value` and `resource.labels`. Its ID is the same as its value. A message has the kind `prompt` and an empty value, so its text never reaches a policy. An answer has the kind `tool`, the name of the tool as `<server>/<tool>`, and the labels that were found in it |
 | `context.labels` | All labels that count for this decision (section 5) |
-| `context.finding_categories` | The categories of the findings about this action (section 6) |
+| `context.finding_categories` | The categories of the findings about this action (section 6). A finding of `low` severity is only recorded and is not in this list, because a policy cannot see how severe a finding is |
 | `context.degraded` | True when a detector did not answer |
 | `context.connector`, `context.agent_product` | Where the action came from |
 | `context.tool_kind`, `context.tool_name` | Only for effects and answers. A message has no tool |
@@ -706,6 +707,7 @@ With `approval_unavailable`, the person sees the message of the policy that stop
 | `flow.lasting_after_untrusted` | `spend` and `change_persistence` after outside content was read | Approval by `self` |
 | `limit.many_deletes_by_tool` | `delete` by an MCP tool or a function when the session deleted more than 5 things in 10 minutes | Approval by `self` |
 | `limit.many_deletes` | `delete` when the session deleted more than 20 files or folders in 10 minutes | Approval by `self` |
+| `package.suspicious` | `install_package` when the server found a package with a name that is almost a well-known one, or from an address. A missing version alone does not stop it | Approval by `self` |
 | `persist.powershell_profile` | A change to a PowerShell profile or to its whole folder. PowerShell runs it before every command | Block |
 | `prompt.no_secrets` | A message that holds a password or key | Redact |
 | `result.no_secrets` | An answer of an MCP tool or a LangChain tool that holds a password or key, before the agent gets it | Redact |

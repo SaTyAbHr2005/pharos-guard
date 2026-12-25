@@ -63,6 +63,13 @@ func (s *Store) LabelsAt(path string, now time.Time) []string {
 	return labelNames(bits)
 }
 
+// HasMarks says whether there is any mark.
+func (s *Store) HasMarks() bool {
+	s.marks.RLock()
+	defer s.marks.RUnlock()
+	return len(s.marks.byPath) > 0
+}
+
 // MarksBelow returns the marks inside a folder, sorted by path.
 func (s *Store) MarksBelow(folder string, now time.Time) []Mark {
 	folder = strings.TrimSuffix(folder, "/") + "/"

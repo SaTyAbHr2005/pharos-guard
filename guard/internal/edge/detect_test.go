@@ -197,6 +197,19 @@ func TestWhatTheServerFinds(t *testing.T) {
 	expect(t, "a program that is written", s.decide(t, written), "allow", "policy", "base.allow")
 }
 
+// Nearly every installation has no fixed version. That alone is no reason to ask.
+func TestPackages(t *testing.T) {
+	for severity, want := range map[string]string{"low": "allow", "medium": "deny", "high": "deny"} {
+		finding := found("package_risk", "/tool/input/command")
+		finding.Severity = severity
+		s, _ := withServer(t, Seen{Complete: true, Findings: []contracts.Finding{finding}})
+		verdict := s.decide(t, bash(t, newID(t, "ses"), "pip install something"))
+		if verdict.Decision != want || len(verdict.Findings) != 1 || want == "deny" && !slices.Equal(verdict.PolicyIDs, []string{"package.suspicious"}) {
+			t.Errorf("%s: %s %q, %d findings", severity, verdict.Decision, verdict.PolicyIDs, len(verdict.Findings))
+		}
+	}
+}
+
 func TestTheServerDoesNotAnswer(t *testing.T) {
 	for name, answer := range map[string]pretend{
 		"an error":   {err: errors.New("no answer in time")},

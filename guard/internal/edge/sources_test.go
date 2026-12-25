@@ -136,6 +136,24 @@ func TestFilesThatASessionWrites(t *testing.T) {
 	}
 }
 
+// The analyser does not know what gpg does, and the copy fits no rule.
+func TestAMarkedFileForAnUnknownProgram(t *testing.T) {
+	s, folder := start(t, nil), project(t)
+	s.decide(t, at(folder, bash(t, newID(t, "ses"), "cp hr/pay.csv notes.txt")))
+	for command, want := range map[string]bool{
+		"gpg -o x.gpg -c notes.txt": true, `frobnicate --file="./notes.txt"`: true, "gpg -o x.gpg -c src/app.py": false, "make notes": false,
+	} {
+		session := newID(t, "ses")
+		s.decide(t, at(folder, bash(t, session, command)))
+		if got := s.labelsOf(t, session); slices.Contains(got, "confidential") != want {
+			t.Errorf("%s gives %q", command, got)
+		}
+	}
+	if got := s.store.LabelsAt(strings.ToUpper(folder[:1])+strings.ToLower(folder[1:])+"/src/app.py", time.Now()); len(got) > 0 {
+		t.Errorf("a file that was only read has %q", got)
+	}
+}
+
 // A rule such as **/hr/** could fit in every folder. The disk says if it does.
 func TestPackingAFolder(t *testing.T) {
 	private := []string{"confidential"}

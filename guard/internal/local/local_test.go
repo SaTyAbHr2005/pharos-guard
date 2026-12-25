@@ -198,7 +198,7 @@ func TestStartAfterAKilledStart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(builtIn) != 11 || !reflect.DeepEqual(files.Policies, builtIn) {
+		if len(builtIn) != 12 || !reflect.DeepEqual(files.Policies, builtIn) {
 			t.Errorf("%d policies, want the %d built-in ones", len(files.Policies), len(builtIn))
 		}
 	}

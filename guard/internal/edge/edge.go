@@ -786,10 +786,14 @@ func labelsOf(findings []contracts.Finding) []string {
 	return union(labels, nil)
 }
 
+// categories returns what the policies can ask about. A finding of low severity
+// is only for the record, because a policy cannot see how severe one is.
 func categories(findings []contracts.Finding) []string {
 	var names []string
 	for _, finding := range findings {
-		names = append(names, finding.Category)
+		if finding.Severity != "low" {
+			names = append(names, finding.Category)
+		}
 	}
 	return union(names, nil)
 }

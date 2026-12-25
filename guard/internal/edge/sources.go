@@ -74,6 +74,9 @@ func (e *Edge) withSources(now *rules, agent contracts.Agent, tool contracts.Too
 			}
 		}
 	}
+	if tool.Kind == "shell" && slices.ContainsFunc(effects, hidesOrigin) {
+		effects = append(effects, e.markedIn(now, tool)...)
+	}
 	effects = append(effects, now.places.tablesIn(tool, effects)...)
 	if tool.Kind == "mcp_tool" || tool.Kind == "function" {
 		shared := sharedWith(now, tool, effects)
@@ -101,6 +104,28 @@ func (e *Edge) withSources(now *rules, agent contracts.Agent, tool contracts.Too
 		}
 	}
 	return effects
+}
+
+// markedIn returns a read for every marked file that a command names. The
+// analyser does not say what a program gets that it does not know, such as gpg.
+func (e *Edge) markedIn(now *rules, tool contracts.Tool) []contracts.Effect {
+	if !e.store.HasMarks() {
+		return nil
+	}
+	var found []contracts.Effect
+	words := strings.FieldsFunc(readable(tool.Input), func(r rune) bool { return strings.ContainsRune(" \t\r\n\"'`=;|&<>(),", r) })
+	for _, word := range words[:min(len(words), maxInputs)] {
+		if len(word) > maxInputPath || strings.HasPrefix(word, "-") {
+			continue
+		}
+		for _, one := range e.place(now, "file_read", word, tool.Cwd) {
+			if one.Target.Kind == "path" && len(e.store.LabelsAt(one.Target.Value, e.clock())) > 0 {
+				one.Certainty = "partial"
+				found = append(found, one)
+			}
+		}
+	}
+	return found
 }
 
 // sharedWith returns the people outside the company who get access. Whoever may
