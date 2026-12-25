@@ -1,7 +1,15 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
-import { type Answer, getMe, getSessions, getStory, type Me, type Story } from "@/server/api";
+import {
+  type Answer,
+  getMe,
+  getSessions,
+  getStory,
+  type Me,
+  type Step,
+  type Story,
+} from "@/server/api";
 import { open } from "@/server/cookies";
 import { one, zone } from "@/server/person";
 import { entries, sentence } from "@/story";
@@ -11,9 +19,10 @@ import { Hostile } from "@/ui/hostile";
 import { Message, NoAccess, Problem } from "@/ui/message";
 import { Rhythm } from "@/ui/rhythm";
 import { StoryEntry } from "@/ui/story-entry";
-import { agentName, count, labelName, resultWords, stateOf, titleOf } from "@/words";
+import { agentName, canReport, count, labelName, resultWords, stateOf, titleOf } from "@/words";
 import css from "./page.module.css";
 import { ReasonForm } from "./reason";
+import { WrongForm } from "./wrong";
 
 export const metadata: Metadata = { title: "Session" };
 
@@ -45,6 +54,20 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
     const words = [titleOf(step, who), resultWords(step)].filter(Boolean).join(". ");
     return { state: stateOf(step), words: `${plain(words)}, ${clock(step.at, zoneName)}` };
   });
+  // Only for an own stop: nobody reports for somebody else.
+  const wrong = (step: Step) =>
+    own && step.action_id && canReport(step) ? (
+      <WrongForm
+        session={session.id}
+        action={step.action_id}
+        step={`${titleOf(step, who)}, ${clock(step.at, zoneName)}`}
+        known={
+          Object.hasOwn(story.reports, step.action_id)
+            ? (story.reports[step.action_id] ?? null)
+            : null
+        }
+      />
+    ) : null;
   const more = new URLSearchParams({
     ...(user && { user }),
     ...(story.next_cursor && { cursor: story.next_cursor }),
@@ -92,6 +115,7 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
               zone={zoneName}
               policies={story.policies}
               started={session.started_at}
+              after={wrong}
             />
           ))}
         </ol>

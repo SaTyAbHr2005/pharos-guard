@@ -21,6 +21,7 @@
   z-index: 10;
   inset: auto 0 0;
   display: flex;
+  flex-wrap: wrap; /* with large text */
   justify-content: space-around;
   padding: 0.25rem 0.5rem max(0.25rem, env(safe-area-inset-bottom));
   border-top: 1px solid var(--hair);
@@ -39,7 +40,7 @@
   align-items: center;
   justify-content: center;
   min-height: 2.75rem;
-  padding: 0 0.75rem;
+  padding: 0 0.5rem;
   border-radius: 6px;
   color: var(--ink-quiet);
   text-decoration: none;
@@ -141,6 +142,7 @@
   }
   .place {
     flex: none;
+    padding: 0 0.75rem;
   }
   .main {
     order: 2;
@@ -159,7 +161,7 @@
     position: sticky;
     top: 0;
     order: 0;
-    flex-direction: column;
+    flex-flow: column nowrap;
     justify-content: flex-start;
     gap: 0.125rem;
     height: 100dvh;

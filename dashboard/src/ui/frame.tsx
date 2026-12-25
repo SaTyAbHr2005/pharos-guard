@@ -35,7 +35,7 @@ export function Frame({ me, children }: { me: Me | null; children: ReactNode }) 
           <div className={css.brand}>
             <Logo />
           </div>
-          <Places className={css.place} />
+          <Places className={css.place} security={me?.roles.includes("pharos-security") ?? false} />
           <div className={css.person}>
             {me && (
               <p className="small">

@@ -1,0 +1,93 @@
+.page {
+  display: grid;
+  gap: 1.75rem;
+  max-width: 47.5rem;
+}
+.policies {
+  margin-top: 0.5rem;
+}
+.policies li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--hair);
+}
+.policies span {
+  overflow-wrap: anywhere;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-left: -0.75rem;
+}
+.filters a {
+  padding: 0.4rem 0.75rem;
+  border-radius: 6px;
+  color: var(--ink-quiet);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+.filters a:hover {
+  background: var(--sunken);
+  color: var(--ink);
+}
+.filters a[aria-current] {
+  background: var(--sunken);
+  color: var(--ink);
+  font-weight: 650;
+}
+/* What happened stays in sight. It has room for two lines, so nothing jumps. */
+.told {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  align-items: center;
+  min-height: 3.5rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+.told [data-problem] {
+  color: var(--error);
+}
+.report {
+  display: grid;
+  gap: 0.35rem;
+  padding: 1.25rem 0;
+  border-bottom: 1px solid var(--hair);
+  overflow-wrap: anywhere;
+  scroll-margin-top: 4rem;
+}
+.report h3 {
+  font-family: inherit;
+  font-size: 1rem;
+  font-stretch: inherit;
+}
+.report h3 span {
+  font-weight: 400;
+}
+.note {
+  margin: 0.25rem 0;
+  padding-left: 0.9rem;
+  border-left: 2px solid var(--line);
+  white-space: pre-wrap;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  border: 0;
+}
+.choices legend {
+  margin-bottom: 0.35rem;
+  padding: 0;
+}
+.more {
+  margin-top: 1.5rem;
+}

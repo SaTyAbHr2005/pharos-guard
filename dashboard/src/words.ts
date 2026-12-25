@@ -1,6 +1,6 @@
 /** Plain words for everything that has a technical name. */
 
-import type { Effect, Level, Result, Step } from "./server/api";
+import type { Effect, Level, OwnReport, ReportResult, Result, Step } from "./server/api";
 
 const AGENTS: Record<string, string> = {
   claude_code: "Claude Code",
@@ -195,6 +195,81 @@ export const FEWER_CHECKS = {
   why: "A part of Pharos is not working right now.",
   next: "If you see this again, tell the person who manages Pharos.",
 };
+
+/**
+ * Say whether a person can report a step as wrong: it was stopped, or it needed a yes.
+ * The API decides in the end. An answer that was held back is not one of them, because
+ * its action ran without a question.
+ */
+export function canReport(step: Step): boolean {
+  if (step.action_id === null) return false;
+  if (step.kind === "prompt") return step.decision === "deny";
+  return (
+    step.kind === "action" && (step.asked || step.result === "stopped" || step.result === "asked")
+  );
+}
+
+/** What the security team can answer, on its button and in the story of the person. */
+export const ANSWERS: Record<ReportResult, { button: string; told: string }> = {
+  policy_changed: { button: "The policy was changed", told: "The policy was changed." },
+  stop_was_right: { button: "The stop was right", told: "The stop was right." },
+  other: { button: "Something else", told: "The team looked at it." },
+};
+export const isAnswer = (value: string): value is ReportResult => Object.hasOwn(ANSWERS, value);
+
+/** How a report stands. An answer that is not known here is still an answer. */
+export function reportWords({ status, result }: Pick<OwnReport, "status" | "result">): string {
+  if (status === "open") return "The security team has not answered yet.";
+  return ANSWERS[result && isAnswer(result) ? result : "other"].told;
+}
+
+/** Why a report did not arrive. `status` is 0 when there was no answer. */
+export function reportProblem(status: number): string {
+  switch (status) {
+    case 403:
+    case 404:
+      return "Pharos does not find this step in your own sessions, so it cannot be reported.";
+    case 409:
+      return "This action ran without a question, so there is no stop to report.";
+    case 422:
+      return "The server did not take this note. Write at most 500 letters, and send it again.";
+    case 429:
+      return "You sent many reports in the last 24 hours. Try again tomorrow.";
+    default:
+      return "The server does not answer, so your report may not have arrived. Try again in a minute.";
+  }
+}
+
+/** The same for closing a report. */
+export function answerProblem(status: number): string {
+  if (status === 403 || status === 404) return "This report is not there any more.";
+  if (status === 422) return "The server did not take this answer. Load the page again.";
+  return "The server does not answer, so the report may still be open. Try again in a minute.";
+}
+
+/**
+ * The titles of the policies that come with Pharos. A report holds only their IDs.
+ * A test compares them with the policies.
+ */
+const POLICY_TITLES: Record<string, string> = {
+  "base.allow": "Allow what no other policy stops",
+  "base.unreadable": "Unreadable actions need approval",
+  "flow.lasting_after_untrusted": "Payments and jobs after reading outside content need approval",
+  "flow.private_data_out": "Private data needs approval before it leaves",
+  "flow.private_data_out_after_untrusted":
+    "Block private data leaving after outside content was read",
+  "flow.risky_after_orders": "Confirm risky actions after a text that seems to give orders",
+  "flow.risky_after_untrusted": "Risky changes after reading outside content need approval",
+  "limit.many_deletes": "Ask before an agent deletes many files",
+  "limit.many_deletes_by_tool": "Ask before a tool deletes many things",
+  "package.suspicious": "Ask before installing a suspicious package",
+  "persist.powershell_profile": "Do not change a PowerShell profile",
+  "prompt.no_secrets": "Do not send secrets to an agent",
+  "result.no_secrets": "Do not show secrets to an agent",
+};
+/** The title of a policy, or its ID when the title is not known here. */
+export const policyName = (id: string): string =>
+  (Object.hasOwn(POLICY_TITLES, id) ? POLICY_TITLES[id] : id) ?? id;
 
 export const LEVELS: Record<Level, { name: string; means: string }> = {
   protected: {

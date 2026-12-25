@@ -9,6 +9,7 @@ const PLACES = [
   ["/sessions", "Sessions"],
   ["/agents", "Agents"],
 ] as const;
+const REPORTS = ["/reports", "Reports"] as const;
 
 /** A light that passes along the top while the next page is on its way. */
 export function Busy() {
@@ -20,9 +21,16 @@ export function Busy() {
   ) : null;
 }
 
-export function Places({ className }: { className: string | undefined }) {
+export function Places({
+  className,
+  security,
+}: {
+  className: string | undefined;
+  /** The person is in the security team */
+  security: boolean;
+}) {
   const path = usePathname();
-  return PLACES.map(([to, name]) => (
+  return [...PLACES, ...(security ? [REPORTS] : [])].map(([to, name]) => (
     <Link
       key={to}
       href={to}

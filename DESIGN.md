@@ -112,7 +112,7 @@ Spacing: 4, 8, 12, 16, 24, 32, 48, 64. Corners: 6 for controls, 10 for surfaces.
 
 | Width | Layout |
 |---|---|
-| under 640 | One column. The navigation is a bar at the bottom, within reach of the thumb |
+| under 640 | One column. The navigation is a bar at the bottom, within reach of the thumb. With large text it takes two rows |
 | 640 to 1023 | One column of at most 720, navigation at the top |
 | 1024 and more | Navigation on the left (216), reading column of at most 760, facts on the right (280) |
 
@@ -168,6 +168,36 @@ The main screen.
 
 Before the story there is a page of its own: whose session it is, one field for the reason, and the sentence "Your name, the time and this reason are kept." No text of the session is loaded before that.
 
+### This was wrong
+
+At the end of each step that was stopped or needed a yes, and only in one's own session, there is a quiet button "This was wrong". It is text with a thin border, in `ink`, because the reason above it matters more.
+
+It opens a small form in its place: one optional note of 500 letters, the hint "The security team reads this. Do not write passwords. Nothing changes by itself.", and the buttons "Send the report" and "Cancel". It is a `details` element with a normal form, so it also works without JavaScript.
+
+Afterwards the step says "You reported this." and how it stands:
+
+| Status | Words |
+|---|---|
+| Open | "The security team has not answered yet." |
+| Closed, `policy_changed` | "The policy was changed." |
+| Closed, `stop_was_right` | "The stop was right." |
+| Closed, `other` | "The team looked at it." |
+
+The button is then called "Report it again". The form says that the new note replaces the old one. An answer that was held back has no button, because its action ran without a question.
+
+### Reports
+
+Only for `pharos-security`, in the navigation too. One column of at most 760, from top to bottom:
+
+1. The title, and a quiet line that says what a report is and that opening a session needs a reason.
+2. **Policies with open reports:** the title of the policy when it is known, otherwise its ID, and the number of open reports. Most first. It is a plain list without bars, because these are few and small numbers.
+3. The filter "Open", "Closed", "All", like the periods of the overview.
+4. The reports, newest first. Each one: when, who, what the agent wanted and with which tool, the policy, the note as a quote, and "Open the session". An open one ends with "Close it with an answer:" and three buttons: "The policy was changed", "The stop was right", "Something else". A closed one says which answer it got.
+
+A line above the reports says what an answer does. After closing, the same line says "Closed." with the answer, or what went wrong. It stays at the top while the page scrolls. A report that is closed leaves the list of open ones, and the focus goes to the report that takes its place, so that somebody can go on with the keyboard.
+
+People are only named at their own report. Nothing is counted, sorted or filtered by person.
+
 ### Agents
 
 One block for each connector: its name, one sentence about what its level means, and a bar of its devices by level. The level is a word with a sign: a full shield, a half shield or an eye. A partly protected agent is never shown as safe.
@@ -206,7 +236,7 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 | Part | Source |
 |---|---|
 | Button, text input, text area, select, switch | Astryx, with our theme |
-| Page frame, navigation, messages, rhythm, story step, group of steps, reason, protection level, sea chart with beam, bars of the overview | Our own. They are made on the server and need little or no script |
+| Page frame, navigation, messages, rhythm, story step, group of steps, reason, report of a wrong stop, protection level, sea chart with beam, bars of the overview | Our own. They are made on the server and need little or no script |
 
 ## 9. Experience
 
@@ -216,6 +246,9 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 | No sessions yet | "Nothing here yet. Sessions show up about a minute after an agent was used on an enrolled computer." With the command to enrol |
 | No match for the filters | "No session fits.", with the filters still above it, and a button that removes them |
 | Nothing was stopped | "No stop is recorded in this time." Without praise |
+| A report was sent | The form closes, the step says "You reported this.", and the focus is on the button again |
+| A report could not be sent or closed | One sentence above the button that says why and what to do. The note stays in the field |
+| No reports | "No report is open." or "No report is closed.", with the filter still above it |
 | A preview is gone | "The text was not kept, or it is gone after 30 days." The server cannot tell the two apart |
 | No access, or no such session | "There is nothing here for you." The same page for both, because the difference would be information |
 | The server does not answer | What is wrong, a button to try again, and "Your agents are still protected. Each computer keeps its policies." |
@@ -224,15 +257,15 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 
 **Who sees what**
 
-| | Own sessions | All sessions | Agents of the company |
-|---|---|---|---|
-| Everybody | yes | no | no, only of their own devices |
-| `pharos-security` | yes | yes, each with a reason | yes |
-| `pharos-admin` | yes | no | yes |
+| | Own sessions | All sessions | Agents of the company | Reports |
+|---|---|---|---|---|
+| Everybody | yes, and may report a stop | no | no, only of their own devices | no |
+| `pharos-security` | yes, and may report a stop | yes, each with a reason | yes | yes |
+| `pharos-admin` | yes, and may report a stop | no | yes | no |
 
 A quiet line under the title always says what is shown: "Your own sessions" or "All sessions of Acme".
 
-**Text from an agent is hostile until it is shown.** Prompts, commands, paths and names are plain text everywhere. Signs that change the direction of text or cannot be seen are shown as a visible code, such as `U+202E`, so that an address cannot look like another one. Many in a row are one code with their number. Nothing in them becomes a link.
+**Text from an agent is hostile until it is shown.** Prompts, commands, paths, names and the notes of reports are plain text everywhere. Signs that change the direction of text or cannot be seen are shown as a visible code, such as `U+202E`, so that an address cannot look like another one. Many in a row are one code with their number. Nothing in them becomes a link.
 
 ## 10. Quality bar
 

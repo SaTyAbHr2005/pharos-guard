@@ -55,6 +55,7 @@ export function story(steps: Step[], more: Partial<Story> = {}): Story {
     },
     steps,
     policies: POLICIES,
+    reports: {},
     events_missing: 0,
     truncated: false,
     next_cursor: null,

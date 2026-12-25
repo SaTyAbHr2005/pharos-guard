@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Effect, PolicyWords, Step } from "@/server/api";
 import { byType, byWeight, type Entry, hasName, manyWords, reasonsOf } from "@/story";
 import { start } from "@/text";
@@ -24,6 +25,8 @@ interface Given {
   zone: string;
   policies: Record<string, PolicyWords>;
   started: string;
+  /** What the page adds at the end of a step */
+  after: (step: Step) => ReactNode;
 }
 
 /** One line of the story. A group of normal actions is one line too. */
@@ -61,7 +64,7 @@ export function StoryEntry(given: Given) {
   );
 }
 
-function OneStep({ step, at, who, zone, policies }: Given & { step: Step; at: number }) {
+function OneStep({ step, at, who, zone, policies, after }: Given & { step: Step; at: number }) {
   const state = stateOf(step);
   const reasons = reasonsOf(step, policies);
   const talk = step.kind === "prompt" || step.kind === "answer";
@@ -105,6 +108,7 @@ function OneStep({ step, at, who, zone, policies }: Given & { step: Step; at: nu
           <p className={css.head}>{head}</p>
           <Text step={step} />
           <Reasons reasons={reasons} />
+          {after(step)}
         </div>
       ) : (
         <details className={css.body} open={open}>
@@ -126,6 +130,7 @@ function OneStep({ step, at, who, zone, policies }: Given & { step: Step; at: nu
             )}
             {step.duration_ms !== null && `It took ${tookWords(step.duration_ms)}.`}
           </p>
+          {after(step)}
         </details>
       )}
     </li>

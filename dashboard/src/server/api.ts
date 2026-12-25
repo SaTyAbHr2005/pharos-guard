@@ -70,10 +70,41 @@ export interface PolicyWords {
   next: string | null;
 }
 
+export type ReportResult = "policy_changed" | "stop_was_right" | "other";
+
+/** What the person who reported a stop sees of the report. */
+export interface OwnReport {
+  report_id: string;
+  status: "open" | "closed";
+  result: ReportResult | null;
+  at: string;
+}
+
+/** What the security team sees of a report. */
+export interface Report extends OwnReport {
+  user: { id: string; name: string };
+  session_id: string;
+  action_id: string;
+  policy_ids: string[];
+  reason_code: string | null;
+  /** The same as in a step. A message has none */
+  tool: Step["tool"];
+  note: string | null;
+  closed_at: string | null;
+}
+
+export interface ReportList {
+  reports: Report[];
+  policies: { policy_id: string; open: number }[];
+  next_cursor: string | null;
+}
+
 export interface Story {
   session: SessionSummary;
   steps: Step[];
   policies: Record<string, PolicyWords>;
+  /** The reports of the reader, by the ID of the action */
+  reports: Record<string, OwnReport>;
   events_missing: number;
   truncated: boolean;
   next_cursor: string | null;
@@ -101,7 +132,14 @@ export type Answer<T> = { ok: true; value: T } | { ok: false; status: number };
 
 type Query = Record<string, string | number | boolean | undefined>;
 
-async function get<T>(path: string, query: Query = {}, reason?: string): Promise<Answer<T>> {
+const get = <T>(path: string, query: Query = {}, reason?: string) =>
+  call<T>("GET", path, { query, reason });
+
+async function call<T>(
+  method: "GET" | "POST" | "PATCH",
+  path: string,
+  { query = {}, reason, body }: { query?: Query; reason?: string | undefined; body?: object },
+): Promise<Answer<T>> {
   const jar = await cookies();
   const session = await open("session", (name) => jar.get(name)?.value);
   if (!session) redirect("/sign-in");
@@ -111,9 +149,12 @@ async function get<T>(path: string, query: Query = {}, reason?: string): Promise
   }
   const headers: Record<string, string> = { Authorization: `Bearer ${session.access}` };
   if (reason) headers["Pharos-Reason"] = encodeURIComponent(reason);
+  if (body) headers["Content-Type"] = "application/json";
   let status = 0;
   try {
     const answer = await fetch(address, {
+      method,
+      body: body ? JSON.stringify(body) : null,
       headers,
       cache: "no-store",
       redirect: "error",
@@ -143,3 +184,8 @@ export const getAgents = () => get<Agents>("/agents");
 export const getSessions = (query: Query) => get<SessionList>("/sessions", query);
 export const getStory = (id: string, query: Query, reason?: string) =>
   get<Story>(`/sessions/${encodeURIComponent(id)}`, query, reason);
+export const getReports = (query: Query) => get<ReportList>("/reports", query);
+export const sendReport = (session_id: string, action_id: string, note: string | null) =>
+  call<OwnReport>("POST", "/reports", { body: { session_id, action_id, note } });
+export const answerReport = (id: string, result: ReportResult) =>
+  call<Report>("PATCH", `/reports/${encodeURIComponent(id)}`, { body: { result } });
