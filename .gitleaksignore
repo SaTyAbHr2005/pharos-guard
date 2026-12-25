@@ -3,3 +3,6 @@
 3ec05d8f8e3a7c13d74e918277ec5ce831455be1:guard/internal/leaks/page_test.go:generic-api-key:9
 3ec05d8f8e3a7c13d74e918277ec5ce831455be1:guard/internal/leaks/page_test.go:generic-api-key:10
 3ec05d8f8e3a7c13d74e918277ec5ce831455be1:guard/internal/leaks/page_test.go:generic-api-key:11
+# A made-up word after "curl -u" in early versions of two tests.
+0d245420f0cfeb0b6514344b14f71a5e0bc42748:server/tests/test_detect_sql.py:curl-auth-user:195
+b33c1c618027a580a71c63112fe3de6d0dd4ce64:server/tests/test_detect_code.py:curl-auth-user:201
