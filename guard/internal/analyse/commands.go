@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/paths"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/shell"
 )
 
@@ -812,7 +811,7 @@ func changeFolder(r *reader, c call) {
 	}
 	var list []string
 	for _, cwd := range r.cwds {
-		path, err := paths.Clean(rest[0].Text, cwd)
+		path, err := r.clean(rest[0].Text, cwd)
 		if err != nil {
 			loseFolder(r, c)
 			return
@@ -1736,7 +1735,7 @@ func (r *reader) tryLocate(w shell.Word) (forms, labels []string, ok bool) {
 }
 
 func (r *reader) tryLocateBelow(w shell.Word, below depth) (forms, labels []string, ok bool) {
-	quiet := &reader{Analyser: r.Analyser, cwds: r.cwds, powershell: r.powershell, work: r.work, outputs: r.outputs, seen: map[string]bool{}}
+	quiet := &reader{Analyser: r.Analyser, cwds: r.cwds, powershell: r.powershell, work: r.work, outputs: r.outputs, places: r.places, seen: map[string]bool{}}
 	forms, labels, ok = quiet.locate(w, below)
 	r.work = quiet.work
 	r.unreadable = r.unreadable || r.work > maxWork

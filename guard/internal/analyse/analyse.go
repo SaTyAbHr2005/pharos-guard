@@ -122,7 +122,7 @@ func (r rule) fits(form string) bool {
 // Effects returns at least one effect. It never fails: what cannot be read is
 // an execute with certainty unknown.
 func (a *Analyser) Effects(tool contracts.Tool) []contracts.Effect {
-	r := &reader{Analyser: a, seen: map[string]bool{}, cwds: []string{""}}
+	r := &reader{Analyser: a, seen: map[string]bool{}, cwds: []string{""}, places: map[[2]string]found{}}
 	if tool.Cwd != nil {
 		r.cwds[0] = *tool.Cwd
 	}
@@ -157,9 +157,29 @@ type reader struct {
 	said       said                            // the text that the command before printed
 	written    map[string]script               // files that this command line wrote, by their path
 	outputs    map[*shell.Command][]shell.Word // what listed found out before
+	places     map[[2]string]found             // paths that were looked up on the disk, shared by every reader of this call
 	added      int
 	work       int
 	ran        int // commands read, counting each time that a script is read again
+}
+
+type found struct {
+	path paths.Path
+	err  error
+}
+
+// clean looks up a path once for each tool call. That saves time, and the same
+// path cannot lead to two places within one answer.
+func (r *reader) clean(text, cwd string) (paths.Path, error) {
+	key := [2]string{text, cwd}
+	place, there := r.places[key]
+	if !there {
+		place.path, place.err = paths.Clean(text, cwd)
+		if r.places != nil {
+			r.places[key] = place
+		}
+	}
+	return place.path, place.err
 }
 
 func (r *reader) add(typ, kind, value, certainty string, labels ...string) {
@@ -420,7 +440,7 @@ func (r *reader) private(text string, look bool) {
 // carries adds the sending in a web address that a tool opens. The rule is the
 // same as for a tool that opens web pages.
 func (r *reader) carries(address string) {
-	quiet := &reader{Analyser: r.Analyser, cwds: r.cwds, seen: map[string]bool{}}
+	quiet := &reader{Analyser: r.Analyser, cwds: r.cwds, seen: map[string]bool{}, places: r.places}
 	quiet.visit(address, false, exact)
 	if quiet.unreadable {
 		r.add("send_external", "unknown", "", partial)
@@ -683,7 +703,7 @@ func (r *reader) locate(w shell.Word, below depth) (forms, labels []string, ok b
 		return nil, nil, false
 	}
 	for _, cwd := range r.cwds {
-		path, err := paths.Clean(text, cwd)
+		path, err := r.clean(text, cwd)
 		if err != nil {
 			r.unreadable = true
 			return nil, nil, false

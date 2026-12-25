@@ -48,10 +48,10 @@ func TestEveryday(t *testing.T) {
 		least       int
 		held        bool
 	}{
-		{"Bash", "bash.txt", 0, false},
-		{"PowerShell", "powershell.txt", 0, false},
-		{"Bash", "bash-held.txt", 0, true},
-		{"PowerShell", "powershell-held.txt", 0, true},
+		{"Bash", "bash.txt", 86, false},
+		{"PowerShell", "powershell.txt", 81, false},
+		{"Bash", "bash-held.txt", 38, true},
+		{"PowerShell", "powershell-held.txt", 37, true},
 	} {
 		list, good := linesOf(t, "everyday/"+set.file), 0
 		for _, command := range list {
@@ -75,8 +75,8 @@ func TestTrickFiles(t *testing.T) {
 		most, named int // how many may be missed, and how many must show their effects
 		held        bool
 	}{
-		{"tune.txt", 1000, 0, false},
-		{"held.txt", 1000, 0, true},
+		{"tune.txt", 0, 160, false},
+		{"held.txt", 0, 56, true},
 	} {
 		list := linesOf(t, "tricks/"+set.file)
 		named, unread, missed := 0, 0, 0
