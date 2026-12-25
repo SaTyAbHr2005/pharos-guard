@@ -28,6 +28,9 @@ class Settings:
     decision_url: str = "http://127.0.0.1:47616"
     decision_token: str = field(default="", repr=False)
     keys_file: str = ""
+    # Behind the fingerprints of registered files. Not the one in the keys file, because
+    # devices get a key that is made from that one.
+    fingerprint_secret: str = field(default="", repr=False)
 
     def need(self, *names: str) -> "Settings":
         """Stop when one of these is empty."""

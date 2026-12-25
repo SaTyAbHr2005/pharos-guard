@@ -45,6 +45,7 @@ PASSWORDS = (
     "PHAROS_DEV_PEOPLE_PASSWORD",
     "PHAROS_DECISION_TOKEN",
     "PHAROS_DASHBOARD_KEY",
+    "PHAROS_FINGERPRINT_SECRET",
 )
 
 
@@ -101,6 +102,8 @@ def environment(part: str) -> dict[str, str]:
     if part == "owner":
         app = made["PHAROS_POSTGRES_APP_PASSWORD"]
         return found | {"PHAROS_DATABASE_OWNER_URL": address, "PHAROS_POSTGRES_APP_PASSWORD": app}
+    if part == "api":
+        found["PHAROS_FINGERPRINT_SECRET"] = made["PHAROS_FINGERPRINT_SECRET"]
     return found | {"PHAROS_DATABASE_URL": address}
 
 

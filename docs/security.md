@@ -106,6 +106,7 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-75 | An agent fills the list of marked files, so that the oldest marks are lost | At most 1,000 marks for each action and 10,000 in all. The log says when marks are lost. Not solved for a patient attacker | M15 |
 | T-76 | What people write leaves their machine for the detectors | Only the parts that need it, without secrets, only to the server of the company, never stored there. A company can switch it off with `ask_detectors` | M15 |
 | T-77 | An agent makes so many or such strange events that the sequence checker opens hundreds of incidents or gets slow | One incident for one attack with at most 50 sessions and 200 events. At most 5,000 events of one person are compared at once. 5,000 took less than a second in a test | M15 |
+| T-78 | A person of the security team registers usual sentences, so that many texts look confidential | Only this group can register files, and every step is in the access log | M14 |
 
 When a module adds a new way in, add a row here.
 

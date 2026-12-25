@@ -439,7 +439,7 @@ These five connectors come first because they can be tested without a company co
 - [x] M14.1 Detect keys, tokens and passwords, with format checks to avoid false alarms
 - [x] M14.2 Add Presidio for names, contacts and bank details
 - [x] M14.3 Check Indian IDs, including their check digits where they have one
-- [ ] M14.4 Recognise confidential documents by their markings, and by comparing them with files that the company registered
+- [x] M14.4 Recognise confidential documents by their markings, and by comparing them with files that the company registered
 - [x] M14.5 Replace what was found with clear placeholders
 - [x] M14.6 Calibrate confidence scores
 - [x] M14.7 Decide which checks run on the edge and which on the server, using measured speed

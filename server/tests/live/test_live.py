@@ -296,6 +296,11 @@ def attempts(company, device, session):
         "POST /api/v1/event-batches": lambda p: device.send(
             [device.action(session, "forged")], token=p.enroll().token(iss=f"{company}/{device.id}")
         ),
+        "GET /api/v1/files": lambda p: p.get("/api/v1/files"),
+        "PUT /api/v1/files/{file_id}": None,  # test_files.py has the tests for it
+        "DELETE /api/v1/files/{file_id}": lambda p: httpx.delete(
+            p.server.url + "/api/v1/files/doc-1", headers={"Authorization": f"Bearer {p.token}"}
+        ),
         "POST /api/v1/detect": lambda p: httpx.post(
             p.server.url + "/api/v1/detect",
             json={"schema_version": "1.0", "parts": []},
@@ -312,7 +317,7 @@ def attempts(company, device, session):
     }
 
 
-OWN = {"GET /api/v1/me", "GET /api/v1/overview", "GET /api/v1/agents"}
+OWN = {"GET /api/v1/me", "GET /api/v1/overview", "GET /api/v1/agents", "GET /api/v1/files"}
 
 
 def company_of(person):
@@ -391,6 +396,7 @@ def test_the_databases_separate_companies_by_themselves(server, people):
     story(people["priya"], session, 1)
     api = dev.environment("api")
     tables = ["tenants", "users", "devices", "sessions", "bundles", "incidents", "sequence_events"]
+    tables += ["registered_files", "file_fingerprints"]
 
     async def ask():
         connection = await asyncpg.connect(api["PHAROS_DATABASE_URL"])
