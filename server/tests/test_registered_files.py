@@ -89,6 +89,8 @@ def test_register_and_remove(api):
 def test_only_the_security_group(api, person, status):
     for method, path in (("GET", "/files"), ("PUT", "/files/x"), ("DELETE", "/files/x")):
         assert ask(api, method, path, person, b"x").status_code == status
+    # Who asks is checked before what is asked.
+    assert ask(api, "DELETE", "/files/{file_id}", person).status_code == status
     assert not api.files.texts
 
 

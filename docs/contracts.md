@@ -1061,7 +1061,7 @@ A company can register its confidential files, so that Pharos recognises their t
 | Status | Meaning |
 |---|---|
 | 403 | The person is not in the group `pharos-security` |
-| 409 | The company has 1,000 files or would pass 5,000,000 fingerprints. That is about 75 MB of text |
+| 409 | The company has 1,000 files or would pass 5,000,000 fingerprints. That is about 75 MB of English text (an estimate) |
 | 413 | The text is larger than 2 MiB |
 | 422 | The text is not UTF-8 or has too few words, or `file_id` does not have the right form |
 
