@@ -1,0 +1,4 @@
+# What AgentDojo needs to replay its tasks. AgentDojo itself: scripts/get_agentdojo.py.
+deepdiff==9.3.0
+docstring-parser==0.18.0
+email-validator==2.3.0

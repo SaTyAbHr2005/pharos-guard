@@ -46,3 +46,6 @@ test-results/
 playwright-report/
 *.tsbuildinfo
 next-env.d.ts
+
+# A public benchmark, see scripts/get_agentdojo.py
+/testbed/agentdojo/
