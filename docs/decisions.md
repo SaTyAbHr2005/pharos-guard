@@ -77,6 +77,9 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-062](#d-062-the-server-is-the-only-place-that-knows-an-approval) | The server is the only place that knows an approval | Default |
 | [D-063](#d-063-slack-may-decide-only-for-a-connected-account-and-teams-only-links-to-the-page) | Slack may decide only for a connected account, and Teams only links to the page | Default |
 | [D-064](#d-064-only-the-dashboards-own-sign-in-can-decide) | Only the dashboard's own sign-in can decide | Default |
+| [D-065](#d-065-seaweedfs-keeps-the-evidence-for-development) | SeaweedFS keeps the evidence for development | Default |
+| [D-066](#d-066-evidence-stays-on-the-computer-until-an-incident-asks-for-it-and-is-off-by-default) | Evidence stays on the computer until an incident asks for it, and is off by default | Default |
+| [D-067](#d-067-orders-to-a-device-are-signed-and-a-stop-stays-until-somebody-lifts-it) | Orders to a device are signed, and a stop stays until somebody lifts it | Default |
 
 ---
 
@@ -815,6 +818,42 @@ Both are only in the memory of the edge. When it starts again, there are more qu
 
 **Cost:** each company has to register the dashboard with a secret. An agent that controls the whole browser is not stopped by this (T-87).
 
+## D-065: SeaweedFS keeps the evidence for development
+
+**Date:** 25 December 2026. **Answers** Q-7.
+
+**Meaning:** evidence goes to any store that speaks S3. For development that is [SeaweedFS](https://github.com/seaweedfs/seaweedfs).
+
+| Store | Licence | State on 25 December 2026 |
+|---|---|---|
+| **SeaweedFS 4.59** | Apache-2.0 | Released on 21 December 2026, worked on every day |
+| RustFS 1.1.0 | Apache-2.0 | Stable since September 2026, so it is still young. Two advisories of high severity on 21 December 2026 |
+| MinIO | AGPL-3.0 | Archived on GitHub since April 2026, without new images |
+
+**Why:** the licence fits, and the project is alive. SeaweedFS had an advisory of high severity in November 2026 as well: a port for administration was open without a key. So only the S3 port may be reachable.
+
+**Cost:** one more service. The store never gets readable content, because Pharos encrypts first. We write the few S3 calls ourselves, so there is no new package.
+
+## D-066: Evidence stays on the computer until an incident asks for it, and is off by default
+
+**Date:** 25 December 2026
+
+**Meaning:** a company has to switch evidence on. Then the edge keeps the full content for some hours, encrypted, on the computer of the person. It is sent only for events of an incident, without passwords and keys.
+
+**Why:** Pharos promised that full content is not collected. An incident without the content is hard to judge, though. This way, nothing about normal work ever leaves the computer.
+
+**Cost:** the content is lost when the computer is offline for longer than these hours, or when somebody deletes the folder. An agent runs as the same person, so it could read what is kept, like the files it came from.
+
+## D-067: Orders to a device are signed, and a stop stays until somebody lifts it
+
+**Date:** 25 December 2026
+
+**Meaning:** stops and requests for evidence come in one signed list with a time. A device believes only a newer one. A stop has no end by itself, and nobody can lift one about themself.
+
+**Why:** an agent that was stopped wants to go on. It could put a server of its own in the place of the real one, or send an old answer again. A stop that ends by itself would end while nobody looks.
+
+**Cost:** a stop needs up to 15 seconds, and longer when the computer is offline. A forgotten stop stays until somebody sees it, so the dashboard shows all of them.
+
 ---
 
 ## Open questions
@@ -823,7 +862,6 @@ Both are only in the memory of the edge. When it starts again, there are more qu
 |---|---|---|---|
 | Q-4 | Is there access to Claude Enterprise, ChatGPT Enterprise or Copilot Studio? | M23 | Assume no, and build against simulators |
 | Q-5 | May the hackathon dataset be used or published? | M13 | Leave it out until the organisers agree |
-| Q-7 | Which S3-compatible store for development? | M20 | Compare licence and maintenance first, then choose |
 
 ## Answered questions
 
@@ -833,5 +871,6 @@ Both are only in the memory of the edge. When it starts again, there are more qu
 | Q-2 | Which licence? | Apache-2.0, D-022 |
 | Q-3 | What is the GitHub repository called, and is it public? | `pharos-guard`, D-023, and public, D-024 |
 | Q-6 | Is Go fine to install and learn? | Yes, D-003 |
+| Q-7 | Which S3-compatible store for development? | SeaweedFS, D-065 |
 | Q-8 | What checks policies against the schema? | The Go checker, compared with Cedar's own tool in tests, D-026 |
 | Q-9 | Go or Rust for the decision engine? | Go, D-003 |

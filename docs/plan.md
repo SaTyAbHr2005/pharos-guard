@@ -63,7 +63,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | **Stage 3** | **People** | | |
 | M18 | [Coaching messages](#m18-coaching-messages) | M17 | In progress |
 | M19 | [Approvals](#m19-approvals) | M18 | Done 25 December 2026 |
-| M20 | [Incidents](#m20-incidents) | M19 | Not started |
+| M20 | [Incidents](#m20-incidents) | M19 | In progress |
 | M21 | [Privacy controls and My activity](#m21-privacy-controls-and-my-activity) | M20 | Not started |
 | M22 | [Policy editor, simulation and Stage 3 check](#m22-policy-editor-simulation-and-stage-3-check) | M21 | Not started |
 | **Stage 4** | **Enterprise reach** | | |

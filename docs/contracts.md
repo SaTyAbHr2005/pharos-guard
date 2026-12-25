@@ -48,6 +48,7 @@ A prefix, an underscore and a [ULID](https://github.com/ulid/spec).
 | `ses_` | Session | `inc_` | Incident |
 | `act_` | Action | `evd_` | Stored evidence |
 | `ver_` | Verdict | `rep_` | Report that a stop was wrong |
+| `stp_` | Stop | | |
 
 - The IDs of a session and an action follow from the vendor's own IDs, when it has them. So every message about one session gives the same `session.id`, and the messages before and after one tool call share their `action_id`. All other IDs are new each time.
 - Standalone mode uses two fixed values: `ten_local` and `usr_local`.
@@ -722,6 +723,7 @@ It cannot see everything. A script or a program written for this can still stop 
 |---|---|---|---|
 | `policy_error` | Pharos stopped this action. | A company policy is broken, so Pharos cannot tell if this is allowed. | Ask the person who manages Pharos to fix the policy, then try again. |
 | `no_matching_policy` | Pharos stopped this action. | No company policy allows it. | Ask for approval, or ask the person who manages Pharos for a policy that allows it. |
+| `policy`, policy ID `pharos.stop` | Pharos stopped this action. | The security team has stopped this task or this agent. | Ask the security team. Only they can let it go on. |
 | `unreadable_action` | Pharos stopped this action. | It could not work out what the action would do. | Ask the agent to do it in simpler steps, or ask for approval. |
 | `approval_unavailable` | Pharos stopped this action. | It needed an approval, and nobody could be asked, or somebody said no. | Do it yourself, outside the agent, or ask the person who manages Pharos. |
 | `self_protection` | Pharos stopped this action. | It touches the files or the program of Pharos itself, and agents must not do that. | If you want to change Pharos, do it yourself, outside the agent. |
@@ -992,7 +994,11 @@ All paths start with `/api/v1`. Errors use `application/problem+json` (RFC 9457)
 | `POST /approvals/{id}/decision` | Approves or rejects | A signed-in person who may decide | M19 |
 | `GET /chat-account`, `POST /chat-account/code`, `DELETE /chat-account` | Connects the own Slack account, and removes it | A signed-in person | M19 |
 | `POST /slack/actions` | Takes a press on a button in Slack | Slack, checked by its signature | M19 |
-| `GET /incidents`, `PATCH /incidents/{id}` | Lists and updates incidents | Dashboard | M20 |
+| `GET /incidents`, `GET /incidents/{id}` | Lists incidents, and shows one | `pharos-security` | M20 |
+| `PATCH /incidents/{id}`, `POST /incidents/{id}/notes` | Changes owner and status, adds a note | `pharos-security`, in the dashboard | M20 |
+| `GET /incidents/{id}/evidence/{evidence_id}` | Shows the full content behind one event, with a reason | `pharos-security`, in the dashboard | M20 |
+| `POST /evidence/{evidence_id}` | Sends the content that the server asked for | Edge | M20 |
+| `GET /stops`, `POST /stops`, `POST /stops/{id}/lift` | Lists stops, stops a session or an agent, and lets it go on | `pharos-security`, in the dashboard | M20 |
 | `GET /me/activity` | Shows what is recorded about the caller | Any employee | M21 |
 | `GET /policies`, `POST /policies` | Lists and drafts policies | Dashboard | M22 |
 | `POST /policies/{id}/simulate` | Tests a policy on past events | Dashboard | M22 |
@@ -1036,7 +1042,7 @@ To open a session of somebody else, the request needs the header `Pharos-Reason`
 
 For its two other endpoints the device makes a token by itself, so that the server knows who is calling before it reads anything else: a JWT with the algorithm `EdDSA`, `iss` `<company ID>/<device ID>`, `aud` `pharos-api`, `iat`, and `exp` at most 120 seconds later.
 
-`POST /event-batches` answers `{ "accepted", "bundle_version", "groups" }` with status 200 when the queue has stored every event on its disk. Only then may the device forget them. The device asks for the bundle when `bundle_version` is higher than its own. An empty batch is allowed. A quiet device sends one every minute, so new policies reach every device within about a minute.
+`POST /event-batches` answers `{ "accepted", "bundle_version", "groups", "orders" }` with status 200 when the queue has stored every event on its disk. Only then may the device forget them. The device asks for the bundle when `bundle_version` is higher than its own. An empty batch is allowed. A quiet device sends one every minute, so new policies reach every device within about a minute. A device on which an agent did something in the last 30 minutes sends one every 15 seconds, so that a stop arrives fast.
 
 | Status | Meaning for the device |
 |---|---|
@@ -1098,6 +1104,96 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
 `policies` holds the words of the policies in these steps: `{ "<policy ID>": { "title", "what", "why", "next" } }`. The last three are null for a policy without a message. The words are the newest published ones, so they can be newer than the action. A policy that was never published by this server is left out.
 
 `events_missing` counts the numbers that are missing between the first and the last event of the session on its device. Those events were lost, or are still on their way. They can belong to another session of the same device, and nobody can say where in the story they were. One answer has at most `limit` events (1 to 5,000, and 5,000 when left out) and about 16 MB. When there are more, `truncated` is true, and `next_cursor` gets the next part with `cursor`. An action and its result can then be in two parts, as two steps. Previews are deleted after 30 days.
+
+### Orders for a device
+
+`orders` in the answer of `POST /event-batches` is an envelope, signed like a bundle, with the type `application/vnd.pharos.device-orders+json`. Its payload:
+
+```json
+{
+  "tenant_id": "ten_01MAH2YAY8G7WRS80YJJNESXWN",
+  "device_id": "dev_01MAH2YAZWMRB6WD0XB1SVX2WD",
+  "issued_at": "2026-12-25T18:00:00.000Z",
+  "stops": [
+    { "stop_id": "stp_01MAH2YB2WMTB8V4HKF3WM3TB9", "kind": "session", "session_id": "ses_01MAH2YB1Q5B81W74ME4CZFSH0", "agent": null }
+  ],
+  "evidence_hours": 24,
+  "evidence_wanted": [ { "evidence_id": "evd_01MAH2YB6B9JZAATB9Z45T92ZG", "event_id": "evt_01MAH2YB410W6R6RDY1D31X88R" } ]
+}
+```
+
+- The list `stops` is complete each time: what is not in it is not stopped. It holds only stops for the person of this device, at most 1,000. `evidence_wanted` has at most 50 at a time.
+- The device refuses orders for another device, with a wrong signature, or with an `issued_at` that is not newer than the last one that it has. So an old answer cannot take a stop away. Without good orders, the last ones stay.
+- The device keeps the newest orders as they came, with their signature, in `orders.json` in the folder of Pharos. The hook command reads them as well, when the edge does not run.
+
+### Stops
+
+A stop is `{ "stop_id", "kind", "session_id", "user": { "id", "name" } or null, "agent", "reason", "by", "at", "lifted_by", "lifted_at" }`.
+
+| `kind` | Stops |
+|---|---|
+| `session` | One session of one person, with all sub-agents. Needs `session_id` and `user_id` |
+| `agent` | One agent, such as `claude_code`. With `user_id` for one person, and without it for the whole company |
+
+- `POST /stops` takes `{ "kind", "session_id", "user_id", "agent", "reason", "incident_id" }`. The reason has 10 to 300 characters. The last one is optional, and the stop then appears in the history of the incident.
+- **What is stopped does nothing any more**: every tool call and every message of the person is denied, reading too. Only self-protection comes first. An approval, a policy, an exception or a cleaned version never changes this. A running command goes on, because nobody can take it back.
+- The verdict is `deny` with the reason `policy` and the policy ID `pharos.stop`. No approval is possible.
+- A stop has no end by itself. `POST /stops/{id}/lift` takes `{ "reason" }`.
+- **Nobody lifts a stop that is about themself.** The answer is 403. The same holds for changing an incident about oneself.
+- A stop needs up to 15 seconds to arrive while an agent works. It arrives after the next contact when the computer is offline.
+- Making and lifting a stop is written to `access_log`.
+
+### Incidents
+
+An incident in a list is `{ "incident_id", "title", "severity", "status", "result", "person": { "id", "name" } or null, "owner": { "id", "name" } or null, "rules", "sessions", "events", "first_at", "last_at", "created_at" }`. `sessions` and `events` are numbers. `title` is the title of its most severe rule.
+
+`GET /incidents` has the filters `status` (`open`, which is the default and means everything that is not closed, `closed` or `all`), `mine` (`true`: the ones that the caller works on), `limit` and `cursor`. It answers `{ "incidents", "open", "next_cursor" }`, the most severe open ones first, then the newest. With the limit 0 it only answers `open`.
+
+`GET /incidents/{id}` adds `rules` as `[{ "id", "version", "title", "why", "severity" }]`, `steps`, `history`, `evidence` and `stops`. A step is `{ "event_id", "at", "session_id", "agent", "kind", "action_id", "tool", "effects", "decision", "reason_code", "policy_ids", "result" }`, oldest first. **It has no preview.** To see one, the session has to be opened with a reason, as always. Every view is written to `access_log`.
+
+| Field of `PATCH /incidents/{id}` | Values |
+|---|---|
+| `status` | `new`, `working` or `closed`. `closed` needs `result` |
+| `result` | `attack`, `mistake`, `false_alarm` or `other` |
+| `owner_id` | A person with the role `pharos-security`, or null |
+
+- Every change and every note is one line in `history`: `{ "at", "by": { "id", "name" } or null, "kind", "text", "from", "to" }`. `by` is null when Pharos did it. A line is never changed or deleted. `kind` is `opened`, `grew`, `status`, `owner`, `note`, `stop`, `lift`, `evidence_seen` or `reopened`.
+- A note has at most 2,000 characters. Passwords in it are replaced.
+- When something new is added to a closed incident, it is `new` again.
+- An incident is deleted one year after its last event, with its history and its evidence.
+
+### Evidence
+
+**Off by default.** `evidence_hours` of a company is 0 until an operator sets it with `python -m pharos_server.admin evidence <company> <hours>`, 0 to 72.
+
+1. While it is more than 0, the edge keeps the full input, answer or message behind each event for so many hours, encrypted, on the computer of the person. Passwords and keys are replaced before. At most 256 KiB for each event and 64 MiB together, the oldest goes first.
+2. When an incident names an event, the server puts it into `evidence_wanted`.
+3. The edge sends `POST /evidence/{evidence_id}` with `{ "held": true, "kind", "text", "cut" }`. `kind` is `input`, `answer` or `message`. When it has nothing, it sends `{ "held": false }`. Without an incident nothing is ever sent.
+4. The server encrypts the content with a key of its own (AES-256-GCM), and that key with the evidence key of the company. Then it goes to the object store, under `evidence/<tenant_id>/<evidence_id>`. The store never sees the content.
+
+- An entry in `evidence` of an incident is `{ "evidence_id", "event_id", "status", "kind", "size", "stored_at" }`. `status` is `wanted`, `stored`, `not_held` or `deleted`. A device that does not answer within 7 days counts as `not_held`.
+- `GET /incidents/{id}/evidence/{evidence_id}` needs the header `Pharos-Reason`, as for a session. The reason is written to `access_log` before anything is read, and the view is a line in the history.
+- The content is shown as text only, never as a page.
+
+### Alerts by email and web request
+
+A new incident, one that became more severe and one that opened again write a line into the table `incident_news`, in the same step. The worker `pharos_server.workers.alerts` sends it. The addresses are in the file that `PHAROS_ALERTS_FILE` names, because it holds passwords:
+
+```json
+{
+  "ten_01MAH2YAY8G7WRS80YJJNESXWN": {
+    "min_severity": "medium",
+    "details": false,
+    "email": { "host": "smtp.example.com", "port": 465, "user": "pharos", "password": "...", "from": "pharos@example.com", "to": ["security@example.com"] },
+    "webhooks": [ { "url": "https://hooks.example.com/pharos", "secret": "..." } ]
+  }
+}
+```
+
+- An alert says the severity, the titles of the rules, the number of sessions and events, the time, and a link. With `details` also the name of the person and the agents. **Never a preview, a path or content.**
+- A web request is a `POST` with JSON: `{ "type", "incident_id", "severity", "title", "rules", "sessions", "events", "first_at", "last_at", "url" }`. `type` is `opened`, `worse` or `reopened`. The header `Pharos-Signature` is `t=<seconds>,v1=<HMAC-SHA-256 of "<t>.<body>" with the secret, in hexadecimal>`. The receiver has to check both.
+- Only `https`, no redirects. Email goes only over TLS.
+- It tries again with growing pauses for 24 hours. A message can arrive twice.
 
 ### Approvals
 
@@ -1345,20 +1441,33 @@ The full tables are in `server/src/pharos_server/migrations`.
 | PostgreSQL | `tenants`, `users`, `devices`, `sessions`, `bundles`, `access_log` | M9 |
 | PostgreSQL | `connectors`, `policy_words` | M10 |
 | PostgreSQL | `incidents`, `sequence_events` | M15. M20 adds more columns to `incidents` |
+| PostgreSQL | `incident_history`, `incident_news`, `stops`, `evidence` | M20 |
 | PostgreSQL | `registered_files`, `file_fingerprints` | M14 |
 | PostgreSQL | `reports` | M18 |
 | PostgreSQL | `approvals`, `approval_decisions`, `approval_news`, `chat_accounts`, `chat_codes` | M19 |
-| PostgreSQL | `evidence`, `policies`, `policy_versions` | M20 to M22 |
+| PostgreSQL | `policies`, `policy_versions` | M22 |
 | ClickHouse | `events` | M9 |
 | NATS subjects | `pharos.events.<tenant_id>` in the stream `PHAROS_EVENTS`. One message holds one accepted batch | M9 |
-| NATS subjects | `pharos.incidents.<tenant_id>` | M20 |
 | Object store | `evidence/<tenant_id>/<evidence_id>` | M20 |
 
 Every table has `tenant_id`, and every query filters on it. PostgreSQL and ClickHouse check it a second time with row rules: without a company, a query finds nothing.
 
 ### Incidents and sequence rules
 
-The store worker looks for attacks in several steps after it stored a batch. It never blocks. An incident has `incident_id`, `user_id`, `rules`, `severity`, `session_ids`, `event_ids`, `first_at` and `last_at`, and no content. It names at most 50 sessions and 200 events. A sequence that shares a session with an incident at about the same time is added to it, also when another rule found it. The same batch again changes nothing.
+**What opens an incident:** the sequence rules below, and single events that need somebody:
+
+| Rule | When | Severity |
+|---|---|---|
+| `tamper.repeated_tries` | An agent tried three times in one session to touch Pharos | `high` |
+| `gap.not_enforceable` | Something should have been stopped, and the agent cannot be stopped | `high` |
+| `gap.policy_error` | A policy failed while running | `medium` |
+| `gap.bundle_rejected` | A device refused a policy bundle | `high` |
+| `gap.events_lost` | A device had to drop events | `medium` |
+| `gap.connector_removed` | A connector was removed, or its protection level fell | `medium` |
+
+What belongs to a device and not to a session is grouped by device: while such an incident is open, the same rule for the same device is added to it.
+
+The store worker looks for attacks in several steps after it stored a batch. It never blocks. An incident holds no content. It names at most 50 sessions and 200 events. A sequence that shares a session with an incident at about the same time is added to it, also when another rule found it. The same batch again changes nothing.
 
 `sequence_events` holds the IDs and times of events that fit one step, for two days. The worker reads all of them that are near a new event, the oldest first and 5,000 at a time. So the events of a computer that was offline for long are checked as well, as soon as they arrive.
 

@@ -179,6 +179,7 @@ Each key must be replaceable. While a signing key is being replaced, the edge ac
 | Data | Allowed in | Kept for, by default |
 |---|---|---|
 | Full prompts, tool input and results | Memory, while the decision is made | Not kept |
+| The same, when a company switched evidence on | The computer of the person, encrypted, without passwords | At most 72 hours |
 | Redacted preview | Events | 30 days |
 | Evidence for an incident | Object store, encrypted | 1 year |
 | Access log | PostgreSQL | As long as the company's rules require |
