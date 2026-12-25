@@ -497,7 +497,7 @@ func (r *reader) path(typ string, w shell.Word, certainty string, below depth) {
 		r.gitChanged = r.gitChanged || typ == "write" && (below != alone || w.Glob || w.From != nil || slices.ContainsFunc(forms, gitSettings.MatchString))
 		r.addPath(typ, forms, labels, certainty)
 		if typ == "write" && certainty == exact && below == alone && !w.Glob {
-			r.wrote(w, "", false, false)
+			r.wrote(w, said{}, false, nil)
 		}
 	}
 }

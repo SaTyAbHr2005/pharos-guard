@@ -120,22 +120,23 @@ func (r *reader) made(w shell.Word) (script, bool) {
 
 // wrote remembers the text of a file. Without a text the file is known to be
 // new, and what is in it is not.
-func (r *reader) wrote(w shell.Word, text string, known, adds bool) {
+// earlier holds the files from before the command that writes this one.
+func (r *reader) wrote(w shell.Word, text said, adds bool, earlier map[string]script) {
 	forms, _, ok := r.tryLocate(w)
 	if !ok {
 		return
 	}
-	old, there := r.written[forms[0]]
+	old, there := earlier[forms[0]]
 	next := script{}
 	switch {
-	case !known, there && old.texts == nil, adds && !there: // a file from before can hold anything
+	case !text.known, there && old.texts == nil, adds && !there: // a file from before can hold anything
 	case adds:
 		next.texts = slices.Clone(old.texts)
 		for _, one := range old.texts {
-			next.texts = append(next.texts, one+text)
+			next.texts = append(next.texts, one+text.text)
 		}
 	default: // the command may not run, so the old text stays possible
-		next.texts = append(slices.Clone(old.texts), text)
+		next.texts = append(slices.Clone(old.texts), text.text)
 	}
 	size := 0
 	for _, one := range next.texts {
@@ -204,7 +205,7 @@ func (r *reader) runMade(c call, file shell.Word, powershell bool) bool {
 var writesText = regexp.MustCompile(`^(?i:tee|tee-object|set-content|sc|add-content|ac|out-file)$`)
 
 // remember keeps the text that a command prints, and the files that got a text.
-func (r *reader) remember(one shell.Command, before said) {
+func (r *reader) remember(one shell.Command, before said, earlier map[string]script) {
 	now := said{}
 	now.text, now.known = shell.Prints(one, r.powershell)
 	name := one.Words[0].Text
@@ -213,7 +214,7 @@ func (r *reader) remember(one shell.Command, before said) {
 	}
 	for _, redirect := range one.Redirects {
 		if redirect.Write {
-			r.wrote(redirect.Target, now.text, now.known, redirect.Append)
+			r.wrote(redirect.Target, now, redirect.Append, earlier)
 		}
 	}
 	if !writesText.MatchString(name) {
@@ -245,7 +246,7 @@ func (r *reader) remember(one shell.Command, before said) {
 		}
 	}
 	for _, file := range files {
-		r.wrote(file, text.text, text.known, adds)
+		r.wrote(file, text, adds, earlier)
 	}
 	r.said = now
 }

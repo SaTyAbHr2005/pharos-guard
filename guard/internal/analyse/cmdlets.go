@@ -305,6 +305,8 @@ func (r *reader) byRole(c call, kind cmdlet, g given) {
 				used = true
 				if name == "literalpath" {
 					w.Glob = false
+				} else if w.Quoted && !w.Dynamic { // quotes do not matter for a pattern here
+					w.Glob = w.Glob || strings.ContainsAny(w.Text, "*?[")
 				}
 				r.item(typ, w, sure(g.odd), below)
 			}
@@ -315,6 +317,9 @@ func (r *reader) byRole(c call, kind cmdlet, g given) {
 		if !used {
 			r.feed = filesIn([]shell.Word{plain(".")})
 		}
+	}
+	if c.name == "get-item" || c.name == "gi" {
+		r.feed = slices.Concat(g.named["path"], g.named["literalpath"])
 	}
 	switch {
 	case used || typ == "":
@@ -340,6 +345,8 @@ var (
 func (r *reader) item(typ string, w shell.Word, certainty string, below depth) {
 	place := provider.FindStringSubmatch(w.Text)
 	switch {
+	case w.From != nil:
+		r.path(typ, w, certainty, below)
 	case place == nil && !strings.Contains(w.Text, "::"):
 		r.path(typ, w, certainty, below)
 	case registryKey.MatchString(w.Text) && !w.Dynamic:
@@ -421,6 +428,7 @@ func copyItem(r *reader, c call, g given) {
 		r.item("write", target, sure(g.odd), to)
 		if c.name != "expand-archive" {
 			r.placed(target, sources)
+			r.copied(sources, target)
 		}
 	}
 }

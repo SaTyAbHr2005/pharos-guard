@@ -112,6 +112,9 @@ func interpreter(r *reader, c call) {
 				r.webPlace(w, false, exact)
 			case c.name != "java" || strings.HasSuffix(strings.ToLower(w.Text), ".jar") || strings.HasSuffix(strings.ToLower(w.Text), ".java"):
 				r.path("read", w, exact, alone)
+				if _, made := r.made(w); made { // the same as code given on the command line
+					r.closed(c)
+				}
 			}
 			r.arguments(args[i+1:], alone)
 			return
@@ -171,6 +174,7 @@ func (r *reader) runScript(c call, args []shell.Word) {
 	r.add("execute", "command", c.name, partial)
 	r.path("read", args[0], exact, alone)
 	r.arguments(args[1:], alone)
+	r.runMade(c, args[0], r.powershell && c.name == "." || c.name == "pwsh" || c.name == "powershell")
 }
 
 // inside reads a command line that was the argument of another command.

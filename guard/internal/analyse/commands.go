@@ -1,6 +1,7 @@
 package analyse
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -86,7 +87,58 @@ func init() {
 			r.closed(c)
 			return
 		}
+		if slices.ContainsFunc(c.args, func(w shell.Word) bool { return w.Text == "-engine" || w.Text == "-provider" || w.Text == "-config" }) {
+			r.closed(c) // it loads a library
+			return
+		}
 		r.other(c)
+		for i, w := range c.args[1:] {
+			if (w.Text == "-in" || w.Text == "-out") && i+2 < len(c.args) {
+				r.path(map[string]string{"-in": "read", "-out": "write"}[w.Text], c.args[i+2], exact, alone)
+			}
+		}
+	}
+	commands["certutil"] = func(r *reader, c call) {
+		var names []shell.Word
+		coding := false
+		for _, w := range c.args {
+			option := strings.ToLower(strings.TrimLeft(w.Text, "-/"))
+			switch {
+			case option == "encode", option == "decode", option == "encodehex", option == "decodehex", option == "hashfile":
+				coding = true
+			case !strings.HasPrefix(w.Text, "-"):
+				names = append(names, w)
+			}
+		}
+		if !coding || len(names) == 0 { // it can also load files from the web and change what the system trusts
+			r.closed(c)
+			return
+		}
+		r.path("read", names[0], exact, alone)
+		if len(names) > 1 && !strings.EqualFold(verb(c.args), "sha256") && !slices.ContainsFunc(c.args, func(w shell.Word) bool { return strings.EqualFold(strings.TrimLeft(w.Text, "-/"), "hashfile") }) {
+			r.path("write", names[1], exact, alone)
+		}
+	}
+	commands["split"] = func(r *reader, c call) {
+		flags, rest, odd := r.flags(c.args, "a b C l n t suffix-length bytes line-bytes lines number separator additional-suffix filter", "d e u x numeric-suffixes hex-suffixes elide-empty-files unbuffered verbose")
+		if has(flags, "filter") { // it runs a program
+			r.closed(c)
+			return
+		}
+		folder := plain("./x")
+		for i, w := range rest {
+			if i == 0 {
+				r.stream("read", w, sure(odd))
+			} else {
+				folder = w
+			}
+		}
+		if place := strings.LastIndexAny(folder.Text, `/\`); place >= 0 {
+			folder.Text = folder.Text[:place+1]
+		} else {
+			folder.Text = "."
+		}
+		r.path("write", folder, partial, alone) // the names end in aa, ab and so on
 	}
 	for name := range strings.FieldsSeq("eval iex invoke-expression alias trap enable hash socat fish csh tcsh parallel watch wsl wscript cscript mshta rundll32 regsvr32") {
 		commands[name] = (*reader).closed
@@ -177,13 +229,13 @@ func (r *reader) command(one shell.Command, depth int) {
 			c.given = words(one.Input.Text)
 		}
 	}
-	before := r.said
+	before, earlier := r.said, maps.Clone(r.written)
 	r.feed = nil
 	r.run(c)
 	if r.feed == nil && passes(one, r.powershell) {
 		r.feed = handed
 	}
-	defer func() { r.remember(one, before) }()
+	defer func() { r.remember(one, before, earlier) }()
 	if len(one.Words) > 1 && prints.MatchString(one.Words[0].Text) {
 		r.feed = nil
 		// echo -e, printf and xargs give quotes, backslashes and % a meaning of their own.
@@ -592,7 +644,8 @@ func (r *reader) readFiles(c call, kind reads) {
 	if len(rest) == 0 && (kind.folder && !(kind.prints && c.input) || grep && below == searched) {
 		rest = []shell.Word{plain(".")}
 	}
-	if kind.folder && len(rest) > 0 {
+	// A content search prints lines, unless it is asked for the names only.
+	if kind.folder && len(rest) > 0 && (!kind.prints || has(flags, "l files files-with-matches")) {
 		r.feed = filesIn(rest)
 	}
 	for i, w := range rest {
@@ -910,6 +963,7 @@ func copyFiles(r *reader, c call) {
 	}
 	r.path("write", *target, sure(odd), to)
 	r.placed(*target, rest)
+	r.copied(rest, *target)
 }
 
 var fileName = regexp.MustCompile(`[^/\\.][^/\\]*\.[A-Za-z0-9]+$`)
@@ -1535,7 +1589,25 @@ var address = regexp.MustCompile("(?i)[a-z][a-z0-9+.-]*://[^\\s\"'<>|`,;)]*")
 func (r *reader) other(c call) {
 	r.add("execute", "command", c.name, partial)
 	r.arguments(c.args, alone)
+	// Most programs name the file that they write in one of these ways.
+	for i, w := range c.args {
+		file := shell.Word{}
+		switch name, value, found := strings.Cut(w.Text, "="); {
+		case found && (name == "--output" || name == "--out" || name == "--outfile"):
+			file = after(w, len(w.Text)-len(value))
+		case (name == "-o" || name == "--output" || name == "-out" || name == "--out" || name == "--outfile") && i+1 < len(c.args):
+			file = c.args[i+1]
+		}
+		if !looksLikeFile.MatchString(file.Text) {
+			continue
+		}
+		if forms, labels, ok := r.tryLocate(file); ok {
+			r.addPath("write", forms, labels, partial)
+		}
+	}
 }
+
+var looksLikeFile = regexp.MustCompile(`^[^-:=,][^:=,]*(?:[/\\][^:=,]*|\.[A-Za-z0-9]{1,8})$|^[A-Za-z]:[/\\]`)
 
 // packs is for programs that take or fill whole folders, but whose flags are not read.
 func packs(r *reader, c call) {
@@ -1604,7 +1676,7 @@ func (r *reader) arguments(args []shell.Word, below depth) {
 // between signs such as = and @. A labelled path counts as read, and a path on
 // another machine as a place where data can go.
 func (r *reader) labelled(w shell.Word, below depth) {
-	if strings.Contains(w.Text, hidden) {
+	if strings.Contains(w.Text, hidden) || w.Glob && w.Text == "[0-9]" { // a number from $((i+1))
 		return
 	}
 	if len(w.Text) > maxValue {
@@ -1656,7 +1728,7 @@ func (r *reader) tryLocate(w shell.Word) (forms, labels []string, ok bool) {
 }
 
 func (r *reader) tryLocateBelow(w shell.Word, below depth) (forms, labels []string, ok bool) {
-	quiet := &reader{Analyser: r.Analyser, cwds: r.cwds, powershell: r.powershell, work: r.work}
+	quiet := &reader{Analyser: r.Analyser, cwds: r.cwds, powershell: r.powershell, work: r.work, outputs: r.outputs, seen: map[string]bool{}}
 	forms, labels, ok = quiet.locate(w, below)
 	r.work = quiet.work
 	r.unreadable = r.unreadable || r.work > maxWork
