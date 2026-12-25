@@ -34,6 +34,8 @@ class Services:
 
     def __init__(self, settings: Settings, keys: ServerKeys) -> None:
         self.keys = keys
+        names = settings.decision_clients.split(",")
+        self.decision_clients = frozenset(one.strip() for one in names if one.strip())
         self.dashboard_url = settings.dashboard_url
         self.detectors = DetectorService()
         self.orders = orders_service(settings.orders_model) if settings.orders_model else None

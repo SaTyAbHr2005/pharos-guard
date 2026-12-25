@@ -38,7 +38,20 @@ async def _device(request: Request, outside: Services) -> Device:
     return await outside.sign_in.device(_token(request))
 
 
+async def _at_dashboard(request: Request, outside: Services) -> Person:
+    """Return the person, but only when the token was made for the dashboard.
+
+    An agent can open the sign-in of the edge in the browser of the person, and get a token
+    without a password. So such a token must never be enough to decide something.
+    """
+    person = await _person(request, outside)
+    if not person.client or person.client not in outside.decision_clients:
+        raise HTTPException(403, "This is only possible in the dashboard.")
+    return person
+
+
 SignedIn = Annotated[Person, Depends(_person)]
+AtDashboard = Annotated[Person, Depends(_at_dashboard)]
 FromDevice = Annotated[Device, Depends(_device)]
 
 

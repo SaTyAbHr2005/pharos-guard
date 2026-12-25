@@ -42,6 +42,8 @@ class Person:
     user_id: str
     groups: tuple[str, ...]
     roles: frozenset[str]
+    # The program that the login service gave the token to, or nothing when it does not say.
+    client: str = ""
 
 
 @dataclass(frozen=True)
@@ -164,7 +166,8 @@ class SignIn:
                 tenant_id,
                 subject,
             )
-        return Person(tenant_id, user_id, tuple(groups), frozenset(_names(claims.get("roles"))))
+        roles = frozenset(_names(claims.get("roles")))
+        return Person(tenant_id, user_id, tuple(groups), roles, _client(claims))
 
     async def _key(self, issuer: str, name: Any) -> jwt.PyJWK:
         if not isinstance(name, str):
@@ -227,6 +230,12 @@ class SignIn:
         if not isinstance(value, dict):
             raise LoginServiceError("the answer is not an object")
         return value
+
+
+def _client(claims: dict[str, Any]) -> str:
+    """Return the program that got the token. Login services use different names for it."""
+    said = {claims[name] for name in ("azp", "client_id", "appid") if _is_text(claims.get(name))}
+    return said.pop() if len(said) == 1 else ""  # two different answers are no answer
 
 
 def is_safe(address: str) -> bool:

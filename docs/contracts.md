@@ -1116,6 +1116,7 @@ The ID of a session follows from the vendor's own (section 2). So a session can 
 | A group | The person has this group in the token. For the group `security`, the role `pharos-security` counts as well. The person who asked can never decide |
 | `self` | Only the person who asked |
 
+- **Only a token that the login service made for the dashboard can decide**, or connect a Slack account. `PHAROS_DECISION_CLIENTS` has its name. Everything else is a 403. The reason: an agent can open the sign-in of `pharos-edge` in the browser of the person, and get a token without a password when the person is still signed in there. The dashboard has a secret at the login service, so nobody else can ask for its tokens.
 - 404 for everybody else, also when the request exists. 409 when it is not pending any more, or when all groups of this person have decided.
 - One rejection rejects the request. It is approved when every group has approved. `expires_at` is then `approval_use_hours` later.
 - Showing a request of somebody else and deciding are written to `access_log`.

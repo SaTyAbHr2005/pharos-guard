@@ -36,6 +36,9 @@ class Settings:
     orders_model: str = ""
     # Where people find the dashboard. The address of an approval starts with it.
     dashboard_url: str = ""
+    # The names of the dashboard at the login services, with commas. Only a token that was made
+    # for one of them can decide. An agent can open the sign-in of the edge by itself.
+    decision_clients: str = "pharos-dashboard"
     # The file with the channels and passwords of Slack and Teams. Without it nothing is sent.
     chat_file: str = ""
 

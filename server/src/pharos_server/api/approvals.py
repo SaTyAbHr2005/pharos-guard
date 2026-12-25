@@ -10,7 +10,7 @@ from starlette.exceptions import HTTPException
 from .. import approvals
 from ..contracts import Approval, ContractError, from_value, parse
 from ..notes import MAX_NOTE
-from .callers import FromDevice, Services, SignedIn, read_body, write_time
+from .callers import AtDashboard, FromDevice, Services, SignedIn, read_body, write_time
 from .sessions import list_cursor, write_cursor
 
 router = APIRouter()
@@ -107,9 +107,9 @@ async def show_approval(
 
 @router.post("/approvals/{approval_id}/decision")
 async def decide_approval(
-    approval_id: ApprovalId, request: Request, person: SignedIn, outside: Services
+    approval_id: ApprovalId, request: Request, person: AtDashboard, outside: Services
 ) -> dict[str, Any]:
-    """Approve or reject. The token of a device is never enough for this."""
+    """Approve or reject. The token of a device or of the edge is never enough for this."""
     asked = _read(Deciding, await read_body(request, _MAX_DECISION))
     try:
         async with outside.database.company(person.tenant_id) as connection:

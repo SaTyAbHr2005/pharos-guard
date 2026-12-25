@@ -103,6 +103,8 @@ def environment(part: str) -> dict[str, str]:
         app = made["PHAROS_POSTGRES_APP_PASSWORD"]
         return found | {"PHAROS_DATABASE_OWNER_URL": address, "PHAROS_POSTGRES_APP_PASSWORD": app}
     if part == "api":
+        # The live tests sign in without a browser. No real server may have this.
+        found["PHAROS_DECISION_CLIENTS"] = "pharos-dashboard,pharos-test"
         found["PHAROS_DASHBOARD_URL"] = f"http://127.0.0.1:{DASHBOARD_PORT}"
         found["PHAROS_FINGERPRINT_SECRET"] = made["PHAROS_FINGERPRINT_SECRET"]
         if (model := ROOT / "server/models/orders").joinpath("model.onnx").exists():

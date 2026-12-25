@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import json
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -19,7 +20,7 @@ from pharos_server.api.callers import ADMIN, SECURITY
 from pharos_server.envelopes import BUNDLE, seal
 from pharos_server.ids import new_id
 from pharos_server.settings import Settings, SettingsError, read_settings
-from pharos_server.signin import Device, NotSignedIn, Person
+from pharos_server.signin import Device, NotSignedIn, Person, _client
 from pharos_server.workers import store
 
 COMPANY, DEVICE = new_id("ten"), new_id("dev")
@@ -28,7 +29,7 @@ AT = datetime(2026, 12, 25, 10, tzinfo=UTC)
 WRONG = {"title": "The request does not have the right form.", "status": 422}
 KEY = "ghp_" + "a1B2c3D4e5F6" * 3  # made up
 PEOPLE = {
-    name: Person(COMPANY, new_id("usr"), groups, frozenset(roles))
+    name: Person(COMPANY, new_id("usr"), groups, frozenset(roles), "pharos-dashboard")
     for name, groups, roles in (
         ("priya", ("finance",), ()),
         ("leo", ("sales",), ()),
@@ -194,7 +195,10 @@ def _name(user_id):
 def api():
     app = FastAPI()
     outside = SimpleNamespace(
-        sign_in=SignIn(), database=Database(), dashboard_url="https://pharos.example.com"
+        sign_in=SignIn(),
+        database=Database(),
+        dashboard_url="https://pharos.example.com",
+        decision_clients=frozenset({"pharos-dashboard"}),
     )
     app.state.services = outside
     app.include_router(endpoints.router, prefix="/api/v1")
@@ -525,6 +529,33 @@ def test_the_lists(api):
     assert see("sam", "to_decide", cursor=page["next_cursor"]) == ([first], 2)
     for wrong in ("box=x", "limit=0", "limit=201", "cursor=x", "cursor=%00"):
         assert ask(api, "GET", f"?{wrong}").status_code == 422, wrong
+
+
+@pytest.mark.parametrize("client", ["pharos", "", "pharos-dashboard2"])
+def test_only_a_token_of_the_dashboard_decides(api, monkeypatch, client):
+    """An agent can open the sign-in of the edge, and gets a token of the person."""
+    made = request(api).json()
+    monkeypatch.setitem(PEOPLE, "sam", replace(PEOPLE["sam"], client=client))
+    answer = decide(api, made)
+    assert (answer.status_code, answer.json()["title"]) == (
+        403,
+        "This is only possible in the dashboard.",
+    )
+    assert ask(api, "GET", f"/{made['approval_id']}", "sam").json()["status"] == "pending"
+
+
+@pytest.mark.parametrize(
+    ("claims", "client"),
+    [
+        ({"azp": "pharos-dashboard"}, "pharos-dashboard"),
+        ({"client_id": "a", "azp": "a", "appid": "a"}, "a"),
+        ({"azp": "pharos-dashboard", "client_id": "pharos"}, ""),
+        ({"azp": ["pharos-dashboard"]}, ""),
+        ({}, ""),
+    ],
+)
+def test_who_got_the_token(claims, client):
+    assert _client(claims) == client
 
 
 def test_each_token_has_its_own_endpoints(api):
