@@ -2,6 +2,7 @@
 
 import os
 from dataclasses import dataclass, field, fields
+from urllib.parse import urlsplit
 
 
 class SettingsError(RuntimeError):
@@ -33,6 +34,18 @@ class Settings:
     fingerprint_secret: str = field(default="", repr=False)
     # The folder of the model for orders in a text. Without it nobody looks for them.
     orders_model: str = ""
+    # Where people find the dashboard. The address of an approval starts with it.
+    dashboard_url: str = ""
+    # The file with the channels and passwords of Slack and Teams. Without it nothing is sent.
+    chat_file: str = ""
+
+    def __post_init__(self) -> None:
+        """Refuse an address that somebody on the way could change."""
+        if self.dashboard_url and not _is_origin(self.dashboard_url):
+            raise SettingsError(
+                "PHAROS_DASHBOARD_URL needs an https address without a path. "
+                "Only for this computer it can be http"
+            )
 
     def need(self, *names: str) -> "Settings":
         """Stop when one of these is empty."""
@@ -40,6 +53,22 @@ class Settings:
         if missing:
             raise SettingsError(f"not set: {', '.join(missing)}")
         return self
+
+
+def _is_origin(address: str) -> bool:
+    try:
+        parts = urlsplit(address)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return False
+    here = host in ("127.0.0.1", "::1", "localhost")
+    if not host or not (parts.scheme == "https" or (parts.scheme == "http" and here)):
+        return False
+    # Built again from its parts, it has to be the same. So nothing else is in it.
+    name = f"[{host}]" if ":" in host else host
+    if not all(one.isascii() and (one.isalnum() or one in "-.:[]") for one in name):
+        return False
+    return address == f"{parts.scheme}://{name}" + (f":{port}" if port is not None else "")
 
 
 def read_settings() -> Settings:

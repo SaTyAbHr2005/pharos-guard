@@ -74,6 +74,13 @@ def test_an_answer_that_was_cleaned_shows_its_policy():
     assert step["policy_ids"] == ["rule.allow", "rule.transform"] and step["decision"] == "allow"
 
 
+def test_a_step_names_its_approval():
+    stopped = event("action_decided", "a", "deny", "not_run")
+    stopped["verdict"]["approval_id"] = "apr_1"
+    steps = build([event("session_started"), stopped, event("action_decided", "b", "allow")])
+    assert [step["approval_id"] for step in steps] == [None, "apr_1", None]
+
+
 def test_the_same_action_twice():
     asked, allowed = event("action_decided", "a", "deny"), event("action_decided", "a", "allow")
     finished = event("action_finished", "a", status="succeeded")

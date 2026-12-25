@@ -23,7 +23,7 @@ from ..history import History, HistoryError
 from ..queue import Queue, QueueError
 from ..settings import Settings, read_settings
 from ..signin import LoginServiceError, NotSignedIn, SignIn
-from . import detect, devices, files, overview, reports, sessions
+from . import approvals, detect, devices, files, overview, reports, sessions
 
 _log = logging.getLogger("pharos.api")
 _CHECK_TIME = 3.0
@@ -34,6 +34,7 @@ class Services:
 
     def __init__(self, settings: Settings, keys: ServerKeys) -> None:
         self.keys = keys
+        self.dashboard_url = settings.dashboard_url
         self.detectors = DetectorService()
         self.orders = orders_service(settings.orders_model) if settings.orders_model else None
         self.database = Database(settings.database_url)
@@ -59,7 +60,12 @@ class Services:
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Make the API."""
     settings = (settings or read_settings()).need(
-        "database_url", "nats_password", "clickhouse_password", "keys_file", "fingerprint_secret"
+        "database_url",
+        "nats_password",
+        "clickhouse_password",
+        "keys_file",
+        "fingerprint_secret",
+        "dashboard_url",
     )
     services = Services(settings, read_keys(Path(settings.keys_file)))
 
@@ -82,6 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(sessions.router, prefix="/api/v1")
     app.include_router(overview.router, prefix="/api/v1")
     app.include_router(reports.router, prefix="/api/v1")
+    app.include_router(approvals.router, prefix="/api/v1")
 
     @app.get("/health/live")
     async def live() -> dict[str, str]:

@@ -1,7 +1,6 @@
 """Reports of people that a stop was wrong. A report changes nothing by itself."""
 
 import asyncio
-import re
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Path, Query, Request, Response
@@ -9,23 +8,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException
 
 from ..contracts import ActionId, ContractError, SessionId, from_value, parse
-from ..detect.base import Part
-from ..detect.secrets import Secrets
 from ..ids import new_id
+from ..notes import MAX_NOTE, clean_note
 from .callers import Services, SignedIn, read_body, write_time
 from .files import FromSecurity
 from .sessions import REPORT_KEPT, list_cursor, short_report, write_cursor, write_down
 
 router = APIRouter()
 
-MAX_NOTE = 500  # characters
 MOST = 50  # new reports of one person in 24 hours
 _MAX_BODY = 16 << 10  # bytes
-_MAX_PASSES = 8
-_MARK = "[SECRET]"
-_SECRETS = Secrets()
-# Control characters except tab and new line, and the ones that change the reading direction.
-_STRANGE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
 
 ReportId = Annotated[str, Path(pattern=r"^rep_[0-7][0-9A-HJKMNP-TV-Z]{25}$")]
 
@@ -52,19 +44,6 @@ class Closing(_Form):
     """What the security team decided."""
 
     result: Literal["policy_changed", "stop_was_right", "other"]
-
-
-def clean_note(note: str | None) -> str | None:
-    """Return the note without passwords, keys and signs that nobody can see."""
-    text = _STRANGE.sub("", (note or "").replace("\r\n", "\n")).strip()
-    for _ in range(_MAX_PASSES):
-        found = _SECRETS.look(Part("/note", "text", text)).found
-        if not found:
-            return text[:MAX_NOTE] or None
-        for one in sorted(found, key=lambda one: one.start or 0, reverse=True):
-            start = one.start or 0
-            text = text[:start] + _MARK + text[start + (one.length or 0) :]
-    return _MARK  # it never settles, so nothing of it is kept
 
 
 def what_stopped(events: list[dict[str, Any]]) -> dict[str, Any]:

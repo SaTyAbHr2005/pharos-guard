@@ -15,6 +15,7 @@ from typing import Any
 
 import asyncpg
 
+from ..approvals import APPROVAL_KEPT
 from ..database import Database
 from ..history import History, HistoryError, HistoryRefused
 from ..queue import Batch, Delivery, Queue, QueueError
@@ -40,6 +41,14 @@ ON CONFLICT (tenant_id, session_id, user_id) DO UPDATE SET
     labels = ARRAY(SELECT DISTINCT unnest(old.labels || excluded.labels) ORDER BY 1)"""
 
 _FORGET_REPORTS = "DELETE FROM reports WHERE tenant_id = $1 AND at <= now() - interval '180 days'"
+# The queries of approvals.py look at the time themselves. This only keeps the table tidy.
+# A row that somebody decides or uses at this moment is left for the next time.
+_EXPIRE_APPROVALS = """
+UPDATE approvals SET status = 'expired' WHERE tenant_id = $1 AND approval_id IN (
+    SELECT approval_id FROM approvals
+    WHERE tenant_id = $1 AND status IN ('pending', 'approved') AND expires_at <= now()
+    FOR UPDATE SKIP LOCKED)"""
+_FORGET_APPROVALS = f"DELETE FROM approvals WHERE tenant_id = $1 AND NOT {APPROVAL_KEPT}"  # noqa: S608
 _SAVE_LEVEL = """
 INSERT INTO connectors AS old (tenant_id, device_id, connector, protection_level, changed_at)
 VALUES ($1, $2, $3, $4, $5)
@@ -111,6 +120,8 @@ class Worker:
                     await connection.executemany(_SAVE_LEVEL, changes)
                     # The API does the same, but only when somebody uses the reports.
                     await connection.execute(_FORGET_REPORTS, tenant_id)
+                    await connection.execute(_EXPIRE_APPROVALS, tenant_id)
+                    await connection.execute(_FORGET_APPROVALS, tenant_id)
 
 
 def summaries(events: list[dict[str, Any]]) -> list[tuple]:

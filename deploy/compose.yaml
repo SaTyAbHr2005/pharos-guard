@@ -142,6 +142,7 @@ services:
       PHAROS_KEYS_FILE: /run/secrets/server_keys
       PHAROS_FINGERPRINT_SECRET: ${PHAROS_FINGERPRINT_SECRET:?run scripts/dev.py}
       PHAROS_ORDERS_MODEL: /models/orders
+      PHAROS_DASHBOARD_URL: http://127.0.0.1:47620
     network_mode: "service:keycloak"
     # On Linux, only the person who made the key file can read it.
     user: ${PHAROS_USER:-10001}

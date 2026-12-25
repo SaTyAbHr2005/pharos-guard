@@ -47,6 +47,7 @@ def _step(kind: str, event: dict[str, Any]) -> dict[str, Any]:
         "policy_ids": verdict.get("policy_ids", []),
         "result": _result(event) if kind == "action" else None,
         "asked": kind == "action" and _result(event) == "asked",
+        "approval_id": verdict.get("approval_id"),
         "answer": _answer(event) if event["event_type"] == "action_finished" else None,
         "degraded": verdict.get("degraded", False),
         "duration_ms": outcome.get("duration_ms"),

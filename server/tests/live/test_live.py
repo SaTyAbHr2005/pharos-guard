@@ -283,7 +283,7 @@ def test_the_list(people):
 # Separation
 
 
-def attempts(company, device, session, action_id, report_id):
+def attempts(company, device, session, action_id, report_id, wanted):
     """How somebody from another company could try each endpoint on this one."""
     return {
         "GET /health/live": None,  # these three say nothing about a company
@@ -330,6 +330,24 @@ def attempts(company, device, session, action_id, report_id):
             headers={"Authorization": f"Bearer {p.token}"},
             timeout=20,
         ),
+        "POST /api/v1/approvals": lambda p: httpx.post(
+            p.server.url + "/api/v1/approvals",
+            json=wanted,
+            headers={
+                "Authorization": f"Bearer {p.enroll().token(iss=f'{company}/{device.id}')}",
+            },
+            timeout=20,
+        ),
+        "GET /api/v1/approvals": lambda p: p.get("/api/v1/approvals"),
+        "GET /api/v1/approvals/{approval_id}": lambda p: p.get(
+            f"/api/v1/approvals/{wanted['approval']['approval_id']}"
+        ),
+        "POST /api/v1/approvals/{approval_id}/decision": lambda p: httpx.post(
+            f"{p.server.url}/api/v1/approvals/{wanted['approval']['approval_id']}/decision",
+            json={"decision": "approved", "reason": None},
+            headers={"Authorization": f"Bearer {p.token}"},
+            timeout=20,
+        ),
         "GET /api/v1/me": lambda p: p.get("/api/v1/me"),
         "GET /api/v1/overview": lambda p: p.get("/api/v1/overview"),
         "GET /api/v1/agents": lambda p: p.get("/api/v1/agents"),
@@ -339,7 +357,7 @@ def attempts(company, device, session, action_id, report_id):
 
 
 OWN = {"GET /api/v1/me", "GET /api/v1/overview", "GET /api/v1/agents", "GET /api/v1/files"}
-OWN |= {"GET /api/v1/reports"}
+OWN |= {"GET /api/v1/reports", "GET /api/v1/approvals"}
 
 
 def company_of(person):
@@ -383,7 +401,41 @@ def test_no_endpoint_shows_another_company(server, people):
     )
     assert made.status_code == 201, made.text
     report_id = made.json()["report_id"]
-    tries = attempts(device.tenant_id, device, session, action["action_id"], report_id)
+    sql("DELETE FROM approvals")
+    wanted = {
+        "approval": {
+            "schema_version": "1.0",
+            "approval_id": new_id("apr"),
+            "status": "pending",
+            "tenant_id": device.tenant_id,
+            "requested_by": device.user_id,
+            "session_id": session,
+            "action_id": action["action_id"],
+            "action_hash": "sha256:" + "a" * 64,
+            "summary": mark,
+            "policy_ids": [],
+            "approvers": ["security"],
+            "decisions": [],
+            "requested_at": now(),
+            "expires_at": now(3600),
+            "used_at": None,
+        },
+        "context": {
+            "agent": mark,
+            "tool": action["tool"],
+            "effects": [],
+            "labels": [],
+            "message": {"what": mark, "why": mark, "next": mark},
+        },
+    }
+    waiting = httpx.post(
+        server.url + "/api/v1/approvals",
+        json=wanted,
+        headers={"Authorization": f"Bearer {device.token()}"},
+        timeout=20,
+    )
+    assert waiting.status_code == 200, waiting.text
+    tries = attempts(device.tenant_id, device, session, action["action_id"], report_id, wanted)
     # A new endpoint without an entry above fails here.
     assert set(tries) == endpoints()
     for name, attempt in tries.items():
@@ -402,6 +454,7 @@ def test_no_endpoint_shows_another_company(server, people):
     found = story(people["priya"], session, 1)
     assert len(found["steps"]) == 1  # the forged one is not there
     assert found["reports"] == {action["action_id"]: made.json()}  # and nobody closed the report
+    assert sql("SELECT status FROM approvals") == [("pending",)]
     listed = people["gita"].get("/api/v1/sessions", limit=200).json()["sessions"]
     assert device.user_id not in {one["user"]["id"] for one in listed}
 
@@ -430,6 +483,7 @@ def test_the_databases_separate_companies_by_themselves(server, people):
     api = dev.environment("api")
     tables = ["tenants", "users", "devices", "sessions", "bundles", "incidents", "sequence_events"]
     tables += ["registered_files", "file_fingerprints", "reports"]
+    tables += ["approvals", "approval_decisions", "approval_news"]
 
     async def ask():
         connection = await asyncpg.connect(api["PHAROS_DATABASE_URL"])
@@ -448,6 +502,7 @@ def test_the_databases_separate_companies_by_themselves(server, people):
                 "DELETE FROM incidents",
                 "UPDATE incidents SET user_id = 'x'",
                 "UPDATE reports SET user_id = 'x'",
+                "UPDATE approvals SET requested_by = 'x'",
                 "UPDATE bundles SET envelope = 'x'",
                 "UPDATE devices SET revoked_at = NULL",
                 "INSERT INTO tenants VALUES ('ten_x', 'x', 'x', 'x', 'x')",
