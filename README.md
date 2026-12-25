@@ -36,7 +36,7 @@ This was [tested in real sessions](docs/testing.md#4-the-marker-test) of Claude 
 
 **For a company there is a server.** People enrol their computer once with the company's own login. From then on the computer gets signed policies from the server and sends what the agents do, without passwords and keys. The server keeps each session as one story, and one company can never see another one. In a test, five parts of it were killed while 10,000 events came in, and each event was stored exactly once.
 
-**With a server, detectors look closer.** They read Python, SQL and hidden commands without running them, look for personal data such as phone numbers, Aadhaar and PAN, and recognise files that the company registered as confidential. Several harmless-looking steps that add up to a leak become one incident. There is no screen for incidents yet.
+**With a server, detectors look closer.** They read Python, SQL and hidden commands without running them, look for personal data such as phone numbers, Aadhaar and PAN, and recognise files that the company registered as confidential. Several harmless-looking steps that add up to a leak become one incident. There is no screen for incidents yet. A small model also looks for orders to the agent in the texts that it reads. After such a text, Pharos asks you before risky actions. The model can be wrong and can be tricked, so it never blocks anything alone.
 
 **There is a dashboard to read it.** Each session is a story that starts with one sentence: what was asked, what the agent did, and what was stopped. The data in these pictures is made up.
 
@@ -56,7 +56,7 @@ Measured on 25 December 2026 on Windows 11 with a [pretend company](testbed/READ
 
 Some rules were written after seeing the first 40 attacks. Whoever wrote the rules did not see the ten held-out ones. The goal is at most 1% wrongly stopped tasks, and this is far from it: five of the eight need one yes of the person, and three need approvals by others, which do not exist yet.
 
-The detectors have weak spots too: on new texts they found 49% of the names and 67% of the passwords in sentences, and about one in three misspelled packages. All results, also the bad ones: [commands](docs/benchmarks/commands.md), [code](docs/benchmarks/code.md), [private data](docs/benchmarks/private-data.md).
+The detectors have weak spots too: on new texts they found 49% of the names and 67% of the passwords in sentences, and about one in three misspelled packages. The model that looks for orders to the agent surely noticed 70% of new kinds of attack, and somebody who may try again and again always gets past it. All results, also the bad ones: [commands](docs/benchmarks/commands.md), [code](docs/benchmarks/code.md), [private data](docs/benchmarks/private-data.md), [orders in a text](docs/benchmarks/orders.md).
 
 ### Try it
 

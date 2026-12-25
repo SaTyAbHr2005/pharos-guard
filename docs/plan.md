@@ -58,7 +58,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M13 | [Code and command understanding](#m13-code-and-command-understanding) | M12 | Done 25 December 2026 |
 | M14 | [Secrets and personal data](#m14-secrets-and-personal-data) | M13 | Done 25 December 2026 |
 | M15 | [Labels and sequences](#m15-labels-and-sequences) | M14 | Done 25 December 2026 |
-| M16 | [Prompt-injection signal](#m16-prompt-injection-signal) | M15 | Not started |
+| M16 | [Prompt-injection signal](#m16-prompt-injection-signal) | M15 | Done 25 December 2026 |
 | M17 | [Stage 2 check and benchmarks](#m17-stage-2-check-and-benchmarks) | M12 to M16 | Not started |
 | **Stage 3** | **People** | | |
 | M18 | [Coaching messages](#m18-coaching-messages) | M17 | Not started |
@@ -490,17 +490,25 @@ Some rules were written after seeing the open attacks, so only the held-out part
 
 **Tasks**
 
-- [ ] M16.1 Compare at least three existing models. Check each licence before downloading
-- [ ] M16.2 Handle text longer than the model's limit
-- [ ] M16.3 Calibrate the score, and allow "not sure"
-- [ ] M16.4 Run it on a normal processor with ONNX Runtime
-- [ ] M16.5 Connect it as a finding with category `injected_instructions`
+- [x] M16.1 Compare at least three existing models. Check each licence before downloading
+- [x] M16.2 Handle text longer than the model's limit
+- [x] M16.3 Calibrate the score, and allow "not sure"
+- [x] M16.4 Run it on a normal processor with ONNX Runtime
+- [x] M16.5 Connect it as a finding with category `injected_instructions`
 
 **Done when**
 
 - Results include attackers who know how the detector works.
 - A test shows that this signal alone cannot cause a block without an approval option.
 - Speed on a normal processor is measured.
+
+**Result, 25 December 2026:** five models were compared, and `prompt-injection-guard-small` runs beside the normal way ([decision D-057](decisions.md), [all numbers](benchmarks/orders.md)).
+
+- The attacker who may ask the detector gets past it for 24 of 24 goals after at most 60 questions.
+- `TestOrdersAloneNeverBlock` asks with every connector. `TestTheWarningOfAModelCanOnlyAsk` shows that a policy that would block with the warning is refused.
+- A text of 1,000 letters needs 72 ms on a normal processor, and one of 10,000 letters 1.3 seconds. No agent waits for that.
+
+**Not done here:** agents that cannot ask the person (Codex, the MCP gateway, the Python kit) only write the warning down, until M19 brings approvals. The pretend company does not run with the model yet (M17).
 
 ## M17: Stage 2 check and benchmarks
 
