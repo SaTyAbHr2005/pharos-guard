@@ -161,6 +161,23 @@ def test_one_device_does_not_keep_the_others_out():
     run(check)
 
 
+def test_devices_take_turns():
+    async def check():
+        async with service() as made:
+            done = []
+
+            async def ask(device, text):
+                await made.look(device, [part(text)])
+                done.append(device)
+
+            slow = [asyncio.create_task(ask("a", "slow 0.5")) for _ in range(3)]
+            await asyncio.sleep(0.1)
+            await asyncio.gather(*slow, ask("b", "nothing"))
+            assert done == ["a", "b", "a", "a"]
+
+    run(check)
+
+
 def test_too_much_from_everybody(monkeypatch):
     monkeypatch.setattr(module, "MAX_OPEN_IN_ALL", 3)
 

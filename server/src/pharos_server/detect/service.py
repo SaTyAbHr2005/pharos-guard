@@ -41,7 +41,7 @@ _MAX_ITEMS = 1000
 _MAX_SIZE = 900_000  # bytes of findings and effects. The whole answer may have 1 MiB
 _SEVERITY = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 _COMMAND = (sys.executable, "-P", "-m", "pharos_server.detect.worker")
-ORDERS_TIME = 8.0  # seconds. Nobody waits for this answer
+ORDERS_TIME = 10.0  # seconds. Nobody waits for this answer
 
 
 class BusyError(Exception):
@@ -288,6 +288,7 @@ class DetectorService:
         self._waiting: deque[_Job] = deque()
         self._running: Counter[str] = Counter()
         self._open: Counter[str] = Counter()
+        self._turns: Counter[str] = Counter()  # answers for devices that still ask
         self._waits: dict[str, tuple[int, float]] = {}  # how often, and until when
 
     def start(self) -> None:
@@ -331,13 +332,15 @@ class DetectorService:
         return job.answer()
 
     def _next(self) -> None:
-        """Give waiting questions to free processes."""
-        for job in list(self._waiting):
+        """Give waiting questions to free processes. The devices take turns."""
+        self._turns = Counter({name: self._turns[name] for name in self._open})
+        for job in sorted(self._waiting, key=lambda job: self._turns[job.device]):
             if not self._free:
                 return
             if self._running[job.device] < self._for_one_device:
                 self._waiting.remove(job)
                 self._running[job.device] += 1
+                self._turns[job.device] += 1
                 self._free.pop().give(job)
 
     # The threads call these.

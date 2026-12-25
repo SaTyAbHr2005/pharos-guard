@@ -9,6 +9,7 @@ registry.py, and it runs in a process of its own:
 """
 
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,7 @@ SURE, UNSURE = 0.95, 0.5
 # it is less often: with one of 100, a sure warning is right about every second time.
 RIGHT, RIGHT_UNSURE = 0.86, 0.1
 THREADS = 4
+READ_TIME = 4.0  # seconds for one part, so that other devices get their turn
 FILES = ("model.onnx", "tokenizer.json")
 
 
@@ -66,8 +68,11 @@ class Orders:
         first = self._tokenizer.encode(part.text)
         windows = [first, *first.overflowing]
         chosen = _spread(windows)
-        worst, where = 0.0, first
+        worst, where, read, end = 0.0, first, 0, time.monotonic() + READ_TIME
         for window in chosen:
+            if time.monotonic() > end:
+                break
+            read += 1
             if (score := self.score(window.ids)) > worst:
                 worst, where = score, window
         found = []
@@ -88,7 +93,7 @@ class Orders:
                     end - start,
                 )
             )
-        return Report(found=found, complete=len(chosen) == len(windows))
+        return Report(found=found, complete=read == len(windows))
 
 
 def _spread(windows: list[Any]) -> list[Any]:
