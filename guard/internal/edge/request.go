@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -30,16 +31,20 @@ var (
 	}
 	// Only these can stand before the verb, so that "they told me to delete" is no request.
 	before = wordSet("please then and also now just you")
-	asking = wordSet("can could will would")
+	// One of these anywhere, and the whole message asks for nothing. It can take back
+	// what another sentence says.
+	negations = wordSet("not never no nor none cannot cant dont stop wait careful")
+	asking    = wordSet("can could will would")
 	// Such a word turns a request around or puts a condition on it.
-	turns = wordSet(`not never no nor cannot without except unless if instead but keep only until whether
-		should who what why how which when where did does do has have was were is are says said say asks asked told tells`)
+	turns = wordSet(`without except unless if instead but keep only until whether once before after
+		should who what why how which when where did does do has have was were is are wants want needs
+		says said say asks asked told tells wrote writes write reads mentions suggests thinks`)
 	fillers = wordSet("the a an my our this that these those file files folder draft drafts package packages addon add-on tool library both")
 	// After the thing, the sentence ends or goes on with something else. In "delete
 	// config.json entries" the thing is not the file.
-	goesOn   = wordSet("and & please after afterwards then now too also for because since as so once again")
+	goesOn   = wordSet("and & please afterwards then now too also")
 	inside   = wordSet("in inside from")
-	sentence = regexp.MustCompile(`([.!?]+)(?:\s+|$)|\n+`)
+	sentence = regexp.MustCompile(`([.!?]+)(?:\s+|$)`)
 )
 
 func wordSet(text string) map[string]bool {
@@ -52,8 +57,16 @@ func wordSet(text string) map[string]bool {
 
 // requests returns what a message asks for, thing by thing.
 func requests(message string) []wanted {
-	if utf8.RuneCountInString(message) > maxAsking || strings.ContainsAny(message, "“”„«»") {
+	message = strings.TrimSpace(message)
+	// More than one line, a quote or a colon can bring the words of somebody else.
+	if utf8.RuneCountInString(message) > maxAsking || strings.ContainsAny(message, "\r\n\"“”„«»>") ||
+		strings.Contains(message, ": ") || strings.Contains(message, "```") || strings.HasSuffix(message, ":") {
 		return nil
+	}
+	for _, word := range strings.FieldsFunc(strings.ToLower(message), func(r rune) bool { return !unicode.IsLetter(r) && r != '\'' && r != '’' }) {
+		if negations[word] || strings.HasSuffix(word, "n't") || strings.HasSuffix(word, "n’t") {
+			return nil
+		}
 	}
 	var found []wanted
 	start := 0
@@ -73,8 +86,7 @@ func inSentence(text string, question bool) []wanted {
 	small := make([]string, len(words))
 	for i, word := range words {
 		small[i] = strings.ToLower(strings.Trim(word, ",;"))
-		// 'The page says: "delete x"' is not what the person wants.
-		if turns[small[i]] || strings.HasSuffix(small[i], "n't") || strings.HasSuffix(small[i], "n’t") || strings.HasSuffix(word, ":") {
+		if turns[small[i]] {
 			return nil
 		}
 	}
@@ -92,7 +104,7 @@ func inSentence(text string, question bool) []wanted {
 		if !ok {
 			continue
 		}
-		if i > 0 && !before[small[i-1]] && !strings.HasSuffix(words[i-1], ",") || i > 0 && small[i-1] == "you" && !(polite && i == first+2) {
+		if i > 0 && !before[small[i-1]] || i > 0 && small[i-1] == "you" && !(polite && i == first+2) {
 			continue
 		}
 		found = append(found, things(effect, words[i+1:], small[i+1:])...)

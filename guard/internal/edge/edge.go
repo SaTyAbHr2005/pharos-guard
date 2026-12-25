@@ -297,6 +297,7 @@ func (e *Edge) before(ctx context.Context, now *rules, action contracts.Action) 
 	if mayRun {
 		kept = store.Kept{Marks: e.marksFor(now, action.Agent, *action.Tool, effects, union(sure, labels), false), Effects: decision.Count(effects)}
 		e.startsAgents(action, effects)
+		e.begins(action)
 		kept.Marks = append(kept.Marks, e.recordMarks(now, action, effects, union(union(known, guessed), labels))...)
 		e.reads(now, action, union(known, guessed), union(labels, guessed), false)
 		if slices.ContainsFunc(effects, func(effect contracts.Effect) bool { return effect.Type == "write" }) {
@@ -394,6 +395,7 @@ func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.E
 		return refused, nil
 	}
 	again := append(effectsOf(now.analyser, action.Agent.Connector, tool), with.effects...)
+	with.asked, with.toItsSubject = nil, false // they were about the first version
 	second := ask(tool, e.withSources(now, action.Agent, tool, again), nil)
 	switch second.Decision {
 	case "deny":
@@ -514,6 +516,7 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 		event.Verdict, event.Enforcement = eventVerdict(verdict, now), &enforcement
 	}
 	e.startEnded(action)
+	e.ends(action)
 	e.reads(now, action, union(known, guessed), union(all, guessed), true)
 	sure = union(sure, labels)
 	kept := store.Kept{Marks: e.marksFor(now, action.Agent, *action.Tool, effects, sure, true), Unchecked: without(union(known, unchecked), sure)}
@@ -717,14 +720,8 @@ func readable(value jsontext.Value) string {
 
 // eachString calls visit for every string and name in a JSON value.
 func eachString(value jsontext.Value, visit func(string)) error {
-	return walk(value, func(text string, _ bool) { visit(text) })
-}
-
-// walk visits every text in a JSON value, and says which ones are names of fields.
-func walk(value jsontext.Value, visit func(text string, isField bool)) error {
 	decoder := jsontext.NewDecoder(bytes.NewReader(value))
 	for {
-		kind, length := decoder.StackIndex(decoder.StackDepth())
 		token, err := decoder.ReadToken()
 		if errors.Is(err, io.EOF) {
 			return nil
@@ -733,7 +730,7 @@ func walk(value jsontext.Value, visit func(text string, isField bool)) error {
 			return err
 		}
 		if token.Kind() == '"' {
-			visit(token.String(), kind == '{' && length%2 == 0)
+			visit(token.String())
 		}
 	}
 }
