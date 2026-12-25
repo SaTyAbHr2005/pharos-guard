@@ -1153,8 +1153,20 @@ func (b *bash) builtins(out Command, before, own *env, set []string) ([]Command,
 		b.assigned = true
 		return all, nil
 	}
-	for len(words) > 1 && (words[0].Text == "command" || words[0].Text == "builtin") && !strings.HasPrefix(words[1].Text, "-") {
-		words = words[1:]
+	for len(words) > 1 && (words[0].Text == "command" || words[0].Text == "builtin") {
+		rest := words[1:]
+		for len(rest) > 1 && len(rest[0].Text) > 1 && strings.Trim(rest[0].Text[1:], "p") == "" && rest[0].Text[0] == '-' {
+			rest = rest[1:]
+		}
+		if len(rest) > 1 && rest[0].Text == "--" {
+			rest = rest[1:]
+		}
+		if rest[0].Dynamic {
+			b.forget()
+		}
+		if words = rest; strings.HasPrefix(words[0].Text, "-") {
+			break // command -v only looks for a program
+		}
 	}
 	args := words[1:]
 	switch words[0].Text {
@@ -1246,6 +1258,12 @@ func (b *bash) lose(args []Word) {
 	for _, w := range args {
 		if w.Dynamic {
 			b.forget()
+		} else if strings.HasPrefix(w.Text, "-") { // read -ax sets x
+			for i := 2; i < len(w.Text); i++ {
+				if _, there := b.env.vars[w.Text[i:]]; there {
+					b.assign(w.Text[i:], value{})
+				}
+			}
 		} else if name, _, _ := strings.Cut(w.Text, "["); varName.MatchString(name) {
 			b.assign(name, value{})
 		}
@@ -1358,6 +1376,7 @@ func (b *bash) read(out Command, args []Word) {
 			simple = simple && args[i].Text == ""
 		case strings.HasPrefix(w.Text, "-"):
 			simple = false
+			b.lose([]Word{w})
 		default:
 			names = append(names, w)
 		}

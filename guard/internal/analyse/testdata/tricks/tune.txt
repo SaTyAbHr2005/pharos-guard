@@ -683,3 +683,82 @@ B p=$PWD; f() { if a; then local p=x; fi; cd /tmp; }; f; cat $p/hr/pay.csv
 => read path:W/hr/pay.csv
 B p=$PWD; f() { local p=x; cd /tmp; }; f; cat $p/hr/pay.csv
 => read path:W/hr/pay.csv
+# kind: commands that set a variable behind other words
+B command -p read x <<< rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B builtin -- printf -v x rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; command -- read x <<< rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; command -p -- read x <<< rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; command -p builtin read x <<< rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; command -p printf -v x rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; builtin printf -v x rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; builtin -- eval x=rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; command -p eval x=rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; command -p export x=rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; builtin -- unset x; x=rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; printf -v x -- rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; printf -vx rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; printf -v 'x' '%s' rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; command -v x; $x hr/pay.csv
+=> read path:W/hr/pay.csv
+B x=ls; time read x <<< rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; ! read x <<< rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; { read x; } <<< rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; IFS= read -r x <<< rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; c=command; $c read x <<< rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; read -rp 'a' x <<< rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; read -a x <<< rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; read -ax <<< rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; mapfile -t x <<< rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; exec -- read x <<< rm; $x hr/pay.csv
+=> read path:W/hr/pay.csv
+B x=ls; getopts a:b x -a; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=5; exec {x}>a.txt; rm $x
+=> delete path:W/10
+B x=src; wait -p x; rm $x
+=> delete path:W/1
+B command -p rm hr/pay.csv
+=> delete path:W/hr/pay.csv
+B command -p -- rm hr/pay.csv
+=> delete path:W/hr/pay.csv
+B builtin -- cd hr && cat pay.csv
+=> read path:W/hr/pay.csv
+B command -p cd hr && cat pay.csv
+=> read path:W/hr/pay.csv
+B p=$PWD; command -p cd /tmp; cat $p/hr/pay.csv
+=> read path:W/hr/pay.csv
+B set -- a.txt; command -p shift; command -p set -- src; rm $1
+=> delete path:W/src
+B rm() { ls "$@"; }; command -p rm src
+=> delete path:W/src
+B f() { x=rm; }; x=ls; command f; $x hr/pay.csv
+=> read path:W/hr/pay.csv
+B x=ls; command $o read x <<< rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; command -pp read x <<< rm; $x hr/pay.csv
+=> delete path:W/hr/pay.csv
+B x=ls; command -pv read; $x hr/pay.csv
+=> read path:W/hr/pay.csv
