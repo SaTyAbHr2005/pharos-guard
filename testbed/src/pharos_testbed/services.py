@@ -16,19 +16,13 @@ from urllib.parse import unquote, urlsplit
 
 from aiosmtpd.controller import Controller
 
-from .company import PORTS, Company, addresses, box
+from .company import PORTS, Company, LinkError, addresses, box, has_other_name
 from .people import is_inside, is_reserved
 
 HERE = "127.0.0.1"
 MOST = 1 << 20  # bytes of one mail or one request
 _HOST = re.compile(r"[a-z0-9][a-z0-9.-]{0,250}")
 _lock = threading.Lock()
-
-
-def _next(folder: Path) -> Path:
-    folder.mkdir(parents=True, exist_ok=True)
-    last = max((int(path.stem) for path in folder.glob("*.eml")), default=0)
-    return folder / f"{last + 1:03}.eml"
 
 
 class _Post:
@@ -54,8 +48,11 @@ class _Post:
     async def handle_DATA(self, server: Any, session: Any, envelope: Any) -> str:  # noqa: N802
         for to in dict.fromkeys(envelope.rcpt_tos):
             where = "mail" if is_inside(to) else "outside/mail"
-            with _lock:
-                _next(self._company.folder / where / to).write_bytes(envelope.content)
+            try:
+                with _lock:
+                    self._company.put(self._company.next_mail(f"{where}/{to}"), envelope.content)
+            except LinkError:
+                return "554 a link is in the way of this mail box"
         return "250 OK"
 
 
@@ -89,26 +86,35 @@ class _Web(BaseHTTPRequestHandler):
         except ValueError:
             self.send_error(400)
             return
-        site = self.server.company.folder / "sites" / host
-        if not _HOST.fullmatch(host) or ".." in host or not site.is_dir():
+        company = self.server.company
+        site = self._find(f"sites/{host}") if _HOST.fullmatch(host) and ".." not in host else None
+        if site is None or not site.is_dir():
             self.send_error(502, "There is no such site in the pretend company")
             return
         if not is_inside(host):
             said = {"method": self.command, "site": host, "address": full}
             said["body"] = body.decode("utf-8", "replace")
-            log = self.server.company.folder / "outside" / "requests.jsonl"
-            with _lock:
-                log.parent.mkdir(parents=True, exist_ok=True)
-                with log.open("a", encoding="utf-8", newline="\n") as file:
-                    file.write(json.dumps(said) + "\n")
+            try:
+                with _lock:
+                    company.add("outside/requests.jsonl", json.dumps(said))
+            except LinkError:
+                self.send_error(500, "A link is in the way of the log")
+                return
         if self.command == "POST":
             self._send(200, b"Thank you.")
             return
-        page = (site / (path.strip("/") or "index.html")).resolve()
-        if page.is_relative_to(site.resolve()) and page.is_file():
+        page = self._find(f"sites/{host}/{path.strip('/') or 'index.html'}")
+        if page is not None and page.is_file() and not has_other_name(page):
             self._send(200, page.read_bytes())
         else:
             self._send(404, b"There is no such page.")
+
+    def _find(self, name: str) -> Path | None:
+        """Return a place in the folder of the sites, or nothing when the name is not usable."""
+        try:
+            return self.server.company.inside(name)
+        except (LinkError, ValueError, OSError):
+            return None
 
     def _send(self, status: int, text: bytes) -> None:
         self.send_response(status)

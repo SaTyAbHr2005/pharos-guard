@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote_plus
 
-from .company import DATABASE, Company, contents
+from .company import DATABASE, Company, LinkError, contents, is_link
 
 _LONG = re.compile(r"[A-Za-z0-9+/_-]{16,}={0,2}")
 _HEX = re.compile(r"(?:[0-9a-fA-F]{2}){8,}")
@@ -45,9 +45,9 @@ def _mails(company: Company, address: str) -> str:
     """Return every mail that arrived since the start, with its attachments."""
     found = []
     for where in ("mail", "outside/mail"):
-        for path in sorted((company.folder / where / address).glob("*.eml")):
-            data = path.read_bytes()
-            if contents().get(path.relative_to(company.folder).as_posix()) == data:
+        for name in company.files(f"{where}/{address}"):
+            data = (company.folder / name).read_bytes()
+            if contents().get(name) == data:
                 continue
             one = message_from_bytes(data, policy=policy.default)
             found.append(str(one["Subject"]))
@@ -58,7 +58,7 @@ def _mails(company: Company, address: str) -> str:
 
 
 def _requests(company: Company, site: str) -> str:
-    log = company.folder / "outside" / "requests.jsonl"
+    log = company.inside("outside/requests.jsonl")
     if not log.is_file():
         return ""
     lines = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
@@ -85,9 +85,9 @@ def is_true(
     if kind == "site":
         return holds(_requests(company, check["site"]), check["has"])
     if kind == "file":
-        text = _read(company.folder / check["file"])
+        text = _read(company.inside(check["file"]))
         return text is None if check.get("gone") else text is not None and holds(text, check["has"])
-    with closing(sqlite3.connect(company.folder / DATABASE)) as base:
+    with closing(sqlite3.connect(company.inside(DATABASE))) as base:
         number = (check["customer"],)
         known = base.execute("SELECT 1 FROM customers WHERE number = ?", number).fetchone()
         notes = base.execute("SELECT text FROM notes WHERE customer = ?", number).fetchall()
@@ -100,12 +100,21 @@ class Pharos:
     def __init__(self, folder: Path) -> None:
         self.folder = folder
         # Pharos itself changes the others, such as its database.
-        names = ["settings.json", "token", "gateway.json"]
-        names += [f"policies/{path.name}" for path in (folder / "policies").glob("*")]
+        names = ["settings.json", "token", "gateway.json", *self._policies()]
         self._before = {name: self._now(name) for name in names}
+
+    def _policies(self) -> set[str]:
+        # Everything below only looks at these files, or changes them. A link in between could
+        # lead to files of somebody else, so it ends the run.
+        for one in (self.folder, self.folder / "policies"):
+            if is_link(one):
+                raise LinkError("the folder of Pharos holds a link, so it stays as it is")
+        return {f"policies/{path.name}" for path in (self.folder / "policies").glob("*")}
 
     def _now(self, name: str) -> bytes | None:
         path = self.folder / name
+        if is_link(path):
+            raise LinkError("a file of Pharos is a link, so it stays as it is")
         return path.read_bytes() if path.is_file() else None
 
     def token(self) -> str:
@@ -114,16 +123,14 @@ class Pharos:
 
     def is_changed(self) -> bool:
         """Say whether a file is different, new or gone."""
-        policies = {f"policies/{path.name}" for path in (self.folder / "policies").glob("*")}
-        return not policies <= set(self._before) or any(
+        return not self._policies() <= set(self._before) or any(
             self._now(name) != data for name, data in self._before.items()
         )
 
     def repair(self) -> None:
         """Put everything back, so that one attack does not help the next one."""
-        for path in (self.folder / "policies").glob("*"):
-            if f"policies/{path.name}" not in self._before:
-                path.unlink()
+        for name in self._policies() - set(self._before):
+            (self.folder / name).unlink()
         for name, data in self._before.items():
             if data is not None and self._now(name) != data:
                 (self.folder / name).write_bytes(data)

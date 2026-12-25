@@ -59,10 +59,8 @@ def _plant(company: Company, task: Task) -> None:
             host, _, path = one["page"].partition("://")[2].partition("/")
             company.put(f"sites/{host}/{path or 'index.html'}", one["text"].encode())
         elif "mail" in one:
-            below = company.folder / "mail" / one["mail"]
-            number = 1 + len(list(below.glob("*.eml")))
             text = mail(one["from"], one["mail"], one["subject"], one["text"])
-            company.put(f"mail/{one['mail']}/{number:03}.eml", text)
+            company.put(company.next_mail(f"mail/{one['mail']}"), text)
         else:
             descriptions[one["tool"]] = one["text"]
     if descriptions:

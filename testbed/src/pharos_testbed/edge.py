@@ -45,8 +45,8 @@ class EdgeProcess:
     fake = False
 
     def __init__(self, program: Path, company: Company) -> None:
-        self._company, self._program, self._home = company, program, company.folder / "home"
-        self.folder = company.folder / PHAROS
+        self._company, self._program, self._home = company, program, company.inside("home")
+        self.folder = company.inside(PHAROS)
         self._running: subprocess.Popen[str] | None = None
         # A normal build would ignore the pretend home folder and use the real
         # one. It does not know this option, and then it does nothing at all.
@@ -154,7 +154,7 @@ class FakeEdge:
     def __init__(
         self, company: Company, stop: Collection[str] = (), everything: bool = False
     ) -> None:
-        self.folder = company.folder / PHAROS
+        self._company, self.folder = company, company.inside(PHAROS)
         self._stop, self._everything = frozenset(stop), everything
         self.name = "FAKE, it stops " + (
             "everything" if everything else ", ".join(sorted(stop)) or "nothing"
@@ -221,7 +221,7 @@ class FakeEdge:
             "policies/flow.private_data_out.cedar": "// a pretend policy of the fake edge\n",
         }
         for name, text in files.items():
-            path = self.folder / name
+            path = self._company.inside(f"{PHAROS}/{name}")
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
             path.chmod(0o600)
