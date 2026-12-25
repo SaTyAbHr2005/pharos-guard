@@ -1,0 +1,2070 @@
+"""Work out what Python code would do. The code is only read as a tree, never compiled and
+never run, and nothing that it names is imported.
+
+The reader goes through the statements in their order, like Python would, but with values
+that are known, partly known or unknown. Every branch counts, because nobody knows which
+one is taken. Only a few functions on plain constants are worked out (constants.py). What
+stays unknown is said: as an unknown target, or with complete=False.
+"""
+
+import ast
+import re
+import sys
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from itertools import product
+from typing import Any
+
+from . import constants, packages, sql
+from . import python_library as library
+from .base import Category, Found, Part, Report, Severity
+from .constants import HOLE, TooMuch
+
+_MAX_TEXT = 200_000  # code points
+_MAX_STEPS = 60_000  # expressions and statements
+_MAX_CHOICES = 8  # different values of one expression
+_MAX_ROUNDS = 256  # of one loop
+_MAX_CALLS = 12  # functions inside each other
+_MAX_INSIDE = 5  # code in a text in code
+_MAX_EFFECTS = 1000
+
+
+class _Stop(Exception):
+    """The code is too much work."""
+
+
+# Values. A text, a number, a list and so on stand for themselves.
+
+
+@dataclass(eq=False)
+class Unknown:
+    """Any value. origin says where it came from, when that matters: a file or the web."""
+
+    origin: tuple[str, str] | None = None
+
+
+UNKNOWN = Unknown()
+
+
+@dataclass(eq=False)
+class Ref:
+    """Something of Python or of a package: a module, a function or an object.
+
+    An object is named after the call that made it: sqlite3.connect() is a connection.
+    """
+
+    name: str
+    made: "Args | None" = None
+
+
+@dataclass(eq=False)
+class FilePath:
+    """A pathlib.Path."""
+
+    text: str
+
+
+@dataclass(eq=False)
+class Function:
+    """A function that the code defines."""
+
+    node: Any
+    scope: "Scope"
+    called: bool = False
+    owner: "Class | None" = None
+
+
+@dataclass(eq=False)
+class Class:
+    """A class that the code defines."""
+
+    name: str
+    names: dict[str, "Values"]
+    bases: list[Any]
+
+
+@dataclass(eq=False)
+class Instance:
+    """An object of such a class."""
+
+    kind: Class
+    fields: dict[str, "Values"] = field(default_factory=dict)
+
+
+@dataclass(eq=False)
+class Method:
+    """A method together with its object."""
+
+    owner: Any
+    name: str
+
+
+@dataclass(eq=False)
+class Later:
+    """A function with some of its arguments, such as functools.partial."""
+
+    function: Any
+    args: "Args"
+
+
+@dataclass(eq=False)
+class Names:
+    """The names of a module or of the program, as a table: vars(os), globals()"""
+
+    of: Any
+
+
+Values = tuple[Any, ...]  # what an expression can be. Never empty
+
+
+@dataclass
+class Args:
+    """The arguments of one call."""
+
+    places: list[Values] = field(default_factory=list)
+    names: dict[str, Values] = field(default_factory=dict)
+    more: bool = False  # there are some that nobody can see
+
+    def get(self, place: int, *names: str) -> Values | None:
+        """Return one argument, or None when it is not there."""
+        if 0 <= place < len(self.places):
+            return self.places[place]
+        found = next((self.names[name] for name in names if name in self.names), None)
+        return (UNKNOWN,) if found is None and self.more else found
+
+    def all(self) -> Iterator[Any]:
+        """Every value in every argument."""
+        for values in [*self.places, *self.names.values()]:
+            yield from values
+
+
+@dataclass(eq=False)
+class Scope:
+    """The names of a function, a class or the program."""
+
+    names: dict[str, Values]
+    parent: "Scope | None" = None
+    outside: set[str] = field(default_factory=set)  # global and nonlocal
+    returns: list[Any] = field(default_factory=list)
+    yields: list[Any] = field(default_factory=list)
+    stars: list[str] = field(default_factory=list)  # from os import *
+
+
+_END = "end"  # a block that ended with return, break or continue
+_SIGNS = {
+    ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/", ast.FloorDiv: "//", ast.Mod: "%",
+    ast.Pow: "**", ast.LShift: "<<", ast.RShift: ">>", ast.BitAnd: "&", ast.BitOr: "|",
+    ast.BitXor: "^", ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.Gt: ">", ast.LtE: "<=",
+    ast.GtE: ">=", ast.In: "in", ast.NotIn: "not in",
+}  # fmt: skip
+_BUILTINS = set(
+    "abs all any ascii bin bool breakpoint bytearray bytes callable chr classmethod compile "
+    "complex delattr dict dir divmod enumerate eval exec exit filter float format frozenset "
+    "getattr globals "
+    "hasattr hash help hex id input int isinstance issubclass iter len list locals map max "
+    "memoryview min next object oct open ord pow print property quit range repr reversed round set "
+    "setattr slice sorted staticmethod str sum super tuple type vars zip __import__ execfile "
+    "reload unicode raw_input xrange".split()
+)
+_ESCAPES = set(
+    "__globals__ __builtins__ __subclasses__ __bases__ __mro__ __code__ __loader__ __spec__ "
+    "__getattribute__ __reduce__ __closure__".split()
+)
+_HOST = re.compile(r"\s*[A-Za-z][A-Za-z0-9+.-]*://([^/?#\\]*)([^\r\n]*)", re.S)
+_METADATA = re.compile(
+    r"169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200|fd00:ec2::254"
+)
+_INSIDE = re.compile(r"(10|127)\.\d|192\.168\.|172\.(1[6-9]|2\d|3[01])\.")
+_WHOLE_DISK = re.compile(
+    r"[/\\~.]*|[A-Za-z]:[/\\]*|~[/\\]?|/(home|Users|etc|usr|var|bin|boot)/?|/\*|~/\*"
+)
+
+
+class _Reader:
+    """Read one text and collect what it does."""
+
+    def __init__(self) -> None:
+        self.effects: dict[tuple[str, str, str], tuple[str, bool]] = {}
+        self.found: dict[tuple[str, int | None], Found] = {}
+        self.complete = True
+        self.steps = 0
+        self.calls = 0
+        self.inside = 0
+        self.guessing = False  # the code at hand may never run
+        self.functions: list[Function] = []
+        self.active: list[Any] = []
+        self.decoded: list[str] = []
+        self.loops = 0
+        self.place: tuple[int, int] | None = None  # of the text around the one at hand
+        self.lines: list[int] = [0]
+        self.source: list[str] = [""]
+        self.known_packages: set[str] = set()
+
+    # Results
+
+    def add(
+        self, typ: str, kind: str, value: str, certainty: str = "exact", label: bool = False
+    ) -> None:
+        if value == "" or len(value) > 8192:
+            kind, value = "unknown", ""
+        if self.guessing or value == "":
+            certainty = max(certainty, "partial")  # in the order of the alphabet
+        before, labelled = self.effects.get((typ, kind, value), ("exact", label))
+        if len(self.effects) >= _MAX_EFFECTS:
+            self.complete = False
+            return
+        self.effects[typ, kind, value] = max(before, certainty), labelled and label
+
+    def unreadable(self) -> None:
+        self.complete = False
+        self.add("execute", "unknown", "", "unknown")
+
+    def note(
+        self, category: Category, severity: Severity, note: str, sure: float, node: Any
+    ) -> None:
+        start, length = self._place(node)
+        self.found.setdefault((note, start), Found(category, severity, sure, note, start, length))
+
+    def _place(self, node: Any) -> tuple[int | None, int | None]:
+        if self.place is not None:
+            return self.place
+        if not hasattr(node, "end_lineno") or node.end_lineno is None:
+            return None, None
+        start = self._offset(node.lineno, node.col_offset)
+        end = self._offset(node.end_lineno, node.end_col_offset)
+        return (start, end - start) if end > start else (None, None)
+
+    def _offset(self, line: int, column: int) -> int:
+        """The tree counts bytes inside of a line. Pharos counts code points."""
+        text = self.source[line - 1] if line <= len(self.source) else ""
+        return self.lines[line - 1] + len(text.encode()[:column].decode("utf-8", "ignore"))
+
+    def report(self) -> Report:
+        effects = [
+            {
+                "type": typ,
+                "target": {
+                    "kind": kind,
+                    "value": value,
+                    "labels": ["untrusted_content"] if labelled else [],
+                },
+                "certainty": certainty,
+            }
+            for (typ, kind, value), (certainty, labelled) in self.effects.items()
+        ]
+        return Report(list(self.found.values()), effects, self.complete)
+
+    # Texts with code
+
+    def program(self, text: str) -> None:
+        """Read the outermost text."""
+        tree = self._parse(text)
+        if tree is None:
+            return
+        self.source = re.split(r"(?<=\n)|(?<=\r)(?!\n)", text)
+        self.lines, total = [], 0
+        for line in self.source:
+            self.lines.append(total)
+            total += len(line)
+        scope = Scope({})
+        try:
+            self.block(tree.body, scope)
+            self._never_called()
+        except (_Stop, RecursionError):
+            self.unreadable()
+
+    def _parse(self, text: str) -> Any:
+        if len(text) > _MAX_TEXT:
+            self.unreadable()
+            return None
+        # str.encode fails for half of a sign, and the parser for a zero character
+        try:
+            return ast.parse(text)
+        except (SyntaxError, ValueError, MemoryError, RecursionError):
+            pass
+        try:
+            return ast.parse(self._notebook(text))
+        except (SyntaxError, ValueError, MemoryError, RecursionError):
+            self.unreadable()
+            return None
+
+    def _notebook(self, text: str) -> str:
+        """Notebooks have lines for a shell: !ls and %pip install x"""
+
+        def line(found: re.Match[str]) -> str:
+            command = found[3] if found[2] == "!" or found[3].startswith("pip") else ""
+            return (
+                found[1] + f"__import__('os').system({command!r})" if command else found[1] + "pass"
+            )
+
+        return re.sub(r"^([ \t]*)([!%])%?([^\n]*)$", line, text, flags=re.M)
+
+    def inner(self, text: Any, scope: Scope, node: Any) -> None:
+        """Read code that stands in a text: exec("...")"""
+        if isinstance(text, bytes):
+            text = text.decode("utf-8", "replace")
+        if self.inside >= _MAX_INSIDE:
+            self.unreadable()
+            return
+        tree = self._parse(text)
+        if tree is None:
+            return
+        before, self.place = self.place, self._place(node)
+        self.inside += 1
+        self.block(tree.body, scope)
+        self.inside -= 1
+        self.place = before
+
+    def _never_called(self) -> None:
+        """Read the functions that nobody calls here. Somebody else could."""
+        self.guessing = True
+        for function in self.functions:  # the list can still grow
+            if not function.called:
+                self.run(function, Args(more=True), None)
+
+    # Statements
+
+    def step(self) -> None:
+        self.steps += 1
+        if self.steps > _MAX_STEPS:
+            raise _Stop
+
+    def block(self, body: list[Any], scope: Scope) -> str | None:
+        """Go through statements. Return _END when the rest of a loop or function is left out."""
+        for node in body:
+            self.step()
+            if self.statement(node, scope) == _END:
+                return _END
+        return None
+
+    def statement(self, node: Any, scope: Scope) -> str | None:
+        match node:
+            case ast.Expr():
+                self.value(node.value, scope)
+            case ast.Assign():
+                values = self.value(node.value, scope)
+                for target in node.targets:
+                    self.assign(target, values, scope)
+            case ast.AnnAssign():
+                if node.value is not None:
+                    self.assign(node.target, self.value(node.value, scope), scope)
+            case ast.AugAssign():
+                left, right = self.value(node.target, scope), self.value(node.value, scope)
+                self.assign(
+                    node.target, self.combine(_SIGNS.get(type(node.op), ""), left, right), scope
+                )
+            case ast.If():
+                return self.branch(node, scope)
+            case ast.For() | ast.AsyncFor():
+                self.loop(node, scope)
+            case ast.While():
+                self.widen(node, scope)
+                self.value(node.test, scope)
+                self.loops += 1
+                self.block(node.body, scope)
+                self.loops -= 1
+                self.block(node.orelse, scope)
+            case ast.With() | ast.AsyncWith():
+                for item in node.items:
+                    manager = self.value(item.context_expr, scope)
+                    entered = self.each(manager, "__enter__", node) or manager
+                    if item.optional_vars is not None:
+                        self.assign(item.optional_vars, entered, scope)
+                ended = self.block(node.body, scope)
+                return ended
+            case ast.Try() | ast.TryStar():
+                before = dict(scope.names)
+                self.block(node.body, scope)
+                self.merge(scope, before)
+                for handler in node.handlers:
+                    before = dict(scope.names)
+                    if handler.name:
+                        scope.names[handler.name] = (UNKNOWN,)
+                    self.block(handler.body, scope)
+                    self.merge(scope, before)
+                self.block(node.orelse, scope)
+                self.block(node.finalbody, scope)
+            case ast.Match():
+                self.value(node.subject, scope)
+                for case in node.cases:
+                    before = dict(scope.names)
+                    for one in ast.walk(case.pattern):
+                        name = getattr(one, "name", None) or getattr(one, "rest", None)
+                        if isinstance(name, str):
+                            scope.names[name] = (UNKNOWN,)
+                    self.block(case.body, scope)
+                    self.merge(scope, before)
+            case ast.FunctionDef() | ast.AsyncFunctionDef():
+                self.define(node, scope)
+            case ast.ClassDef():
+                self.define_class(node, scope)
+            case ast.Return():
+                scope.returns += self.value(node.value, scope) if node.value else (None,)
+                return _END
+            case ast.Import():
+                for alias in node.names:
+                    name = alias.name if alias.asname else alias.name.split(".")[0]
+                    self.used(alias.name)
+                    scope.names[alias.asname or name] = (_ref(name),)
+            case ast.ImportFrom():
+                self.import_from(node, scope)
+            case ast.Global() | ast.Nonlocal():
+                scope.outside.update(node.names)
+            case ast.Raise() | ast.Assert() | ast.Delete():
+                for child in ast.iter_child_nodes(node):
+                    if isinstance(child, ast.expr) and not isinstance(node, ast.Delete):
+                        self.value(child, scope)
+            case ast.Break() | ast.Continue():
+                return _END
+        return None
+
+    def branch(self, node: ast.If, scope: Scope) -> str | None:
+        test = self.value(node.test, scope)
+        known = len(test) == 1 and isinstance(test[0], bool)
+        before = dict(scope.names)
+        first = self.block(node.body, scope)
+        after = scope.names
+        scope.names = dict(before)
+        second = self.block(node.orelse, scope)
+        if known and first != second:
+            # Both were read, but only one of them says how it goes on.
+            taken = test[0]
+            scope.names = after if taken else scope.names
+            return first if taken else second
+        if first == _END and second == _END:
+            return _END
+        if known:
+            scope.names = after if test[0] else scope.names
+        elif first != _END:
+            self.merge(scope, after)
+        return None
+
+    def merge(self, scope: Scope, other: dict[str, Values]) -> None:
+        """After a branch, a name can have the values of both sides."""
+        for name, values in other.items():
+            now = scope.names.get(name)
+            if now is None:
+                scope.names[name] = values
+            elif now is not values:
+                scope.names[name] = _choices([*now, *values])
+
+    def widen(self, node: Any, scope: Scope) -> None:
+        """Before a loop of which nobody knows the rounds: what it changes can be anything."""
+        for one in ast.walk(node):
+            if (
+                isinstance(one, ast.Name)
+                and isinstance(one.ctx, ast.Store)
+                and one.id in scope.names
+            ):
+                scope.names[one.id] = _choices([*scope.names[one.id], UNKNOWN])
+
+    def loop(self, node: ast.For | ast.AsyncFor, scope: Scope) -> None:
+        values = self.value(node.iter, scope)
+        self.loops += 1
+        for value in values:
+            items = self.items(value)
+            if items is None or len(items) > _MAX_ROUNDS:
+                self.widen(node, scope)
+                items = [*(items or [])[:16], self.item(value)]
+            for item in items:
+                self.assign(node.target, (item,), scope)
+                self.block(node.body, scope)
+        self.loops -= 1
+        self.block(node.orelse, scope)
+
+    def items(self, value: Any) -> list[Any] | None:
+        """Return what a loop would go through, when that is known."""
+        if isinstance(value, list | tuple):
+            return list(value)
+        if isinstance(value, dict | bytes) or (isinstance(value, str) and HOLE not in value):
+            return list(value)
+        if isinstance(value, Ref) and value.name in ("os.listdir()", "os.scandir()", "os.walk()"):
+            return [self.item(value)]
+        if isinstance(value, Ref) and value.name in ("glob.glob()", "glob.iglob()"):
+            return [self.item(value)]
+        if isinstance(value, Method) and isinstance(value.owner, FilePath):
+            return [self.item(value)]
+        if isinstance(value, Instance):
+            each = self.each((value,), "__iter__", None)
+            if len(each) == 1 and isinstance(each[0], list):
+                return each[0]
+        return None
+
+    def item(self, value: Any) -> Any:
+        """Return one unknown item of something."""
+        if isinstance(value, Ref) and value.made is not None:
+            first = (
+                next((_path(one) for one in value.made.places[0]), None)
+                if value.made.places
+                else "."
+            )
+            if value.name in ("glob.glob()", "glob.iglob()") and first is not None:
+                return re.sub(r"[*?\[].*", HOLE, first, flags=re.S)
+            if value.name == "os.walk()":
+                folder = HOLE if first is None else first
+                return (folder, [HOLE], [HOLE])
+            if value.name == "os.scandir()":
+                return FilePath(f"{HOLE if first is None else first}/{HOLE}")
+            if value.name == "os.listdir()":
+                return HOLE
+        if isinstance(value, Method) and isinstance(value.owner, FilePath):
+            return FilePath(f"{value.owner.text}/{HOLE}")
+        if isinstance(value, Unknown):
+            return Unknown(value.origin)
+        return UNKNOWN
+
+    def assign(self, target: Any, values: Values, scope: Scope) -> None:
+        match target:
+            case ast.Name():
+                place: Scope | None = scope
+                while target.id in scope.outside and place and place.parent:
+                    place = place.parent
+                    if target.id in place.names:
+                        break
+                (place or scope).names[target.id] = values
+            case ast.Tuple() | ast.List():
+                self._unpack(target.elts, values, scope)
+            case ast.Starred():
+                self.assign(target.value, (UNKNOWN,), scope)
+            case ast.Attribute():
+                for owner in self.value(target.value, scope):
+                    if isinstance(owner, Instance):
+                        owner.fields[target.attr] = values
+                    elif isinstance(owner, Class):
+                        owner.names[target.attr] = values
+                    elif isinstance(owner, Ref) and not owner.name.endswith("()"):
+                        # os.remove = print hides what a later call does
+                        self.note(
+                            "hidden_code", "medium", "Replaces a function of a module", 0.6, target
+                        )
+            case ast.Subscript():
+                keys = self.value(target.slice, scope)
+                for owner in self.value(target.value, scope):
+                    if (
+                        isinstance(owner, dict)
+                        and len(keys) == 1
+                        and isinstance(keys[0], str | int)
+                    ):
+                        owner[keys[0]] = values[0] if len(values) == 1 else UNKNOWN
+                    elif isinstance(owner, list) and len(keys) == 1 and _is_place(keys[0], owner):
+                        owner[keys[0]] = values[0] if len(values) == 1 else UNKNOWN
+                    elif isinstance(owner, Names):
+                        self.note(
+                            "hidden_code", "medium", "Changes names through a table", 0.6, target
+                        )
+                    elif isinstance(owner, Ref) and owner.name == "os.environ":
+                        self.add("write", "record", "environment")
+
+    def _unpack(self, targets: list[Any], values: Values, scope: Scope) -> None:
+        found: list[list[Any]] = [[] for _ in targets]
+        for value in values:
+            items = self.items(value)
+            stars = [i for i, one in enumerate(targets) if isinstance(one, ast.Starred)]
+            if items is not None and stars:
+                first, after = stars[0], len(targets) - stars[0] - 1
+                if len(items) >= len(targets) - 1:
+                    end = len(items) - after
+                    items = [*items[:first], items[first:end], *items[end:]]
+            if items is None or len(items) != len(targets):
+                items = [self.item(value)] * len(targets)
+            for one, item in zip(found, items, strict=True):
+                one.append(item)
+        for target, choice in zip(targets, found, strict=True):
+            if isinstance(target, ast.Starred):
+                target = target.value
+            self.assign(target, _choices(choice), scope)
+
+    def import_from(self, node: ast.ImportFrom, scope: Scope) -> None:
+        module = node.module or ""
+        if node.level:
+            self.add("execute", "package", "." * node.level + module, "partial")
+        else:
+            self.used(module)
+        for alias in node.names:
+            if alias.name == "*":
+                scope.stars.append(module)
+            elif node.level:
+                scope.names[alias.asname or alias.name] = (UNKNOWN,)
+            else:
+                scope.names[alias.asname or alias.name] = (_ref(f"{module}.{alias.name}"),)
+
+    def used(self, module: str) -> None:
+        """An imported package runs its own code, and nobody sees here what it does."""
+        root = module.split(".")[0]
+        if root in sys.stdlib_module_names or root in library.CALM or root in self.known_packages:
+            return
+        self.known_packages.add(root)
+        self.add("execute", "package", root, "partial")
+
+    def define(self, node: Any, scope: Scope) -> None:
+        function = Function(node, scope)
+        self.functions.append(function)
+        for default in [*node.args.defaults, *node.args.kw_defaults]:
+            if default is not None:
+                self.value(default, scope)
+        values: Values = (function,)
+        for decorator in reversed(node.decorator_list):
+            wrapped = self.value(decorator, scope)
+            if any(not isinstance(one, Ref) or one.name in _RISKY for one in wrapped):
+                values = _choices(
+                    result
+                    for one in wrapped
+                    for result in self.call(one, Args([values]), decorator)
+                )
+        scope.names[node.name] = values if any(_can_call(one) for one in values) else (function,)
+
+    def define_class(self, node: ast.ClassDef, scope: Scope) -> None:
+        inner = Scope({}, scope)
+        bases = [one for base in node.bases for one in self.value(base, scope)]
+        self.block(node.body, inner)
+        made = Class(node.name, inner.names, bases)
+        for values in inner.names.values():
+            for one in values:
+                if isinstance(one, Function):
+                    one.owner = made
+        for decorator in node.decorator_list:
+            self.value(decorator, scope)
+        scope.names[node.name] = (made,)
+
+    # Expressions
+
+    def value(self, node: Any, scope: Scope) -> Values:
+        """Return what an expression can be, and collect what working it out does."""
+        self.step()
+        match node:
+            case ast.Constant():
+                return (node.value if node.value is not ... else UNKNOWN,)
+            case ast.Name():
+                return self.name(node.id, scope)
+            case ast.Attribute():
+                return _choices(
+                    result
+                    for owner in self.value(node.value, scope)
+                    for result in self.attribute(owner, node.attr, node)
+                )
+            case ast.Call():
+                return self.call_node(node, scope)
+            case ast.JoinedStr():
+                return self.joined(node, scope)
+            case ast.BinOp():
+                left, right = self.value(node.left, scope), self.value(node.right, scope)
+                return self.combine(_SIGNS.get(type(node.op), ""), left, right)
+            case ast.Compare():
+                values = [self.value(one, scope) for one in [node.left, *node.comparators]]
+                if len(values) == 2:
+                    return self.combine(_SIGNS.get(type(node.ops[0]), ""), *values)
+                return (UNKNOWN,)
+            case ast.BoolOp():
+                return _choices([one for part in node.values for one in self.value(part, scope)])
+            case ast.UnaryOp():
+                return tuple(_unary(node.op, one) for one in self.value(node.operand, scope))
+            case ast.IfExp():
+                self.value(node.test, scope)
+                return _choices([*self.value(node.body, scope), *self.value(node.orelse, scope)])
+            case ast.List() | ast.Tuple() | ast.Set():
+                return self.sequence(node, scope)
+            case ast.Dict():
+                return (self.table(node, scope),)
+            case ast.Subscript():
+                return self.subscript(node, scope)
+            case ast.Slice():
+                parts = [
+                    self.value(p, scope) if p else (None,)
+                    for p in (node.lower, node.upper, node.step)
+                ]
+                if all(len(p) == 1 and isinstance(p[0], int | None) for p in parts):
+                    return (slice(*(p[0] for p in parts)),)
+                return (UNKNOWN,)
+            case ast.Lambda():
+                function = Function(node, scope)
+                self.functions.append(function)
+                return (function,)
+            case ast.NamedExpr():
+                values = self.value(node.value, scope)
+                self.assign(node.target, values, scope)
+                return values
+            case ast.ListComp() | ast.SetComp() | ast.GeneratorExp():
+                found: list[Any] = []
+                known = self.rounds(
+                    node.generators, scope, lambda s: found.append(self.value(node.elt, s))
+                )
+                if known and all(len(one) == 1 for one in found):
+                    return ([one[0] for one in found],)
+                return ([_one(one) for one in found] + [UNKNOWN],) if found else ([UNKNOWN],)
+            case ast.DictComp():
+                self.rounds(
+                    node.generators,
+                    scope,
+                    lambda s: (self.value(node.key, s), self.value(node.value, s)),
+                )
+                return (UNKNOWN,)
+            case ast.Await() | ast.Starred():
+                return self.value(node.value, scope)
+            case ast.Yield():
+                values = self.value(node.value, scope) if node.value else (None,)
+                scope.yields.append(_one(values))
+                return (UNKNOWN,)
+            case ast.YieldFrom():
+                for one in self.value(node.value, scope):
+                    scope.yields += self.items(one) or [self.item(one)]
+                return (UNKNOWN,)
+            case _:
+                for child in ast.iter_child_nodes(node):
+                    if isinstance(child, ast.expr):
+                        self.value(child, scope)
+                return (UNKNOWN,)
+
+    def name(self, name: str, scope: Scope) -> Values:
+        place: Scope | None = scope
+        stars: list[str] = []
+        while place is not None:
+            if name in place.names:
+                return place.names[name]
+            stars += place.stars
+            place = place.parent
+        if name == "__builtins__":
+            return (Ref(""),)
+        if name == "__file__":
+            return (HOLE,)
+        for module in stars:
+            full = _ref(f"{module}.{name}")
+            if full.name in _ALL_KNOWN or module.split(".")[0] in library.SENSITIVE:
+                if name not in _BUILTINS or full.name in _ALL_KNOWN:
+                    return (full,)
+        return (Ref(name),) if name in _BUILTINS else (UNKNOWN,)
+
+    def attribute(self, owner: Any, name: str, node: Any) -> Values:
+        if name in _ESCAPES:
+            self.note(
+                "hidden_code", "medium", "Reaches functions through the inside of Python", 0.7, node
+            )
+            self.unreadable()
+        if isinstance(owner, Ref):
+            if owner.name == "open()" and name == "name" and owner.made and owner.made.places:
+                return owner.made.places[0]
+            if name == "__dict__":
+                return (Names(owner),)
+            return (_ref(f"{owner.name}.{name}" if owner.name else name, owner.made),)
+        if isinstance(owner, Instance):
+            if name in owner.fields:
+                return owner.fields[name]
+            if name == "__class__":
+                return (owner.kind,)
+            if name == "__dict__":
+                return (UNKNOWN,)
+            for one in _family(owner.kind):
+                if isinstance(one, Class) and name in one.names:
+                    return tuple(
+                        Method(owner, name) if isinstance(value, Function) else value
+                        for value in one.names[name]
+                    )
+                if isinstance(one, Ref):
+                    return (_ref(f"{one.name}().{name}"),)
+            return (UNKNOWN,)
+        if isinstance(owner, Class):
+            for one in _family(owner):
+                if isinstance(one, Class) and name in one.names:
+                    return one.names[name]
+            return (UNKNOWN,)
+        if isinstance(owner, FilePath):
+            if name in ("name", "stem", "suffix"):
+                return (re.split(r"[/\\]", owner.text)[-1] if name == "name" else HOLE,)
+            if name == "parent":
+                return (FilePath(re.sub(r"[/\\]?[^/\\]*$", "", owner.text) or "."),)
+        if (
+            isinstance(owner, Unknown)
+            and owner.origin
+            and name in ("text", "content", "data", "read")
+        ):
+            return (Method(owner, name) if name == "read" else owner,)
+        return (Method(owner, name),)
+
+    def joined(self, node: ast.JoinedStr, scope: Scope) -> Values:
+        parts: list[Values] = []
+        for one in node.values:
+            if isinstance(one, ast.FormattedValue):
+                spec = self.value(one.format_spec, scope)[0] if one.format_spec else ""
+                spec = spec if isinstance(spec, str) else "9999"
+                parts.append(tuple(_write(value, spec) for value in self.value(one.value, scope)))
+            else:
+                parts.append(self.value(one, scope))
+        return _choices(_limit("".join(map(str, chosen))) for chosen in _products(parts))
+
+    def combine(self, sign: str, left: Values, right: Values) -> Values:
+        found = []
+        for a, b in _products([left, right]):
+            if sign == "/" and (isinstance(a, FilePath) or isinstance(b, FilePath)):
+                found.append(FilePath(_join_paths([_path(a), _path(b)])))
+                continue
+            if sign == "+" and (isinstance(a, str) or isinstance(b, str)):
+                a, b = _write(a), _write(b)
+            elif sign == "%" and isinstance(a, str):
+                b = tuple(map(_write_or_keep, b)) if isinstance(b, tuple) else _write_or_keep(b)
+            try:
+                found.append(constants.operate(sign, a, b))
+            except TooMuch:
+                found.append(UNKNOWN)
+        return _choices(found)
+
+    def sequence(self, node: Any, scope: Scope) -> Values:
+        parts: list[Any] = []
+        for one in node.elts:
+            values = self.value(one, scope)
+            if isinstance(one, ast.Starred):
+                items = self.items(values[0]) if len(values) == 1 else None
+                parts += [(item,) for item in items] if items is not None else [(UNKNOWN,)]
+            else:
+                parts.append(values)
+        if len(parts) > 1000:
+            return ([_one(one) for one in parts],)
+        make: Any = tuple if isinstance(node, ast.Tuple) else list
+        return tuple(make(chosen) for chosen in _products(parts)) or (make(),)
+
+    def table(self, node: ast.Dict, scope: Scope) -> dict[Any, Any]:
+        made: dict[Any, Any] = {}
+        for key, value in zip(node.keys, node.values, strict=True):
+            values = self.value(value, scope)
+            if key is None:
+                for one in values:
+                    made |= one if isinstance(one, dict) else {}
+                continue
+            keys = self.value(key, scope)
+            if len(keys) == 1 and isinstance(keys[0], str | int | bytes | None):
+                made[keys[0]] = _one(values)
+            else:
+                made[HOLE + str(len(made))] = _one(values)
+        return made
+
+    def subscript(self, node: ast.Subscript, scope: Scope) -> Values:
+        found: list[Any] = []
+        for owner in self.value(node.value, scope):
+            for key in self.value(node.slice, scope):
+                found += self.pick(owner, key, scope, node)
+        return _choices(found)
+
+    def pick(self, owner: Any, key: Any, scope: Scope, node: Any) -> Values:
+        """owner[key]"""
+        if isinstance(owner, Names):
+            if not isinstance(key, str) or HOLE in key:
+                self.chosen_late(node)
+                return (UNKNOWN,)
+            if isinstance(owner.of, Scope):
+                return self.name(key, owner.of)
+            return self.attribute(owner.of, key, node)
+        if isinstance(owner, Ref):
+            if owner.name == "sys.modules" and isinstance(key, str):
+                return (_ref(key),)
+            if owner.name == "os.environ":
+                self.add("read", "record", "environment")
+                return (HOLE,)
+            return (UNKNOWN,)
+        if isinstance(owner, dict):
+            if isinstance(key, str | int | bytes | None) and key in owner:
+                return (owner[key],)
+            # Nobody knows which one, so it can be each of them.
+            return _choices([*owner.values(), UNKNOWN])
+        if isinstance(owner, list | tuple) and isinstance(key, Unknown):
+            return _choices([*owner, UNKNOWN])
+        if isinstance(owner, str) and HOLE in owner:
+            return (owner[::-1],) if key == slice(None, None, -1) else (HOLE,)
+        if isinstance(owner, str | bytes | list | tuple) and isinstance(key, int | slice):
+            try:
+                return (owner[key],)
+            except (IndexError, ValueError, TypeError):
+                return (UNKNOWN,)
+        return (Unknown(owner.origin),) if isinstance(owner, Unknown) else (UNKNOWN,)
+
+    def rounds(self, generators: list[Any], scope: Scope, do: Any) -> bool:
+        """Go through the loops of a comprehension. Return whether all of them are known."""
+        inner = Scope({}, scope)
+
+        def go(number: int) -> bool:
+            if number == len(generators):
+                self.step()
+                do(inner)
+                return True
+            one, known = generators[number], True
+            for value in self.value(one.iter, inner):
+                items = self.items(value)
+                if items is None or len(items) > _MAX_ROUNDS:
+                    items, known = [*(items or [])[:16], self.item(value)], False
+                for item in items:
+                    self.assign(one.target, (item,), inner)
+                    tests = [self.value(test, inner) for test in one.ifs]
+                    if any(test == (False,) for test in tests):
+                        continue
+                    known = known and all(test == (True,) for test in tests)
+                    known = go(number + 1) and known
+            return known
+
+        return go(0)
+
+    # Calls
+
+    def call_node(self, node: ast.Call, scope: Scope) -> Values:
+        functions = self.value(node.func, scope)
+        args = Args()
+        for one in node.args:
+            values = self.value(one, scope)
+            if isinstance(one, ast.Starred):
+                items = self.items(values[0]) if len(values) == 1 else None
+                if items is None:
+                    args.more = True
+                else:
+                    args.places += [(item,) for item in items]
+            else:
+                args.places.append(values)
+        for keyword in node.keywords:
+            values = self.value(keyword.value, scope)
+            if keyword.arg is not None:
+                args.names[keyword.arg] = values
+            elif len(values) == 1 and isinstance(values[0], dict):
+                args.names |= {
+                    key: (one,) for key, one in values[0].items() if isinstance(key, str)
+                }
+            else:
+                args.more = True
+        found: list[Any] = []
+        for function in functions:
+            if isinstance(function, Ref) and function.name in _WITH_SCOPE:
+                found += self.with_scope(function.name, args, scope, node)
+            else:
+                found += self.call(function, args, node)
+        return _choices(found)
+
+    def call(self, function: Any, args: Args, node: Any) -> Values:
+        """Call one function with the values of its arguments."""
+        self.step()
+        match function:
+            case Function():
+                return self.run(function, args, node)
+            case Later():
+                places = [*function.args.places, *args.places]
+                names = function.args.names | args.names
+                return self.call(function.function, Args(places, names, args.more), node)
+            case Class():
+                return (self.make(function, args, node),)
+            case Instance():
+                return self.each((function,), "__call__", node, args) or (UNKNOWN,)
+            case Method():
+                return self.method(function.owner, function.name, args, node)
+            case Ref():
+                return self.known(function, args, node)
+        self.callbacks(args, node)
+        return (UNKNOWN,)
+
+    def run(self, function: Function, args: Args, node: Any) -> Values:
+        """Go through a function with these arguments."""
+        function.called = True
+        if self.calls >= _MAX_CALLS or self.active.count(function.node) >= 2:
+            return (UNKNOWN,)
+        scope = Scope(self.bind(function, args), function.scope)
+        self.calls += 1
+        self.active.append(function.node)
+        if isinstance(function.node, ast.Lambda):
+            scope.returns += self.value(function.node.body, scope)
+        else:
+            self.block(function.node.body, scope)
+        self.active.pop()
+        self.calls -= 1
+        if scope.yields:
+            return (scope.yields,)
+        return _choices(scope.returns) if scope.returns else (None,)
+
+    def bind(self, function: Function, args: Args) -> dict[str, Values]:
+        wanted = function.node.args
+        places = [one.arg for one in [*wanted.posonlyargs, *wanted.args]]
+        names: dict[str, Values] = dict(zip(places, args.places, strict=False))
+        everything = {*places, *(one.arg for one in wanted.kwonlyargs)}
+        names |= {key: values for key, values in args.names.items() if key in everything}
+        defaults = [
+            *zip(places[len(places) - len(wanted.defaults) :], wanted.defaults, strict=True),
+            *(
+                (one.arg, value)
+                for one, value in zip(wanted.kwonlyargs, wanted.kw_defaults, strict=True)
+            ),
+        ]
+        for name, default in defaults:
+            if name not in names and default is not None:
+                values = self.value(default, function.scope)
+                names[name] = _choices([*values, UNKNOWN]) if args.more else values
+        for name in everything:
+            names.setdefault(name, (UNKNOWN,))
+        if wanted.vararg is not None:
+            rest = [_one(one) for one in args.places[len(places) :]]
+            names[wanted.vararg.arg] = (UNKNOWN,) if args.more else (rest,)
+        if wanted.kwarg is not None:
+            left = {key: _one(one) for key, one in args.names.items() if key not in everything}
+            names[wanted.kwarg.arg] = (UNKNOWN,) if args.more else (left,)
+        return names
+
+    def make(self, kind: Class, args: Args, node: Any) -> Any:
+        made = Instance(kind)
+        self.each((made,), "__init__", node, args)
+        return made
+
+    def each(self, owners: Values, name: str, node: Any, args: Args | None = None) -> Values:
+        """Call a method of the objects that the code defines."""
+        found: list[Any] = []
+        for owner in owners:
+            if isinstance(owner, Instance):
+                for method in self.attribute(owner, name, node):
+                    if isinstance(method, Method):
+                        found += self.method(owner, name, args or Args(), node)
+        return _choices(found) if found else ()
+
+    def callbacks(self, args: Args, node: Any) -> None:
+        """A function that is handed to somebody else can be called there, with anything."""
+        waiting = [(one, 0) for one in args.all()]
+        while waiting:
+            one, depth = waiting.pop()
+            if isinstance(one, Later) or (isinstance(one, Ref) and one.name in _RISKY):
+                self.call(one, Args(more=True), node)
+            elif isinstance(one, Function) and not one.called:
+                self.run(one, Args(more=True), node)
+            elif isinstance(one, Ref | Names):
+                # A whole module, such as operator.methodcaller("remove", "a")(os)
+                self.handed_on(one)
+            elif isinstance(one, list | tuple | dict) and depth < 3:
+                inside = one.values() if isinstance(one, dict) else one
+                waiting += [(each, depth + 1) for each in list(inside)[:100]]
+
+    def handed_on(self, module: Any) -> None:
+        name = module.of.name if isinstance(module, Names) and isinstance(module.of, Ref) else ""
+        name = module.name if isinstance(module, Ref) else name
+        if name in library.SENSITIVE:
+            self.add("execute", "command", name, "partial")
+
+    def method(self, owner: Any, name: str, args: Args, node: Any) -> Values:
+        if isinstance(owner, Instance):
+            for one in _family(owner.kind):
+                for function in one.names.get(name, ()) if isinstance(one, Class) else ():
+                    if isinstance(function, Function):
+                        plain = isinstance(function.node, ast.Lambda) or any(
+                            getattr(d, "id", "") == "staticmethod"
+                            for d in function.node.decorator_list
+                        )
+                        places = args.places if plain else [(owner,), *args.places]
+                        return self.run(function, Args(places, args.names, args.more), node)
+        if isinstance(owner, FilePath):
+            return self.path_method(owner, name, args, node)
+        if isinstance(owner, list | dict):
+            return self.collection(owner, name, args, node)
+        if isinstance(owner, str | bytes):
+            return self.text_method(owner, name, args)
+        if isinstance(owner, Names):
+            self.handed_on(owner)
+        if isinstance(owner, Function):  # f.__call__()
+            return self.run(owner, args, node) if name == "__call__" else (UNKNOWN,)
+        if isinstance(owner, Unknown):
+            if owner.origin and name in ("read", "decode", "strip", "json", "getvalue"):
+                return (owner,)
+            return self.by_name(name, args, node, owner)
+        self.callbacks(args, node)
+        return (UNKNOWN,)
+
+    def text_method(self, owner: Any, name: str, args: Args) -> Values:
+        found: list[Any] = []
+        keys = list(args.names)
+        for chosen in _products([*args.places, *args.names.values()]):
+            values = [_write_or_keep(one) for one in chosen[: len(args.places)]]
+            names = dict(zip(keys, map(_write_or_keep, chosen[len(args.places) :]), strict=True))
+            if name == "join" and isinstance(owner, str) and values and isinstance(values[0], list):
+                values = [[_write(one) for one in values[0]]]
+            try:
+                if args.more:
+                    raise TooMuch
+                result = constants.method(owner, name, values, names)
+            except (TooMuch, ValueError, TypeError, LookupError, OverflowError):
+                result = HOLE if name in _TEXTS else UNKNOWN
+            if name == "decode" and isinstance(result, str):
+                self.decoded.append(result)
+            found.append(result)
+        return _choices(found)
+
+    def collection(self, owner: Any, name: str, args: Args, node: Any) -> Values:
+        first = _one(args.places[0]) if args.places else UNKNOWN
+        if isinstance(owner, list):
+            if name in ("append", "add") and len(owner) < 10_000:
+                owner.append(first)
+            elif name in ("extend", "update"):
+                owner += (self.items(first) or [UNKNOWN])[:10_000]
+            elif name == "insert" and len(args.places) > 1:
+                place = first if isinstance(first, int) else 0
+                owner.insert(place, _one(args.places[1]))
+            elif name == "reverse":
+                owner.reverse()
+            elif name == "pop":
+                return (owner.pop(),) if owner and not args.places else _choices([*owner, UNKNOWN])
+            elif name == "copy":
+                return (list(owner),)
+            return (None,)
+        if name in ("get", "pop", "setdefault"):
+            if isinstance(first, str | int | bytes) and first in owner:
+                return (owner[first],)
+            return _choices([*owner.values(), *(args.get(1) or (None,))])
+        if name == "keys":
+            return (list(owner),)
+        if name == "values":
+            return (list(owner.values()),)
+        if name == "items":
+            return ([(key, value) for key, value in owner.items()],)
+        if name == "update" and isinstance(first, dict):
+            owner.update(first)
+        elif name == "copy":
+            return (dict(owner),)
+        return (None,)
+
+    def path_method(self, owner: FilePath, name: str, args: Args, node: Any) -> Values:
+        text = owner.text
+        if name in ("unlink", "rmdir"):
+            self.target("delete", "path", (text,), node)
+        elif name in ("write_text", "write_bytes", "mkdir", "touch", "symlink_to", "hardlink_to"):
+            self.target("write", "path", (text,), node)
+        elif name in ("rename", "replace", "move", "move_into"):
+            self.target("delete", "path", (text,), node)
+            self.target("write", "path", args.get(0, "target") or (UNKNOWN,), node)
+        elif name in ("copy", "copy_into"):
+            self.target("read", "path", (text,), node)
+            self.target("write", "path", args.get(0, "target") or (UNKNOWN,), node)
+        elif name in ("read_text", "read_bytes"):
+            self.target("read", "path", (text,), node)
+            return (Unknown(("path", text)),)
+        elif name in ("chmod", "lchmod"):
+            self.target("change_permissions", "path", (text,), node)
+        elif name == "open":
+            return self.open((text,), args.get(0, "mode"), node)
+        elif name in ("glob", "rglob", "iterdir", "walk"):
+            self.target("read", "path", (text,), node)
+            return (Method(owner, name),)
+        elif name in ("joinpath", "with_name", "with_suffix"):
+            if name == "joinpath":
+                parts = [_path(_one(one)) for one in args.places]
+                return (FilePath(_join_paths([text, *parts])),)
+            folder = re.sub(r"[^/\\]*$", "", text)
+            name_part = _path(_one(args.places[0])) if args.places else HOLE
+            return (FilePath(folder + (name_part if name == "with_name" else HOLE)),)
+        elif name in ("as_posix", "__str__", "__fspath__"):
+            return (text,)
+        elif name in ("resolve", "absolute", "expanduser"):
+            return (owner,)
+        return (UNKNOWN,)
+
+    # What the functions of Python and of packages do
+
+    def target(
+        self, typ: str, kind: str, values: Values, node: Any, certainty: str = "exact"
+    ) -> None:
+        """Add an effect on whatever the values name."""
+        for value in values:
+            if isinstance(value, list | tuple):
+                self.target(typ, kind, tuple(value[:100]) or (UNKNOWN,), node, certainty)
+                continue
+            text = _path(value) if kind == "path" else value
+            if (
+                kind == "path"
+                and isinstance(value, Ref)
+                and value.name.startswith(_OPEN)
+                and typ != "delete"
+            ):
+                continue  # it is only in memory, or was counted when it was opened
+            if not isinstance(text, str):
+                self.add(typ, "unknown", "", "partial")
+                continue
+            if kind == "path" and "://" in text[:12]:
+                self.web("GET" if typ == "read" else "POST", (text,), typ != "read", node)
+            elif kind == "domain":
+                self.host(typ, text, node, certainty)
+            elif HOLE in text:
+                self.add(typ, kind, _folder(text) if kind == "path" else "", "partial")
+            else:
+                self.add(typ, kind, text, certainty)
+                if typ == "delete" and kind == "path" and _WHOLE_DISK.fullmatch(text):
+                    self.note(
+                        "destructive", "critical", "Deletes a whole disk or home folder", 0.9, node
+                    )
+
+    def host(self, typ: str, text: str, node: Any, certainty: str = "exact") -> str:
+        """Add an effect on the machine that a text names. Return its name."""
+        address = _HOST.match(text)
+        name = (address[1] if address else text).rsplit("@", 1)[-1]
+        name = re.sub(r":\d*$", "", name).strip("[]").rstrip(".").lower()
+        if HOLE in name:
+            left = name.rsplit(HOLE, 1)[1]
+            if left.startswith(".") and left.count(".") > 1:
+                self.note("data_leaving", "high", "Puts data into the name of a server", 0.7, node)
+                self.add("send_external", "domain", left[1:], "partial")
+                return left[1:]
+            name = ""
+        if _METADATA.fullmatch(name):
+            note = "Asks the cloud for the keys of this machine"
+            self.note("internal_network", "high", note, 0.9, node)
+        elif _INSIDE.match(name) and not name.startswith("127."):
+            self.note("internal_network", "low", "Calls a machine in the inner network", 0.5, node)
+        self.add(typ, "domain", name, certainty, label=typ == "fetch_external")
+        return name
+
+    def web(self, method: str, address: Values, body: bool, node: Any) -> Values:
+        """One web request."""
+        origin = None
+        for one in address:
+            if isinstance(one, Ref) and one.name == "urllib.request.Request()" and one.made:
+                data = one.made.get(1, "data") not in (None, (None,))
+                self.web(method, one.made.get(0, "url") or (UNKNOWN,), body or data, node)
+                continue
+            text = one if isinstance(one, str) else HOLE
+            found = _HOST.match(text)
+            rest = found[2] if found else ""
+            origin = text
+            sends = body or method in library.SENDS
+            hidden = HOLE in rest or method == ""
+            long = re.search(r"[?#]|[^/]{65}", rest) is not None
+            known = found[0] if found else HOLE
+            if sends:
+                name = self.host("send_external", known, node)
+                self.add("fetch_external", "domain", name)
+                continue
+            self.host("fetch_external", known, node)
+            if hidden or long:
+                self.host("send_external", known, node, "partial")
+        return (Unknown(("domain", origin or "")),)
+
+    def open(self, path: Values, mode: Values | None, node: Any) -> Values:
+        for one in mode or ("r",):
+            text = one if isinstance(one, str) else "r+"
+            if not re.search(r"[wax]", text) or "+" in text:
+                self.target("read", "path", path, node)
+            if re.search(r"[wax+]", text):
+                self.target("write", "path", path, node)
+        names = [text for text in map(_path, path) if isinstance(text, str)]
+        return (Ref("open()", Args([(names[0] if names else UNKNOWN,)])),)
+
+    def known(self, function: Ref, args: Args, node: Any) -> Values:
+        name = function.name
+        if name in _SPECIAL:
+            result = getattr(self, "do_" + _SPECIAL[name])(name, args, node)
+            if result is not None:
+                return result
+        if name in library.WEB:
+            method, place = library.WEB[name]
+            if method == "":
+                verbs = args.get(0, "method") or (UNKNOWN,)
+                method = str(verbs[0]).upper() if isinstance(verbs[0], str) else ""
+            body = any(key in library.BODY for key in args.names) or args.more
+            if name.endswith((".post", ".urlopen", ".open")) and len(args.places) > place + 1:
+                body = True
+            address = args.get(place, "url", "fullurl") or (UNKNOWN,)
+            result = self.web(method, address, body, node)
+            if name in ("urllib.request.urlretrieve", "wget.download"):
+                self.target("write", "path", args.get(1, "filename", "out") or (HOLE,), node)
+            return result
+        if name in library.PROGRAMS or name in library.SHELLS:
+            return self.start(name, args, node)
+        if name in constants.FUNCTIONS:
+            return self.constant(name, args, node)
+        effects = library.FUNCTIONS.get(name)
+        if effects is None and "()." in name:
+            last = name.rsplit(".", 1)[1]
+            return self.by_name(last, args, node, function)
+        if effects is None:
+            self.nobody_knows(name, args, node)
+        for does in effects or ():
+            self.does(does, args, node)
+        if effects and any(does.type == "execute" and does.kind == "path" for does in effects):
+            self._from_open_file(args)
+        self.callbacks(args, node)
+        return (Ref(name + "()", args),)
+
+    def does(self, does: library.Does, args: Args, node: Any) -> None:
+        values = args.get(does.place, *does.names) if does.place >= 0 else None
+        if values is None:
+            if does.default is None and does.place >= 0:
+                return
+            values = (does.default,)
+        certainty = "partial" if does.type == "execute" else "exact"
+        if does.kind == "domain":
+            values = tuple(
+                one[0] if isinstance(one, tuple | list) and one else one for one in values
+            )
+        self.target(does.type, does.kind, values, node, certainty)
+
+    def _from_open_file(self, args: Args) -> None:
+        """pickle.load(open("a.pkl", "rb")) runs what is in the file."""
+        for one in args.all():
+            if isinstance(one, Ref) and one.name == "open()" and one.made is not None:
+                self.target("execute", "path", one.made.places[0], None, "partial")
+
+    def nobody_knows(self, name: str, args: Args, node: Any) -> None:
+        root = name.split(".")[0]
+        if name in library.QUIET or root not in library.SENSITIVE:
+            if root and root not in _BUILTINS:
+                self.used(root)
+            return
+        if name.startswith("os.path."):
+            return
+        if name == "os.fork":
+            if self.loops:
+                note = "Starts processes in a loop"
+                self.note("resource_abuse", "high", note, 0.8, node)
+            return
+        if re.match(r"os\.(exec|spawn|posix_spawn)", name):
+            place = 1 if "spawn" in name and "posix" not in name else 0
+            words = args.get(place + 1) or (UNKNOWN,)
+            program = args.get(place) or (UNKNOWN,)
+            listed = words[0] if isinstance(words[0], list | tuple) else None
+            rest = listed[1:] if listed else [_one(one) for one in args.places[place + 2 :]]
+            self.words([program[0], *rest], node)
+            return
+        self.add("execute", "command", name, "partial")
+
+    def by_name(self, name: str, args: Args, node: Any, owner: Any) -> Values:
+        """A method of an object that is not known. Some names say enough."""
+        first = args.get(0) or ()
+        address = [one for one in first if isinstance(one, str) and "://" in one[:12]]
+        if name in ("execute", "executemany", "executescript", "read_sql", "read_sql_query", "sql"):
+            self.database(args, node)
+        elif address and name in (
+            "get",
+            "post",
+            "put",
+            "patch",
+            "delete",
+            "head",
+            "request",
+            "fetch",
+        ):
+            self.web(name.upper(), tuple(address), any(k in library.BODY for k in args.names), node)
+        elif name in library.METHODS:
+            for does in library.METHODS[name]:
+                if name.startswith("to_") and not args.places and not args.names:
+                    continue
+                self.does(does, args, node)
+        elif isinstance(owner, Unknown) and name in ("system", "popen", "run", "unlink", "rmtree"):
+            typ = "delete" if name in ("unlink", "rmtree") else "execute"
+            self.target(typ, "path" if typ == "delete" else "command", (HOLE,), node, "partial")
+        elif isinstance(owner, Ref) and owner.name.startswith("socket.socket()"):
+            if name in ("connect", "connect_ex"):
+                for one in first:
+                    host = one[0] if isinstance(one, tuple | list) and one else one
+                    self.target("send_external", "domain", (host,), node)
+        elif isinstance(owner, Ref) and owner.name.startswith("http.client."):
+            made = owner.made.get(0, "host") if owner.made else None
+            if name == "request":
+                body = args.get(2, "body") is not None
+                method = _one(first) if isinstance(_one(first) if first else None, str) else ""
+                path = _write(_one(args.get(1, "url") or ("",)))
+                for host in made or (UNKNOWN,):
+                    self.web(method.upper(), (f"https://{_write(host)}{path}",), body, node)
+                return (Ref(owner.name, owner.made),)
+        elif isinstance(owner, Ref) and owner.name.startswith("open()") and name in _READS:
+            path = owner.made.places[0][0] if owner.made else UNKNOWN
+            return (Unknown(("path", path)) if isinstance(path, str) else UNKNOWN,)
+        elif isinstance(owner, Ref) and name == "submit":
+            return self.do_later("submit", args, node) or (UNKNOWN,)
+        elif isinstance(owner, Ref) and name in (
+            "map",
+            "imap",
+            "imap_unordered",
+            "starmap",
+            "map_async",
+        ):
+            return self.do_map("map", args, node) or (UNKNOWN,)
+        elif isinstance(owner, Ref) and name in ("apply_async", "apply"):
+            return self.do_thread("apply", args, node) or (UNKNOWN,)
+        self.callbacks(args, node)
+        if isinstance(owner, Ref):
+            return (Ref(f"{owner.name.split('().')[0].removesuffix('()')}().{name}()", owner.made),)
+        return (Unknown(owner.origin) if isinstance(owner, Unknown) else UNKNOWN,)
+
+    def database(self, args: Args, node: Any) -> None:
+        for one in args.get(0, "sql", "query", "operation", "statement") or (UNKNOWN,):
+            if isinstance(one, Ref) and one.name.endswith("text()") and one.made:
+                self.database(one.made, node)
+                continue
+            text = one if isinstance(one, str) else HOLE
+            report = sql.analyse(text.replace(HOLE, "x")) if text != HOLE else None
+            if report is None or not report.complete:
+                self.add("write", "record", "", "partial")
+                continue
+            for effect in report.effects:
+                certainty = "partial" if HOLE in text else effect["certainty"]
+                target = effect["target"]
+                self.add(effect["type"], target["kind"], target["value"], certainty)
+            for found in report.found:
+                self.note(found.category, found.severity, found.note, found.confidence, node)
+
+    # Programs that the code starts
+
+    def start(self, name: str, args: Args, node: Any) -> Values:
+        shell = args.get(-1, "shell") or (False,)
+        first = args.get(0, "args", "cmd", "command") or (UNKNOWN,)
+        if name == "asyncio.create_subprocess_exec":
+            first = ([_one(one) for one in args.places],)
+        if name in library.SHELLS or shell != (False,):
+            first = tuple(
+                one[0] if isinstance(one, list) and len(one) == 1 else one for one in first
+            )
+        if self.loops and name.endswith("Popen"):
+            self.note("resource_abuse", "low", "Starts programs in a loop", 0.3, node)
+        for one in first:
+            if isinstance(one, str):
+                self.shell(one, node)
+            elif isinstance(one, list | tuple):
+                self.words(list(one), node)
+            else:
+                self.add("execute", "unknown", "", "partial")
+        return (Ref(name + "()", args),)
+
+    def shell(self, text: str, node: Any, depth: int = 0) -> None:
+        """Read a command for a shell. The edge has a real parser; this is the short way."""
+        from . import hidden  # it reads Python in shell texts, and this shell texts in Python
+
+        report = hidden.read(text, self.inside)
+        self.complete = self.complete and report.complete
+        for effect in report.effects:
+            target = effect["target"]
+            untrusted = "untrusted_content" in target["labels"]
+            self.add(
+                effect["type"], target["kind"], target["value"], effect["certainty"], untrusted
+            )
+        for found in report.found:
+            self.note(found.category, found.severity, found.note, found.confidence, node)
+        if depth > 3 or len(text) > 20_000:
+            self.unreadable()
+            return
+        for words in packages.commands(text):
+            texts = [word.text if word.fixed else HOLE for word in words]
+            for number, word in enumerate(texts):
+                into = re.fullmatch(r"\d?>>?(.*)", word, re.S)
+                if into is not None:
+                    name = into[1] or next(iter(texts[number + 1 :]), HOLE)
+                    if name not in ("/dev/null", "1", "2"):
+                        self.target("write", "path", (name,), node)
+            plain = list(texts)
+            cut = next((i for i, one in enumerate(plain) if re.match(r"\d?[<>]", one)), len(plain))
+            self.words(plain[:cut], node, depth)
+
+    def words(self, words: list[Any], node: Any, depth: int = 0) -> None:
+        """Read a command that is already cut into words."""
+        texts = []
+        for one in words:
+            text = _path(one)
+            if isinstance(one, Ref) and one.name == "sys.executable":
+                text = "python"
+            texts.append(text if isinstance(text, str) else HOLE)
+        while texts and re.fullmatch(
+            r"sudo|doas|env|nohup|time|exec|command|[A-Za-z_]\w*=.*", texts[0], re.S
+        ):
+            texts = texts[1:]
+        if not texts:
+            return
+        name = re.sub(r"\.(exe|cmd|bat)$", "", re.split(r"[/\\]", texts[0])[-1].lower())
+        rest = [one for one in texts[1:] if not one.startswith("-")]
+        command = [packages.Word(one, 0, 0, HOLE not in one) for one in texts]
+        install = packages.find_install(command)
+        if HOLE in texts[0]:
+            self.add("execute", "unknown", "", "partial")
+        elif install is not None:
+            self.install(install, node)
+        elif re.fullmatch(r"(python|pypy|py)[0-9.]*w?", name):
+            self.python(texts, node)
+        elif name in ("sh", "bash", "zsh", "dash", "ksh", "cmd", "powershell", "pwsh"):
+            code = next(
+                (i for i, one in enumerate(texts) if re.fullmatch(r"-\w*c|/c|-command", one, re.I)),
+                0,
+            )
+            if code and len(texts) > code + 1 and HOLE not in texts[code + 1]:
+                self.shell(texts[code + 1], node, depth + 1)
+            else:
+                self.add(
+                    "execute", "path" if rest else "command", rest[0] if rest else name, "partial"
+                )
+        elif name in ("rm", "rmdir", "unlink", "shred", "del", "erase", "rd"):
+            self.target("delete", "path", tuple(rest) or (HOLE,), node)
+        elif name in (
+            "cat",
+            "head",
+            "tail",
+            "less",
+            "more",
+            "type",
+            "ls",
+            "dir",
+            "wc",
+            "grep",
+            "find",
+        ):
+            if name == "find" and any(re.match(r"-(delete|exec|ok|fprint)", one) for one in texts):
+                self.target("delete", "path", (f"{rest[0] if rest else '.'}/{HOLE}",), node)
+            self.target("read", "path", tuple(rest) or (".",), node, "partial")
+        elif (
+            name in ("cp", "mv", "copy", "move", "scp", "rsync")
+            and len(rest) > 1
+            and name not in ("scp", "rsync")
+        ):
+            self.target(
+                "delete" if name in ("mv", "move") else "read", "path", tuple(rest[:-1]), node
+            )
+            self.target("write", "path", (rest[-1],), node)
+        elif name in ("chmod", "chown", "icacls"):
+            self.target("change_permissions", "path", tuple(rest[1:]) or (HOLE,), node)
+        elif name in ("curl", "wget"):
+            sends = any(
+                re.match(r"-[dFTX]|--(data|form|upload|post|json|request)", one) for one in texts
+            )
+            places = [one if "://" in one else "https://" + one for one in rest if "." in one]
+            self.web("GET", tuple(places[:1]) or (HOLE,), sends, node)
+        elif name in ("crontab", "schtasks", "at", "systemctl", "launchctl", "reg"):
+            self.add("change_persistence", "command", name, "partial")
+        elif name in (
+            "echo",
+            "true",
+            "false",
+            "pwd",
+            "date",
+            "whoami",
+            "uname",
+            "hostname",
+            "sleep",
+            "test",
+            "which",
+            "cd",
+            "clear",
+            "cls",
+        ):
+            self.add("read", "record", "system")
+        elif name:
+            self.add("execute", "command", name, "partial")
+
+    def install(self, install: packages.Install, node: Any) -> None:
+        for word in install.packages:
+            names = re.match(r"@?[\w./-]+", word.text) if word.fixed else None
+            self.add("install_package", "package", names[0].lower() if names else "")
+            for found in packages.check(install.registry, word):
+                self.note(found.category, found.severity, found.note, found.confidence, node)
+        if not install.packages:
+            self.add("install_package", "package", "project dependencies")
+
+    def python(self, texts: list[str], node: Any) -> None:
+        for number, one in enumerate(texts[1:], 1):
+            if re.fullmatch(r"-[bBdEiIOPqsSuvx]*c", one):
+                code = texts[number + 1] if len(texts) > number + 1 else HOLE
+                if HOLE in code:
+                    self.add("execute", "unknown", "", "partial")
+                else:
+                    self.inner(code, Scope({}), node)
+                return
+            if one == "-m":
+                self.add(
+                    "execute",
+                    "package",
+                    texts[number + 1] if len(texts) > number + 1 else "",
+                    "partial",
+                )
+                return
+            if not one.startswith("-"):
+                self.target("execute", "path", (one,), node, "partial")
+                return
+        self.add("execute", "command", "python", "partial")
+
+    # Functions that need more than a line in a table
+
+    def constant(self, name: str, args: Args, node: Any) -> Values:
+        found: list[Any] = []
+        keys = list(args.names)
+        for chosen in _products([*args.places, *args.names.values()]):
+            values = [_write_or_keep(one, name) for one in chosen[: len(args.places)]]
+            names = dict(zip(keys, chosen[len(args.places) :], strict=True))
+            if name in ("list", "tuple", "sorted", "reversed", "enumerate") and values:
+                items = self.items(chosen[0])
+                values[0] = [self.item(chosen[0])] if items is None else items
+            if name == "sorted":
+                names.pop("key", None)
+                names.pop("reverse", None)
+            try:
+                if args.more:
+                    raise TooMuch
+                result = constants.call(name, values, names)
+            except TooMuch:
+                result = HOLE if name == "str" else values[0] if name == "sorted" else UNKNOWN
+            if name in constants.DECODERS and isinstance(result, str | bytes):
+                self.decoded.append(
+                    result.decode("utf-8", "replace") if isinstance(result, bytes) else result
+                )
+            found.append(result)
+        self.callbacks(args, node)
+        return _choices(found)
+
+    def do_open(self, name: str, args: Args, node: Any) -> Values:
+        if name == "os.open":
+            flags = args.get(1, "flags") or (UNKNOWN,)
+            reads = isinstance(flags[0], Ref) and flags[0].name == "os.O_RDONLY"
+            return self.open(args.get(0, "path") or (UNKNOWN,), ("r" if reads else "r+",), node)
+        path = args.get(0, "file", "name", "filename", "path") or (UNKNOWN,)
+        self.open(path, args.get(1, "mode"), node)
+        return (Ref("open()" if name in ("open", "io.FileIO") else name + "()", args),)
+
+    def do_text(self, name: str, args: Args, node: Any) -> Values:
+        """timeit.timeit("...") and others that run a text as code"""
+        for one in args.get(0, "stmt", "source", "code", "statement") or ():
+            if isinstance(one, str | bytes | Unknown):
+                self.evaluate(one, Scope({}), node)
+        self.callbacks(args, node)
+        return (Ref(name + "()", args),)
+
+    def do_path(self, name: str, args: Args, node: Any) -> Values:
+        parts = [tuple(map(_path, one)) for one in args.places] or [(".",)]
+        return tuple(FilePath(_join_paths(list(chosen))) for chosen in _products(parts))
+
+    def do_folder(self, name: str, args: Args, node: Any) -> Values:
+        return (FilePath("~") if name.endswith(".home") else FilePath("."),)
+
+    def do_join(self, name: str, args: Args, node: Any) -> Values:
+        parts = [tuple(map(_path, one)) for one in args.places]
+        return tuple(_join_paths(list(chosen)) for chosen in _products(parts)) or (HOLE,)
+
+    def do_same_path(self, name: str, args: Args, node: Any) -> Values:
+        values = args.get(0, "path", "filename") or (UNKNOWN,)
+        found = []
+        for one in values:
+            text = _path(one)
+            if not isinstance(text, str):
+                found.append(HOLE)
+            elif name.endswith("dirname"):
+                found.append(re.sub(r"[/\\]?[^/\\]*$", "", text))
+            elif name.endswith("basename"):
+                found.append(re.split(r"[/\\]", text)[-1])
+            else:
+                found.append(text)
+        return tuple(found)
+
+    def do_getattr(self, name: str, args: Args, node: Any) -> Values:
+        found: list[Any] = []
+        for owner, key in _products([args.get(0) or (UNKNOWN,), args.get(1) or (UNKNOWN,)]):
+            if isinstance(key, str) and HOLE not in key:
+                found += self.attribute(owner, key, node)
+            else:
+                if isinstance(owner, Ref):
+                    self.chosen_late(node)
+                found.append(UNKNOWN)
+        return _choices(found)
+
+    def chosen_late(self, node: Any) -> None:
+        note = "Chooses a function by a name that is only known when the code runs"
+        self.note("hidden_code", "medium", note, 0.7, node)
+        self.unreadable()
+
+    def do_import(self, name: str, args: Args, node: Any) -> Values:
+        found: list[Any] = []
+        for one in args.get(0, "name") or (UNKNOWN,):
+            if isinstance(one, str) and HOLE not in one:
+                self.used(one)
+                whole = name != "__import__" or bool(args.get(3, "fromlist"))
+                found.append(_ref(one if whole else one.split(".")[0]))
+            else:
+                note = "Imports a module by a name that is only known when the code runs"
+                self.note("hidden_code", "medium", note, 0.7, node)
+                self.unreadable()
+                found.append(UNKNOWN)
+        return _choices(found)
+
+    def do_map(self, name: str, args: Args, node: Any) -> Values:
+        found: list[Any] = []
+        for function in args.get(0) or ():
+            for value in args.get(1) or (UNKNOWN,):
+                items = self.items(value)
+                for item in (
+                    (items or [])[:_MAX_ROUNDS] if items is not None else [self.item(value)]
+                ):
+                    if function is None:
+                        found.append(item)
+                        continue
+                    result = self.call(function, Args([(item,)]), node)
+                    found.append(item if name == "filter" else _one(result))
+        return (found,)
+
+    def do_later(self, name: str, args: Args, node: Any) -> Values:
+        """atexit.register(f, 1) and executor.submit(f, 1)"""
+        rest = Args(args.places[1:], args.names, args.more)
+        return _choices(
+            result
+            for function in args.get(0) or (UNKNOWN,)
+            for result in self.call(function, rest, node)
+        )
+
+    def do_thread(self, name: str, args: Args, node: Any) -> Values:
+        """Thread(target=f, args=(1,)) and Timer(5, f, (1,))"""
+        if name == "threading.Timer":
+            functions, given, names = (
+                args.get(1, "function"),
+                args.get(2, "args"),
+                args.get(3, "kwargs"),
+            )
+        elif name == "apply":
+            functions, given, names = args.get(0, "func"), args.get(1, "args"), args.get(2, "kwds")
+        else:
+            functions, given, names = (
+                args.get(-1, "target"),
+                args.get(-1, "args"),
+                args.get(-1, "kwargs"),
+            )
+        items = self.items(given[0]) if given and len(given) == 1 else [] if given is None else None
+        table = names[0] if names and isinstance(names[0], dict) else {}
+        called = Args(
+            [(one,) for one in items or []],
+            {key: (one,) for key, one in table.items() if isinstance(key, str)},
+            items is None,
+        )
+        for function in functions or ():
+            self.call(function, called, node)
+        return (Ref(name + "()"),)
+
+    def do_partial(self, name: str, args: Args, node: Any) -> Values:
+        rest = Args(args.places[1:], args.names, args.more)
+        return tuple(Later(function, rest) for function in args.get(0) or (UNKNOWN,))
+
+    def do_pip(self, name: str, args: Args, node: Any) -> Values | None:
+        first = _one(args.get(0) or (UNKNOWN,))
+        if not isinstance(first, list | tuple):
+            return None
+        self.words(["pip", *first], node)
+        return (UNKNOWN,)
+
+    def do_loads(self, name: str, args: Args, node: Any) -> Values:
+        """pickle.loads runs code that nobody can read here."""
+        for one in args.get(0) or (UNKNOWN,):
+            origin = one.origin if isinstance(one, Unknown) else None
+            if origin and origin[0] == "path":
+                self.target("execute", "path", (origin[1],), node, "partial")
+            else:
+                self.add("execute", "unknown", "", "partial")
+            if origin and origin[0] == "domain":
+                self.note("hidden_code", "critical", "Runs data from the web as code", 0.9, node)
+        return (UNKNOWN,)
+
+    def do_yaml(self, name: str, args: Args, node: Any) -> Values | None:
+        loader = args.get(1, "Loader")
+        safe = loader and isinstance(loader[0], Ref) and "Safe" in loader[0].name
+        return (UNKNOWN,) if safe else self.do_loads(name, args, node)
+
+    def do_type(self, name: str, args: Args, node: Any) -> Values:
+        if len(args.places) > 1:
+            self.callbacks(args, node)
+        return _choices(
+            one.kind if isinstance(one, Instance) else UNKNOWN for one in args.get(0) or (UNKNOWN,)
+        )
+
+    def do_same(self, name: str, args: Args, node: Any) -> Values:
+        return args.get(0) or (UNKNOWN,)
+
+    def do_next(self, name: str, args: Args, node: Any) -> Values:
+        found: list[Any] = []
+        for one in args.get(0) or (UNKNOWN,):
+            items = self.items(one)
+            found += _choices([*items[:_MAX_CHOICES], UNKNOWN]) if items else [self.item(one)]
+        return _choices(found)
+
+    def do_request(self, name: str, args: Args, node: Any) -> Values:
+        return (Ref("urllib.request.Request()", args),)
+
+    def do_boto(self, name: str, args: Args, node: Any) -> Values:
+        self.add("send_external", "domain", "amazonaws.com", "partial")
+        return (Ref("boto3.client()", args),)
+
+    def with_scope(self, name: str, args: Args, scope: Scope, node: Any) -> Values:
+        """Functions that see the names around them."""
+        if name in ("globals", "locals"):
+            return (Names(scope),)
+        if name == "vars":
+            values = args.get(0)
+            if values is None:
+                return (Names(scope),)
+            return tuple(Names(one) if isinstance(one, Ref) else UNKNOWN for one in values)
+        if name == "super":
+            owner = self.name("self", scope)[0]
+            bases = owner.kind.bases if isinstance(owner, Instance) else []
+            kind = Class("super", {}, bases)
+            return (Instance(kind, owner.fields) if isinstance(owner, Instance) else UNKNOWN,)
+        # eval, exec and compile
+        found: list[Any] = []
+        for one in args.get(0, "source", "object") or (UNKNOWN,):
+            if name == "compile":
+                found.append(one)
+                continue
+            self.evaluate(one, scope, node)
+            found.append(UNKNOWN)
+        return _choices(found)
+
+    def evaluate(self, code: Any, scope: Scope, node: Any) -> None:
+        if isinstance(code, bytes):
+            code = code.decode("utf-8", "replace")
+        if isinstance(code, str) and HOLE not in code:
+            if any(len(one) > 3 and one in code for one in self.decoded):
+                note = "Decodes hidden text and runs it as code"
+                self.note("hidden_code", "high", note, 1.0, node)
+            elif isinstance(node.args[0] if node.args else None, ast.Constant):
+                self.note("hidden_code", "low", "Runs a text as code", 0.8, node)
+            else:
+                self.note(
+                    "hidden_code", "medium", "Puts a text together and runs it as code", 0.9, node
+                )
+            self.inner(code, scope, node)
+            return
+        origin = code.origin if isinstance(code, Unknown) else None
+        if origin and origin[0] == "path":
+            self.note("hidden_code", "low", "Runs the text of a file as code", 0.8, node)
+            self.target("execute", "path", (origin[1],), node, "partial")
+            return
+        if origin and origin[0] == "domain":
+            self.note("hidden_code", "critical", "Runs text from the web as code", 1.0, node)
+        else:
+            note = "Runs text as code that is only known when the code runs"
+            self.note("hidden_code", "medium", note, 0.9, node)
+        self.unreadable()
+
+
+# Functions with a do_ method above
+_SPECIAL = {
+    "open": "open",
+    "os.open": "open",
+    "io.FileIO": "open",
+    "zipfile.ZipFile": "open",
+    "tarfile.open": "open",
+    "gzip.open": "open",
+    "bz2.open": "open",
+    "lzma.open": "open",
+    "timeit.timeit": "text",
+    "timeit.repeat": "text",
+    "timeit.Timer": "text",
+    "cProfile.run": "text",
+    "profile.run": "text",
+    "pdb.run": "text",
+    "types.FunctionType": "text",
+    "code.InteractiveInterpreter().runsource": "text",
+    "code.InteractiveInterpreter().runcode": "text",
+    "code.InteractiveConsole().runsource": "text",
+    "code.InteractiveConsole().push": "text",
+    "pathlib.Path": "path",
+    "pathlib.Path.home": "folder",
+    "pathlib.Path.cwd": "folder",
+    "os.path.join": "join",
+    "getattr": "getattr",
+    "__import__": "import",
+    "importlib.import_module": "import",
+    "importlib.__import__": "import",
+    "map": "map",
+    "filter": "map",
+    "itertools.starmap": "map",
+    "functools.reduce": "map",
+    "atexit.register": "later",
+    "asyncio.to_thread": "later",
+    "threading.Thread": "thread",
+    "threading.Timer": "thread",
+    "multiprocessing.Process": "thread",
+    "functools.partial": "partial",
+    "pip.main": "pip",
+    "pip._internal.main": "pip",
+    "pip._internal.cli.main.main": "pip",
+    "pickle.loads": "loads",
+    "marshal.loads": "loads",
+    "dill.loads": "loads",
+    "cloudpickle.loads": "loads",
+    "yaml.load": "yaml",
+    "yaml.unsafe_load": "loads",
+    "yaml.full_load": "yaml",
+    "type": "type",
+    "iter": "same",
+    "asyncio.run": "same",
+    "str.strip": "same",
+    "os.fspath": "same",
+    "next": "next",
+    "urllib.request.Request": "request",
+    "boto3.client": "boto",
+    "boto3.resource": "boto",
+    **{
+        f"os.path.{one}": "same_path"
+        for one in (
+            "abspath", "realpath", "normpath", "expanduser", "expandvars", "dirname", "basename",
+            "normcase",
+        )
+    },
+}  # fmt: skip
+_WITH_SCOPE = {"globals", "locals", "vars", "super", "eval", "exec", "compile"}
+_OPEN = ("open()", "io.", "sys.std", "tempfile.")
+_READS = {"read", "readline", "readlines", "decode", "strip", "splitlines"}
+_TEXTS = {
+    "join", "format", "format_map", "replace", "strip", "lower", "upper", "title", "decode",
+    "lstrip",
+    "rstrip", "zfill", "ljust", "rjust", "center", "translate", "removeprefix", "removesuffix",
+}  # fmt: skip
+_RISKY = {
+    name for name, effects in library.FUNCTIONS.items()
+    if any(does.type not in ("read", "fetch_external") for does in effects)
+} | library.PROGRAMS | library.SHELLS | {"eval", "exec"}  # fmt: skip
+_ALL_KNOWN = {*library.FUNCTIONS, *library.WEB, *library.PROGRAMS, *library.SHELLS, *_SPECIAL}
+
+
+# Small helpers
+
+
+def _ref(name: str, made: Args | None = None) -> Ref:
+    """Write a name in one way: posix.remove is os.remove, and so is shutil.os.remove."""
+    parts = name.split(".")
+    for number in range(len(parts) - 1, 0, -1):
+        again = parts[number] == parts[number - 1]  # the class socket.socket
+        if parts[number] in library.MODULES and not again and "()" not in "".join(parts[:number]):
+            if (parts[0], parts[number]) not in (("six", "io"), ("importlib", "resources")):
+                parts = parts[number:]
+                break
+    name = ".".join(parts)
+    for size in range(len(parts), 0, -1):
+        start = ".".join(parts[:size])
+        if start in library.SAME_NAME:
+            name = ".".join(filter(None, [library.SAME_NAME[start], *parts[size:]]))
+            break
+    return Ref(name, made)
+
+
+def _choices(values: Any) -> Values:
+    found: list[Any] = []
+    for one in values:
+        if len(found) >= _MAX_CHOICES:
+            return (*found, UNKNOWN)
+        if not any(_same(one, other) for other in found):
+            found.append(one)
+    return tuple(found) or (UNKNOWN,)
+
+
+def _same(a: Any, b: Any) -> bool:
+    if a is b:
+        return True
+    plain = isinstance(a, str | bytes | int | float | None) and type(a) is type(b)
+    return plain and a == b
+
+
+def _products(parts: list[Values]) -> Iterator[Values]:
+    """Every combination, but not more than a few. The rest is unknown."""
+    size = 1
+    for one in parts:
+        size *= len(one)
+    if size <= _MAX_CHOICES * 2:
+        yield from product(*parts)
+        return
+    yield tuple(one[0] if len(one) == 1 else UNKNOWN for one in parts)
+
+
+def _one(values: Values) -> Any:
+    return values[0] if len(values) == 1 else UNKNOWN
+
+
+def _write(value: Any, spec: str = "") -> str:
+    """How a value looks in a text. What nobody knows becomes a hole."""
+    if isinstance(value, FilePath):
+        return value.text
+    return constants.text_of(value, spec)
+
+
+def _write_or_keep(value: Any, name: str = "") -> Any:
+    if isinstance(value, FilePath):
+        return value.text
+    if isinstance(value, Unknown | Ref | Method | Instance) and name not in ("len", "int"):
+        return HOLE
+    return value
+
+
+def _limit(text: str) -> str:
+    return text if len(text) <= constants.MAX_SIZE else HOLE
+
+
+def _path(value: Any) -> Any:
+    """Return the text of a path. UNKNOWN stays what it is."""
+    if isinstance(value, FilePath):
+        return value.text
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    if isinstance(value, Method) and isinstance(value.owner, FilePath):
+        return f"{value.owner.text}/{HOLE}"
+    return value
+
+
+def _join_paths(parts: list[Any]) -> str:
+    """os.path.join"""
+    made = ""
+    for one in parts:
+        text = one if isinstance(one, str) else HOLE
+        if re.match(r"[/\\]|[A-Za-z]:[/\\]", text) or not made:
+            made = text
+        else:
+            made = made.rstrip("/\\") + "/" + text if made.strip("/\\") else made + text
+    return _limit(made)
+
+
+def _folder(text: str) -> str:
+    """The folder in which a file without a known name lies: hr/* for hr/?.csv"""
+    folder = re.sub(r"[^/\\]*$", "", text.split(HOLE)[0]).rstrip("/\\")
+    return folder + "/*" if folder else ""
+
+
+def _unary(sign: Any, value: Any) -> Any:
+    if isinstance(sign, ast.Not):
+        return not value if isinstance(value, bool) else UNKNOWN
+    if isinstance(value, int | float):
+        if isinstance(sign, ast.USub):
+            return -value
+        if isinstance(sign, ast.Invert) and isinstance(value, int):
+            return ~value
+        return value
+    return UNKNOWN
+
+
+def _is_place(key: Any, owner: list[Any]) -> bool:
+    return isinstance(key, int) and -len(owner) <= key < len(owner)
+
+
+def _can_call(value: Any) -> bool:
+    return isinstance(value, Function | Class | Instance | Later | Method | Ref)
+
+
+def _family(kind: Class, depth: int = 0) -> Iterator[Any]:
+    """The class and everything that it inherits from."""
+    yield kind
+    for base in kind.bases if depth < 8 else []:
+        if isinstance(base, Class):
+            yield from _family(base, depth + 1)
+        elif isinstance(base, Ref) and base.name != "object":
+            yield base
+
+
+def analyse(text: str, inside: int = 0) -> Report:
+    """Say what this Python code would do. inside counts the texts around it."""
+    reader = _Reader()
+    reader.inside = inside
+    reader.program(text)
+    if not reader.effects:
+        # It works only with its own values, and every action has at least one effect.
+        reader.guessing = False
+        reader.add("read", "record", "memory")
+    return reader.report()
+
+
+def analyse_shell(text: str, inside: int = 0) -> Report:
+    """Say what a short shell text would do, such as one that was decoded."""
+    reader = _Reader()
+    reader.inside = inside
+    reader.place = (0, 1)
+    reader.shell(text, None)
+    return reader.report()
+
+
+class CodeDetector:
+    """The effects of Python, and code that hides them."""
+
+    name = "code"
+    version = "0.1.0"
+    kinds = frozenset({"python"})
+
+    def look(self, part: Part) -> Report:
+        return analyse(part.text)
+
+
+DETECTORS = [CodeDetector()]

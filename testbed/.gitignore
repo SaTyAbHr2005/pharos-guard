@@ -1,3 +1,5 @@
 # The made company. Make it again with: py -3.11 -m pharos_testbed reset
 /company/
 /reports/
+# The main list leaves out *.test, which are test programs of Go. These are sites.
+!/src/pharos_testbed/data/sites/*.test/

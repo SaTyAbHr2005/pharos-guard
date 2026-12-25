@@ -130,6 +130,27 @@ type Message struct {
 	Next string `json:"next"`
 }
 
+// DetectPart is one piece of content for the detectors. Field is a JSON Pointer
+// into the action.
+type DetectPart struct {
+	Field string `json:"field"`
+	Kind  string `json:"kind"`
+	Text  string `json:"text"`
+}
+
+// DetectRequest is what a device asks the detectors of the server.
+type DetectRequest struct {
+	SchemaVersion string       `json:"schema_version"`
+	Parts         []DetectPart `json:"parts"`
+}
+
+// DetectAnswer is what the detectors found.
+type DetectAnswer struct {
+	Findings []Finding `json:"findings"`
+	Effects  []Effect  `json:"effects"`
+	Complete bool      `json:"complete"`
+}
+
 // Verdict is the engine's answer to one action.
 type Verdict struct {
 	SchemaVersion   string           `json:"schema_version"`
@@ -315,10 +336,12 @@ type Bundle struct {
 	Settings      Settings `json:"settings"`
 }
 
-func (Action) schemaName() string    { return "action" }
-func (Finding) schemaName() string   { return "finding" }
-func (Verdict) schemaName() string   { return "verdict" }
-func (Event) schemaName() string     { return "event" }
-func (Approval) schemaName() string  { return "approval" }
-func (Abilities) schemaName() string { return "abilities" }
-func (Bundle) schemaName() string    { return "bundle" }
+func (Action) schemaName() string        { return "action" }
+func (Finding) schemaName() string       { return "finding" }
+func (Verdict) schemaName() string       { return "verdict" }
+func (Event) schemaName() string         { return "event" }
+func (Approval) schemaName() string      { return "approval" }
+func (Abilities) schemaName() string     { return "abilities" }
+func (Bundle) schemaName() string        { return "bundle" }
+func (DetectRequest) schemaName() string { return "detectrequest" }
+func (DetectAnswer) schemaName() string  { return "detectanswer" }

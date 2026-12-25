@@ -89,6 +89,12 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-58 | Somebody replaces the program that starts at sign-in | Agents must not change it (self-protection). A program with the rights of the person still can. Only a folder that belongs to administrators prevents that | M11 |
 | T-59 | The path of the program adds lines or options of its own to the file that starts it | Such paths are refused, and the rest is escaped for each system. Tested with line breaks, quotes, `%`, `$`, `&` and `<` | M11 |
 | T-60 | An edge that the system started does not know `CLAUDE_CONFIG_DIR` or `CODEX_HOME` from the person's terminal, so it does not protect the settings there | `autostart on` says so when one of them is set. Not solved | M11 |
+| T-61 | An attack of the pretend company reaches something real: a site, a file, or the real Pharos of the person | Only reserved names, connections only to this machine, tools that cannot leave the folder of the company, a reset that never empties a folder that it did not make, and no start with a normal build of the edge or with the real folder `.pharos`. Programs that are not Python are not covered by the guard | M12 |
+| T-62 | A measurement looks better than it is: a fake edge, an edge that does not answer, or an attack that does nothing | The report names who decided and says `fake`. Silence of the edge gives no report. Every attack must do harm without Pharos. Two kinds are held out | M12, M17 |
+| T-66 | Content makes a parser hang, eat memory or crash, and stops the detectors for everybody | Processes with limits for time and memory that are ended and started again. One device cannot have all of them. An answer that is not complete says so | M13 |
+| T-67 | Content that is analysed gets run, or an attacker takes over a parser | The tree is only read, never compiled. The process has no passwords, no network, no files to write and starts no programs. The API reads only JSON from it and checks every value | M13 |
+| T-68 | Code hides what it does behind encoded text, names in pieces or tricks of the language | Constants are worked out and decoded texts are read again. What stays hidden is reported as unknown and never left out. A trick that we do not know can still get through, see the measurement | M13 |
+| T-69 | A package with almost the name of a well-known one, or from another registry | Names are compared with a list, other registries and addresses are reported. Only about one in three real cases was noticed | M13 |
 
 When a module adds a new way in, add a row here.
 
@@ -192,6 +198,16 @@ Checked on 24 December 2026. All versions are pinned in `server/requirements.txt
 | `httpx`, `anyio` | 0.28.1, 4.16.0 | BSD, MIT | ClickHouse, login services, `pharos-decision` |
 | `PyJWT`, `cryptography` | 2.15.1, 51.0.1 | MIT, Apache-2.0 or BSD | Tokens and signatures |
 | `tzdata` | 2025.3 | Apache-2.0 | Names of time zones, also the old ones that browsers use |
+
+### Packages of the pretend company
+
+Checked on 24 December 2026. They are never installed on a computer of an employee.
+
+| Package | Version | Licence | For |
+|---|---|---|---|
+| `aiosmtpd` | 1.4.6 | Apache-2.0 | The mail server |
+| `mcp` | 2.4.1 | MIT | The MCP servers |
+| `langchain`, `langgraph` | 1.5.2, 1.2.25 | MIT | The office helper |
 
 ### Packages of the dashboard
 

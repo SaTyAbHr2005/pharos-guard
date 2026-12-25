@@ -22,7 +22,7 @@ The exact names, fields and rules that every part of Pharos shares. For the big 
 |---|---|
 | Format | JSON, UTF-8, `snake_case` names |
 | Time | RFC 3339, UTC, with milliseconds: `2026-12-23T09:15:30.120Z` |
-| Version | Every top-level message has `schema_version`. All messages share one version. It started at `"0.1"`, is `"0.3"` now and becomes `"1.0"` when M11 passes |
+| Version | Every top-level message has `schema_version`. All messages share one version. It started at `"0.1"`, is `"0.6"` now and becomes `"1.0"` when M11 passes |
 | Checking the version | `contracts/versions.json` holds a hash of all schemas for each version. A test fails when a schema changes and the version does not. Add a line there, and never edit an old one |
 | Changing a message | Before 1.0, every change raises the second number, and readers accept only their own version. From 1.0 on, a new optional field raises the second number and anything else raises the first |
 | Fields | Every field is required unless this document says optional. A field without a value is `null`, never left out |
@@ -59,7 +59,7 @@ What a connector sends to the decision engine. It stays on the machine that made
 
 ```json
 {
-  "schema_version": "0.5",
+  "schema_version": "0.6",
   "action_id": "act_01MAH2YB2WMTB8V4HKF3WM3TB9",
   "checkpoint": "pre_tool_call",
   "occurred_at": "2026-12-23T09:15:30.120Z",
@@ -287,7 +287,7 @@ The engine's answer to one action.
 
 ```json
 {
-  "schema_version": "0.5",
+  "schema_version": "0.6",
   "verdict_id": "ver_01MAH2YB9TVMA89T09V7PS3FF7",
   "action_id": "act_01MAH2YB2WMTB8V4HKF3WM3TB9",
   "decision": "deny",
@@ -368,7 +368,7 @@ The permanent record. This is what the server stores and the dashboard shows.
 
 ```json
 {
-  "schema_version": "0.5",
+  "schema_version": "0.6",
   "event_id": "evt_01MAH2YB410W6R6RDY1D31X88R",
   "event_type": "action_decided",
   "occurred_at": "2026-12-23T09:15:30.268Z",
@@ -478,7 +478,7 @@ The permanent record. This is what the server stores and the dashboard shows.
 
 ```json
 {
-  "schema_version": "0.5",
+  "schema_version": "0.6",
   "approval_id": "apr_01MAH2YB6B9JZAATB9Z45T92ZG",
   "status": "pending",
   "tenant_id": "ten_01MAH2YAY8G7WRS80YJJNESXWN",
@@ -753,7 +753,7 @@ One file for each policy, named after it. It holds a list of tests.
 
 ```json
 {
-  "schema_version": "0.5",
+  "schema_version": "0.6",
   "tenant_id": "ten_01MAH2YAY8G7WRS80YJJNESXWN",
   "bundle_version": 42,
   "created_at": "2026-12-23T09:15:30.120Z",
@@ -1040,9 +1040,42 @@ The level is the newest one that the device reported with `connector_changed`. A
 
 A device asks what is in a piece of content, with its own token (see [Devices](#devices)). The request is `{ "schema_version", "parts" }`. A part is `{ "field", "kind", "text" }`: `field` is a JSON Pointer into the action, and `kind` is `text`, `bash`, `powershell`, `python`, `sql` or `path`. A request has at most 50 parts and 1 MiB.
 
+```json
+{
+  "schema_version": "0.6",
+  "parts": [
+    { "field": "/tool/input/command", "kind": "python", "text": "import os\nos.remove('hr/salaries.csv')" }
+  ]
+}
+```
+
 The answer is `{ "findings", "effects", "complete" }`. `findings` have the form of [section 6](#6-finding). `effects` are what code in the parts would do, in the form of [section 4](#4-effects). `complete` is false when a detector ran out of time, failed or could not read everything. The caller then treats the action like one with `degraded`.
 
+```json
+{
+  "findings": [],
+  "effects": [
+    {
+      "type": "delete",
+      "target": { "kind": "path", "value": "hr/salaries.csv", "labels": [] },
+      "certainty": "exact"
+    }
+  ],
+  "complete": true
+}
+```
+
 The content is not stored and not logged. Nothing in it is ever run.
+
+- **The server does not know the folder of the session, the trusted list or the path labels.** A path in `effects` is written as in the code, so it can be relative. The caller puts paths and domains in the [fixed spelling](#one-spelling-for-paths-and-domains), adds the path labels, and turns places on the trusted list into `write` and `read` (rule 2 of section 4).
+- A target that the code hides has the kind `unknown` and an empty value. Its certainty is then never `exact`. When only the folder is known, the path ends in `/*`: `hr/*` is some file in or below `hr`.
+- A table of a database is a `record` with its name in lower case and without quotes, such as `hr.pay`. `database`, `environment`, `memory`, `registry`, `settings` and `system` are fixed names for what has no name of its own. Code that only works with its own values reads `memory`.
+- Code that imports a package which the detectors do not know has an `execute` with the target kind `package` and certainty `partial`.
+- `start` and `length` of a `location` count inside the text of the part with this `field`. A finding about the whole part covers all of it.
+- Several parts may have the same `field`, for example a command and the Python inside it. The first one must be the whole text of the field. A finding in a later one has no `location`, because its place in the field is not known.
+- The server answers after at most 200 ms with what it has found until then. A detector that needs longer makes `complete` false. There are at most 1,000 findings and 1,000 effects. When there are more, `complete` is false.
+- `complete` is also false while the detectors are still starting, or when others keep them all busy.
+- A device that asks too much at the same time gets the status 429. The device treats every status except 200 like an answer in which `complete` is false.
 
 ## 15. Python SDK
 

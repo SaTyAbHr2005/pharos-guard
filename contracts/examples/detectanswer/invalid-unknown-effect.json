@@ -1,0 +1,15 @@
+{
+  "findings": [],
+  "effects": [
+    {
+      "type": "look",
+      "target": {
+        "kind": "path",
+        "value": "hr/salaries.csv",
+        "labels": []
+      },
+      "certainty": "exact"
+    }
+  ],
+  "complete": true
+}

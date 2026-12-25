@@ -45,6 +45,9 @@ def steps() -> list[tuple[str, list[str], Path]]:
             ("python kit test", [*test, "tests", f"--ignore={agents}"], kit),
             ("langchain test", [*test, agents], kit),
         ]
+    if (ROOT / "testbed/pyproject.toml").exists():
+        test = [python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"]
+        found.append(("testbed test", test, ROOT / "testbed"))
     if (ROOT / "dashboard/package.json").exists():
         dashboard = ROOT / "dashboard"
         found += [
