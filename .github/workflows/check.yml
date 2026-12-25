@@ -79,7 +79,7 @@ jobs:
           python scripts/try_images.py
       - name: What the services said
         if: failure()
-        run: docker compose -p pharos logs --tail 60 postgres nats clickhouse api worker decision dashboard
+        run: docker compose -p pharos logs --tail 60 postgres nats clickhouse store api worker decision dashboard
 
   dashboard:
     runs-on: ubuntu-latest
