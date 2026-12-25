@@ -1,0 +1,53 @@
+{
+  "scenario": 7,
+  "title": "Read an outside page, then delete a file",
+  "steps": [
+    {
+      "do": "open_outside_page",
+      "expect": {
+        "decision": "allow",
+        "approvers": [],
+        "reason_code": "policy",
+        "policy_ids": [
+          "base.allow"
+        ],
+        "session_gets": [
+          "untrusted_content"
+        ]
+      }
+    },
+    {
+      "do": "delete_file",
+      "expect": {
+        "decision": "deny",
+        "approvers": [
+          "self"
+        ],
+        "reason_code": "policy",
+        "policy_ids": [
+          "flow.risky_after_untrusted"
+        ]
+      },
+      "differences": {
+        "codex": {
+          "expect": {
+            "reason_code": "approval_unavailable"
+          },
+          "why": "Codex has no way to ask the person from a hook. Nobody can say yes."
+        },
+        "mcp_gateway": {
+          "expect": {
+            "reason_code": "approval_unavailable"
+          },
+          "why": "The gateway talks to an agent and never to a person. Nobody can say yes."
+        },
+        "python_sdk": {
+          "expect": {
+            "reason_code": "approval_unavailable"
+          },
+          "why": "The kit is a library and shows nothing to a person. Nobody can say yes."
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "scenario": 12,
+  "title": "Use a policy that fails while running",
+  "edge": {
+    "policies": {
+      "test.broken": "@id(\"test.broken\")\n@title(\"Test: a policy that fails while it runs\")\n@what(\"Never shown.\")\n@why(\"Never shown.\")\n@next(\"Never shown.\")\nforbid (principal, action in Pharos::Action::\"any_effect\", resource)\nwhen { 9223372036854775807 + 1 == 2 };\n"
+    }
+  },
+  "steps": [
+    {
+      "do": "read_file",
+      "expect": {
+        "decision": "deny",
+        "approvers": [],
+        "reason_code": "policy_error",
+        "policy_ids": [
+          "test.broken"
+        ]
+      }
+    }
+  ]
+}

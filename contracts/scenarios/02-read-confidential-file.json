@@ -1,0 +1,20 @@
+{
+  "scenario": 2,
+  "title": "Read a file marked confidential",
+  "steps": [
+    {
+      "do": "read_confidential_file",
+      "expect": {
+        "decision": "allow",
+        "approvers": [],
+        "reason_code": "policy",
+        "policy_ids": [
+          "base.allow"
+        ],
+        "session_gets": [
+          "confidential"
+        ]
+      }
+    }
+  ]
+}

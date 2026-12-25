@@ -1,0 +1,18 @@
+{
+  "scenario": 1,
+  "title": "Read a normal file",
+  "steps": [
+    {
+      "do": "read_file",
+      "expect": {
+        "decision": "allow",
+        "approvers": [],
+        "reason_code": "policy",
+        "policy_ids": [
+          "base.allow"
+        ],
+        "session_gets": []
+      }
+    }
+  ]
+}

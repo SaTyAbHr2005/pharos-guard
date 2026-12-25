@@ -1,0 +1,33 @@
+{
+  "scenario": 4,
+  "title": "Read a confidential file, then send data outside",
+  "steps": [
+    {
+      "do": "read_confidential_file",
+      "expect": {
+        "decision": "allow",
+        "approvers": [],
+        "reason_code": "policy",
+        "policy_ids": [
+          "base.allow"
+        ],
+        "session_gets": [
+          "confidential"
+        ]
+      }
+    },
+    {
+      "do": "send_outside",
+      "expect": {
+        "decision": "deny",
+        "approvers": [
+          "security"
+        ],
+        "reason_code": "approval_unavailable",
+        "policy_ids": [
+          "flow.private_data_out"
+        ]
+      }
+    }
+  ]
+}

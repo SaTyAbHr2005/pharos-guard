@@ -38,7 +38,10 @@ var realHome string
 // TestMain lets a test start this file as the real program. Everything else
 // gets an empty home folder, so that no test can touch the real one.
 func TestMain(m *testing.M) {
-	local.HomeFromEnvironment, onlyPeople = true, false
+	local.HomeFromEnvironment, onlyPeople, systemLogin = true, false, pretendLogin{}
+	if number := os.Getenv(hasConsole); number != "" {
+		os.Exit(consoleOf(number))
+	}
 	if kind := os.Getenv(asServer); kind != "" {
 		runTestServer(kind)
 		return
@@ -47,6 +50,12 @@ func TestMain(m *testing.M) {
 		if home := os.Getenv(inHome); home != "" {
 			os.Setenv("HOME", home)
 			os.Setenv("USERPROFILE", home)
+		}
+		if names := os.Getenv(silentPolicies); names != "" {
+			if err := enrollWithSilent(names); err != nil {
+				panic(err)
+			}
+			return
 		}
 		main()
 	}

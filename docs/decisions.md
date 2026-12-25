@@ -51,6 +51,9 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-036](#d-036-the-dashboard-is-built-with-nextjs-and-astryx) | The dashboard is built with Next.js and Astryx | Default |
 | [D-037](#d-037-the-browser-never-gets-a-token) | The browser never gets a token | Default |
 | [D-038](#d-038-m11-to-m15-are-built-at-the-same-time) | M11 to M15 are built at the same time | Decided |
+| [D-039](#d-039-one-runner-for-the-scenarios-written-in-python) | One runner for the scenarios, written in Python | Default |
+| [D-040](#d-040-the-edge-starts-at-sign-in-with-what-each-system-offers-to-one-person) | The edge starts at sign-in with what each system offers to one person | Default |
+| [D-041](#d-041-one-program-and-it-closes-its-own-window) | One program, and it closes its own window | Default |
 
 ---
 
@@ -472,6 +475,42 @@ Versions and licences were looked up in the npm registry on 24 December 2026. On
 **Why:** the plan has them one after the other, but most of them only need the messages of an earlier module, and those are fixed in the contracts.
 
 **Meaning:** each part of the code has one owner while it is built. What needs two modules together, such as attacks of the pretend company against the sequence rules, is tested after they are joined. A module is Done only when all of its own lines are proven, as before.
+
+## D-039: One runner for the scenarios, written in Python
+
+**Date:** 24 December 2026
+
+**Why:** two of the five connectors are Python libraries, and the other three are programs that any language can start. So one Python test can use all five for real. A runner in Go would need a second one in Python, and the two could disagree.
+
+**Meaning:** the scenarios are JSON files in `contracts/scenarios/`. An agent action has a fixed name there, such as `delete_file`, and `sdk/python/tests/connectors.py` says it in the words of each connector. The expected result is written once. A connector that gives another one needs an entry with a reason, and a connector that cannot do a step as well. An unknown field in a file is an error.
+
+**Cost:** the kit's tests need about one minute more on a busy machine, and they need Go. `guard/internal/scenarios/` was planned and is not needed.
+
+## D-040: The edge starts at sign-in with what each system offers to one person
+
+**Date:** 24 December 2026
+
+| System | How | Source, read on 24 December 2026 |
+|---|---|---|
+| Windows | A value `Pharos` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` | [Run and RunOnce registry keys](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys) |
+| Linux | A systemd user unit, `~/.config/systemd/user/pharos-edge.service` | [systemd.unit](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html), [systemd.service](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html), [systemctl](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html) |
+| macOS | A launch agent, `~/Library/LaunchAgents/io.github.satyabhr2005.pharos-edge.plist` | [Creating launch daemons and agents](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html), and copies of the manual pages [launchd.plist](https://keith.github.io/xcode-man-pages/launchd.plist.5.html) and [launchctl](https://keith.github.io/xcode-man-pages/launchctl.1.html). They are not on Apple's own site, so compare them with `man launchctl` on a Mac |
+
+**Why:** none of them needs an administrator, and the person can see and remove each one with the tools of the system. A service for the whole machine would run as another account, and on Windows it could not open the keys of the person.
+
+**Not used:** the Windows Task Scheduler. From the documentation alone it was not clear if a normal account may make a task that runs at sign-in, and a task in the session of the person would show a window as well.
+
+**Cost:** Windows does not start the edge again when it ends with an error. systemd and launchd do. Windows may also start it a little late after the sign-in. Until then, agents can only read.
+
+## D-041: One program, and it closes its own window
+
+**Date:** 24 December 2026
+
+**Why:** Windows opens a window for `pharos-edge`, because it is a program for the terminal. A second program without a window would be one more file to build, protect and explain.
+
+**Meaning:** the entry starts `pharos-edge run --background`. It leaves its console at once with [FreeConsole](https://learn.microsoft.com/en-us/windows/console/freeconsole), and Windows closes a console when its last process leaves it. If an edge runs already, this one ends without an error, so the system does not start it again and again. If two start at the same moment, the port decides, as before.
+
+**Cost:** a window can appear for a moment at sign-in. In the background there is no log on Windows and macOS. Whoever looks for a problem runs `pharos-edge run` in a terminal.
 
 ---
 

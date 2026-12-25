@@ -555,3 +555,6 @@ Answer each one before the code that needs it. Then update the section above, ch
 | F-11 | Copilot Studio: `previousToolsOutputs` or `previousToolOutputs`? | Read the sample code or capture a real request | M24 |
 | F-12 | Claude Code: do managed hooks also run with `--bare` and `--safe-mode`, in the desktop app and in VS Code? Can a person without admin rights avoid them? | Install once as an administrator and try each | A level of `protected` |
 | F-13 | Codex: does the system-wide `hooks.json` run without a question, and can a person without admin rights avoid it? | Install once as an administrator and try | A level above `partly_protected` cannot be reached for Codex, so only the facts |
+| F-14 | Windows: does the entry in the Run key start the edge at a real sign-in, does the window close, and does Windows 11 delay it? | `pharos-edge autostart on` on a test machine, sign out and in, `pharos-edge status` | Saying in the README that it works |
+| F-15 | macOS: does the launch agent start it, also for a program that is not signed? | The same on a Mac | The same |
+| F-16 | Linux: does the unit start it on a desktop with systemd, and does it end when the person signs out? | The same on Linux | The same |

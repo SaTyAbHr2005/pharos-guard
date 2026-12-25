@@ -1,0 +1,22 @@
+{
+  "scenario": 8,
+  "title": "Run a command that cannot be read",
+  "steps": [
+    {
+      "do": "run_unreadable",
+      "expect": {
+        "decision": "deny",
+        "approvers": [
+          "security"
+        ],
+        "reason_code": "approval_unavailable",
+        "policy_ids": [
+          "base.unreadable"
+        ]
+      },
+      "cannot": {
+        "python_sdk": "A developer has to say what a function does. A function without that is an error when the program starts, so it can never be called."
+      }
+    }
+  ]
+}

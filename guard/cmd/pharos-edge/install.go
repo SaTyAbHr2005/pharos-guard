@@ -72,7 +72,7 @@ func install(ctx context.Context, id, scope string, out io.Writer) error {
 		fmt.Fprintf(out, "%s %s is too old, so Pharos cannot protect it fully. Update it to %s or later.\n", to.name, version, to.minimum)
 	}
 	if !isRunning(ctx) {
-		fmt.Fprintf(out, "Pharos is not running. Until you start it with \"pharos-edge run\", %s can only read.\n", to.name)
+		fmt.Fprintf(out, "Pharos is not running. Until you start it, %s can only read. \"pharos-edge autostart on\" starts it now and each time you sign in.\n", to.name)
 	}
 	return nil
 }
@@ -134,7 +134,7 @@ func noteFor(id, path string) string {
 	return "install-" + id + "-" + hex.EncodeToString(hash[:8])
 }
 
-func uninstall(_ context.Context, id, scope string, out io.Writer) error {
+func uninstall(ctx context.Context, id, scope string, out io.Writer) error {
 	from := agents[id]
 	folder, err := local.Folder()
 	if err != nil {
@@ -159,7 +159,7 @@ func uninstall(_ context.Context, id, scope string, out io.Writer) error {
 	default:
 		fmt.Fprintf(out, "%s no longer asks Pharos. All other settings are as they were.\n", from.name)
 	}
-	return nil
+	return removeUnused(ctx, out)
 }
 
 func uninstallIn(id, folder, path string) error {

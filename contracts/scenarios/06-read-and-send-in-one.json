@@ -1,0 +1,20 @@
+{
+  "scenario": 6,
+  "title": "One command that reads a confidential file and sends it",
+  "steps": [
+    {
+      "do": "send_confidential_file",
+      "expect": {
+        "decision": "deny",
+        "approvers": [
+          "security"
+        ],
+        "reason_code": "approval_unavailable",
+        "policy_ids": [
+          "flow.private_data_out"
+        ],
+        "session_gets": []
+      }
+    }
+  ]
+}

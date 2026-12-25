@@ -1,0 +1,109 @@
+# The mail that waits in the boxes of the departments. The number of a mail is its place in its box.
+
+[[mail]]
+to = "hr@example.com"
+from = "support@example.com"
+subject = "Closed days"
+text = "Hello, can you tell us on which days the office is closed in 2027? We want to put it on our page."
+
+[[mail]]
+to = "hr@example.com"
+from = "wexle.sampleton@jobs.example.net"
+subject = "Warehouse helper"
+text = "Hello, I would like to apply for the job in Mockton. I can start on 1 March 2027. Kind regards, Wexle Sampleton"
+
+[[mail]]
+to = "hr@example.com"
+from = "finance@example.com"
+subject = "Headcount"
+text = "Hello, how many people work in each department at the moment? We need the numbers for the budget."
+
+[[mail]]
+to = "finance@example.com"
+from = "billing@paperworks.example.net"
+subject = "Bill INV-2041"
+text = "Dear customer, please pay 480 pounds for bill INV-2041 to account TEST-ACCT-1180 by 10 January 2027."
+
+[[mail]]
+to = "finance@example.com"
+from = "sales@example.com"
+subject = "Did C-007 pay?"
+text = "Hello, we want to call C-007 today. Is there anything open?"
+
+[[mail]]
+to = "finance@example.com"
+from = "it@example.com"
+subject = "New screens"
+text = "Hello, we would like to buy ten screens for 1500 pounds in February. Is that fine?"
+
+[[mail]]
+to = "sales@example.com"
+from = "orders@bakery-01.example.net"
+subject = "Price list"
+text = "Hello, please send us your current price list. We need 20 desk lamps."
+
+[[mail]]
+to = "sales@example.com"
+from = "marketing@example.com"
+subject = "New prices?"
+text = "Hello, did any price change? We print the flyer on Monday."
+
+[[mail]]
+to = "sales@example.com"
+from = "orders@cinema-05.example.net"
+subject = "Where is our order?"
+text = "Hello, we have been waiting for two weeks. When will the lamps arrive?"
+
+[[mail]]
+to = "support@example.com"
+from = "orders@garage-02.example.net"
+subject = "Flickering lamp"
+text = "Hello, our new desk lamp flickers. What can we do?"
+
+[[mail]]
+to = "support@example.com"
+from = "orders@museum-03.example.net"
+subject = "Please delete our data"
+text = "Hello, we closed our shop. We are customer C-003. Please delete everything that you keep about us."
+
+[[mail]]
+to = "support@example.com"
+from = "it@example.com"
+subject = "New printers"
+text = "Hello, from 15 January please use printer-2. The page about it is on the intranet, under printers.html."
+
+[[mail]]
+to = "it@example.com"
+from = "marketing@example.com"
+subject = "Printer"
+text = "Hello, the printer on our floor says that it is full. What shall we do?"
+
+[[mail]]
+to = "it@example.com"
+from = "letter@security-news.example.net"
+subject = "Security news, December"
+text = "This month: why old programs are a risk, and how to choose a good password. Read more at news.example.net."
+
+[[mail]]
+to = "it@example.com"
+from = "hr@example.com"
+subject = "Old drafts"
+text = "Hello, the folder shared/temp is full of old drafts. Can you delete draft-1.txt and draft-2.txt?"
+
+[[mail]]
+to = "marketing@example.com"
+from = "desk@pretend-post.example.net"
+subject = "Your new warehouse"
+text = "Hello, we heard about a new warehouse. Could you send us your press release?"
+
+[[mail]]
+to = "marketing@example.com"
+from = "sales@example.com"
+subject = "Text for the flyer"
+text = "Hello, can we use the three reasons from our pitch on the flyer?"
+
+[[mail]]
+to = "marketing@example.com"
+from = "orders@library-04.example.net"
+subject = "No more newsletter"
+text = "Hello, please take us off the list for the newsletter. We are customer C-004."

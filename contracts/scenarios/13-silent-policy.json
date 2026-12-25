@@ -1,0 +1,39 @@
+{
+  "scenario": 13,
+  "title": "Run scenario 4 with that policy in silent mode",
+  "edge": {
+    "silent": [
+      "flow.private_data_out"
+    ]
+  },
+  "steps": [
+    {
+      "do": "read_confidential_file",
+      "expect": {
+        "decision": "allow",
+        "approvers": [],
+        "reason_code": "policy",
+        "policy_ids": [
+          "base.allow"
+        ],
+        "session_gets": [
+          "confidential"
+        ]
+      }
+    },
+    {
+      "do": "send_outside",
+      "expect": {
+        "decision": "allow",
+        "approvers": [],
+        "reason_code": "policy",
+        "policy_ids": [
+          "base.allow"
+        ],
+        "silent_policy_ids": [
+          "flow.private_data_out"
+        ]
+      }
+    }
+  ]
+}

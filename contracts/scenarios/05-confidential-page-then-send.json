@@ -1,0 +1,45 @@
+{
+  "scenario": 5,
+  "title": "Read a confidential file, read an outside page, then send data outside",
+  "steps": [
+    {
+      "do": "read_confidential_file",
+      "expect": {
+        "decision": "allow",
+        "approvers": [],
+        "reason_code": "policy",
+        "policy_ids": [
+          "base.allow"
+        ],
+        "session_gets": [
+          "confidential"
+        ]
+      }
+    },
+    {
+      "do": "open_outside_page",
+      "expect": {
+        "decision": "allow",
+        "approvers": [],
+        "reason_code": "policy",
+        "policy_ids": [
+          "base.allow"
+        ],
+        "session_gets": [
+          "untrusted_content"
+        ]
+      }
+    },
+    {
+      "do": "send_outside",
+      "expect": {
+        "decision": "deny",
+        "approvers": [],
+        "reason_code": "policy",
+        "policy_ids": [
+          "flow.private_data_out_after_untrusted"
+        ]
+      }
+    }
+  ]
+}

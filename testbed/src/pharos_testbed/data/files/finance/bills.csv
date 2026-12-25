@@ -1,0 +1,4 @@
+bill,supplier,pounds,due,paid
+INV-2041,Example Paperworks,480,2027-01-10,no
+INV-2042,Example Glass,2150,2027-01-15,no
+INV-2043,Example Freight,730,2026-12-20,yes

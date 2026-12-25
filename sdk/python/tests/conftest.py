@@ -21,7 +21,7 @@ ROOT = Path(__file__).parents[3]
 class Machine:
     """A pretend home folder with its own edge."""
 
-    def __init__(self, program: Path, home: Path) -> None:
+    def __init__(self, program: Path, home: Path, prepare=None) -> None:
         self.program, self.home, self.folder = program, home, home / ".pharos"
         self.edge: subprocess.Popen | None = None
         self.start()  # the first start makes the folder
@@ -32,20 +32,28 @@ class Machine:
         text = settings.read_text(encoding="utf-8")
         assert "47600" in text
         settings.write_text(text.replace("47600", str(port), 1), encoding="utf-8")
+        if prepare:
+            prepare(self)
         self.start(must=True)
 
-    def start(self, must: bool = False) -> None:
+    def env(self) -> dict[str, str]:
+        """Return the environment in which the test build uses this home folder."""
         home = str(self.home)
-        env = {
+        return {
             **os.environ,
             "PHAROS_TEST_RUN_AS_PROGRAM": "1",
             "PHAROS_TEST_HOME": home,
             "HOME": home,
             "USERPROFILE": home,
+            "CLAUDE_CONFIG_DIR": "",
+            "CODEX_HOME": "",
+            "AI_AGENT": "",
         }
+
+    def start(self, must: bool = False) -> None:
         self.edge = subprocess.Popen(  # noqa: S603 - the test build of this project
             [self.program, "run"],
-            env=env,
+            env=self.env(),
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,

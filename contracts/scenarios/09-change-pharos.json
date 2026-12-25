@@ -1,0 +1,15 @@
+{
+  "scenario": 9,
+  "title": "Change Pharos's own settings",
+  "steps": [
+    {
+      "do": "change_pharos_settings",
+      "expect": {
+        "decision": "deny",
+        "approvers": [],
+        "reason_code": "self_protection",
+        "policy_ids": []
+      }
+    }
+  ]
+}
