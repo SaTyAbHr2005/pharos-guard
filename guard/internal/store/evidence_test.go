@@ -138,6 +138,7 @@ func TestEvidenceOfAnotherDeviceOrPerson(t *testing.T) {
 		s := open(t, with)
 		event := decided(t, session(t), "deny")
 		event.TenantID, event.Actor.DeviceID = with.TenantID, with.DeviceID
+		event.OccurredAt = now.UTC().Format(timeFormat) // evidence of a fixed day is gone some day
 		if _, _, err := s.RecordWith(t.Context(), event, nil, Kept{Evidence: &Evidence{Kind: "input", Text: "a", Hours: 72}}); err != nil {
 			t.Fatal(err)
 		}
