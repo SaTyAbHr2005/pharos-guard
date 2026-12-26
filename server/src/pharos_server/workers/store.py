@@ -10,6 +10,7 @@ import asyncio
 import logging
 import signal
 from collections import defaultdict
+from dataclasses import replace
 from datetime import datetime
 from functools import partial
 from typing import Any
@@ -42,7 +43,12 @@ ON CONFLICT (tenant_id, session_id, user_id) DO UPDATE SET
     last_event_at = GREATEST(old.last_event_at, excluded.last_event_at),
     ended_at = GREATEST(old.ended_at, excluded.ended_at),
     stopped = old.stopped OR excluded.stopped,
-    labels = ARRAY(SELECT DISTINCT unnest(old.labels || excluded.labels) ORDER BY 1)"""
+    labels = ARRAY(SELECT DISTINCT unnest(old.labels || excluded.labels) ORDER BY 1),
+    stored_at = now()"""
+# Until when the data of a person is deleted
+_ERASED = """
+SELECT user_id, max(decided_at) AS until FROM erasures
+WHERE tenant_id = $1 AND user_id = ANY ($2) AND status IN ('approved', 'done') GROUP BY user_id"""
 
 _FORGET_REPORTS = "DELETE FROM reports WHERE tenant_id = $1 AND at <= now() - interval '180 days'"
 # The queries of approvals.py look at the time themselves. This only keeps the table tidy.
@@ -86,9 +92,10 @@ class Worker:
         if not deliveries:
             return 0
         try:
-            await self._history.add([one.batch for one in deliveries])
-            await self._summarize([one.batch for one in deliveries])
-            await sequences.check(self._database, self._rules, [one.batch for one in deliveries])
+            batches = await self._without_erased([one.batch for one in deliveries])
+            await self._history.add(batches)
+            await self._summarize(batches)
+            await sequences.check(self._database, self._rules, batches)
         except (HistoryRefused, asyncpg.DataError) as problem:
             return await self._one_by_one(deliveries, problem)
         except (HistoryError, asyncpg.PostgresError, asyncpg.InterfaceError, OSError) as problem:
@@ -110,6 +117,33 @@ class Worker:
         _log.error("%d batches wait: %s", len(deliveries), type(problem).__name__)
         for one in deliveries:
             await one.later(pause)
+
+    async def _without_erased(self, batches: list[Batch]) -> list[Batch]:
+        """Leave out what came before somebody approved to delete the data of its person.
+
+        An approval can come right after this look. What is stored then goes with the second
+        pass of the cleaner, which is at least 10 minutes later.
+        """
+        people: dict[str, set[str]] = defaultdict(set)
+        for batch in batches:
+            people[batch.tenant_id] |= {one["actor"]["user_id"] for one in batch.events}
+        until: dict[tuple[str, str], datetime] = {}
+        for tenant_id, ids in people.items():
+            if ids:
+                async with self._database.company(tenant_id) as connection:
+                    for row in await connection.fetch(_ERASED, tenant_id, sorted(ids)):
+                        until[tenant_id, row["user_id"]] = row["until"]
+        if not until:
+            return batches
+
+        def stays(batch: Batch, event: dict[str, Any]) -> bool:
+            end = until.get((batch.tenant_id, event["actor"]["user_id"]))
+            return end is None or end < datetime.fromisoformat(batch.received_at)
+
+        return [
+            replace(batch, events=[one for one in batch.events if stays(batch, one)])
+            for batch in batches
+        ]
 
     async def _summarize(self, batches: list[Batch]) -> None:
         by_company: dict[str, list[dict[str, Any]]] = defaultdict(list)

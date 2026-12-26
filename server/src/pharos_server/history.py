@@ -12,6 +12,7 @@ from .queue import Batch
 
 _MAX_ANSWER = 64 << 20
 _FIRST_WINS = 2**62
+_MOST_KEPT = 5000  # IDs in one question. ClickHouse reads at most 256 KB of it
 
 _SETUP = (
     "CREATE DATABASE IF NOT EXISTS pharos",
@@ -40,7 +41,8 @@ SETTINGS fsync_after_insert = 1, fsync_part_directory = 1
 """,
     """
 CREATE ROW POLICY OR REPLACE one_company ON pharos.events
-FOR SELECT USING tenant_id = getSetting('pharos_tenant_id') AND tenant_id != '' TO pharos_reader
+FOR SELECT USING tenant_id = getSetting('pharos_tenant_id') AND tenant_id != ''
+TO pharos_reader, pharos_cleaner
 """,
     "CREATE ROW POLICY OR REPLACE operator ON pharos.events FOR SELECT USING 1 TO CURRENT_USER",
 )
@@ -101,6 +103,9 @@ SELECT uniqExact(device_sequence) AS found FROM pharos.events
 WHERE tenant_id = {tenant_id:String} AND device_id = {device_id:String}
 AND device_sequence BETWEEN {first:UInt64} AND {last:UInt64}"""
 
+_EMPTY = "UPDATE preview = ''"
+_HAS_TEXT = " AND preview.size > 0"  # the cleaner may not read the text itself
+
 
 class Place(NamedTuple):
     """The last event of a part."""
@@ -130,11 +135,11 @@ class HistoryRefused(HistoryError):  # noqa: N818 - it says what happened
 class History:
     """The event history as one user of ClickHouse sees it."""
 
-    def __init__(self, url: str, user: str, password: str) -> None:
+    def __init__(self, url: str, user: str, password: str, patience: float = 30) -> None:
         self._client = httpx.AsyncClient(
             base_url=url,
             headers={"X-ClickHouse-User": user, "X-ClickHouse-Key": password},
-            timeout=httpx.Timeout(30, connect=5),
+            timeout=httpx.Timeout(patience, connect=5),
             trust_env=False,
         )
 
@@ -262,6 +267,70 @@ class History:
             for row in rows
         ]
 
+    # What deletes. Only the user of the cleaner may do this. The clock of the server counts,
+    # so everything here looks at received_at.
+
+    async def clear_previews(self, tenant_id: str, before: datetime) -> int:
+        """Empty the texts of events that came before a time. Return how many there were."""
+        return await self._change(tenant_id, _EMPTY, f"received_at < {_moment(before)}{_HAS_TEXT}")
+
+    async def delete_events(self, tenant_id: str, before: datetime) -> int:
+        """Delete the events that came before a time. Return how many there were."""
+        return await self._change(tenant_id, "DELETE", f"received_at < {_moment(before)}")
+
+    async def delete_person(
+        self, tenant_id: str, user_id: str, until: datetime, keep: list[str]
+    ) -> int:
+        """Delete the events of one person that came until a time. The events in keep stay,
+        without their texts."""
+        who = f"user_id IN {_ids([user_id])} AND received_at <= {_moment(until)}"
+        keep, deleted, after = sorted(set(keep)), 0, ""
+        parts = [keep[at : at + _MOST_KEPT] for at in range(0, len(keep), _MOST_KEPT)] or [[]]
+        # A long list would not fit into one question. So each part has a range of IDs.
+        for number, part in enumerate(parts, 1):
+            where = who + after
+            if part:
+                where += f" AND event_id NOT IN {_ids(part)}"
+                if number < len(parts):
+                    where += f" AND event_id <= {_ids(part[-1:])}"
+                after = f" AND event_id > {_ids(part[-1:])}"
+            deleted += await self._change(tenant_id, "DELETE", where)
+        await self._change(tenant_id, _EMPTY, who + _HAS_TEXT)
+        return deleted
+
+    async def sessions_after(
+        self, tenant_id: str, user_id: str, after: datetime
+    ) -> dict[str, datetime]:
+        """Return the sessions of a person with events that came after a time, and when the
+        first of these events happened."""
+        rows = await self.find(
+            tenant_id,
+            f"""SELECT session_id, min(occurred_at) AS first FROM pharos.events
+                WHERE tenant_id = {{tenant_id:String}} AND user_id = {{user_id:String}}
+                AND received_at > {_moment(after)} AND session_id != '' GROUP BY session_id""",  # noqa: S608
+            user_id=user_id,
+        )
+        return {
+            row["session_id"]: datetime.fromisoformat(row["first"]).replace(tzinfo=UTC)
+            for row in rows
+        }
+
+    async def _change(self, tenant_id: str, change: str, where: str) -> int:
+        """Rewrite the parts with these rows. When this returns, no active part has them."""
+        where = f"tenant_id = {_ids([tenant_id])} AND {where}"
+        # Every mutation reads all parts, so there is none without a reason. Doubles count too.
+        rows = await self.find(
+            tenant_id,
+            f"SELECT count() AS found FROM pharos.events WHERE {where}",  # noqa: S608
+        )
+        found = int(rows[0]["found"])
+        if found:
+            await self._send(
+                {"pharos_tenant_id": tenant_id, "mutations_sync": "2"},
+                f"ALTER TABLE pharos.events {change} WHERE {where}".encode(),
+            )
+        return found
+
     async def check(self) -> None:
         """Fail when ClickHouse does not answer."""
         await self._send({}, b"SELECT 1")
@@ -284,6 +353,16 @@ def _array(ids: list[str]) -> str:
     if not all(one.replace("_", "").isalnum() for one in ids if one):
         raise HistoryError("this is not an ID")
     return "[" + ",".join(f"'{one}'" for one in ids) + "]"
+
+
+def _ids(ids: list[str]) -> str:
+    """Write IDs into a question. A mutation cannot be sure of parameters."""
+    return f"({_array(ids)[1:-1]})"
+
+
+def _moment(time: datetime) -> str:
+    text = time.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+    return f"toDateTime64('{text}', 3, 'UTC')"
 
 
 def _row(tenant_id: str, received_at: str, event: dict[str, Any]) -> dict[str, Any]:
