@@ -38,6 +38,8 @@ This was [tested in real sessions](docs/testing.md#4-the-marker-test) of Claude 
 
 **When something goes wrong, the security team has a place to work.** Related events are one incident, with a timeline, notes and an owner. The team can stop one session or one agent, and then its next action does not run. A company can switch on that the full text behind an incident is kept, encrypted. It opens only with a reason, and every view is written down. Alerts go out [by email or web request](docs/alerts.md). They were tested with a mail server and a receiver on this machine only.
 
+**People can see what is recorded about them.** Everybody has a page "My activity": what is kept and for how long, that somebody looked at it, where the data of their agents went, a copy to save, and a button to ask for deletion. Two people are needed to delete. Every look at the data of somebody else is written down, and a privacy officer reads that log, not the security team. Old data is deleted by itself. There is a [notice for employees](docs/notice.md) that a company can adapt. Pharos makes no backups yet.
+
 **With a server, detectors look closer.** They read Python, SQL and hidden commands without running them, look for personal data such as phone numbers, Aadhaar and PAN, and recognise files that the company registered as confidential. Several harmless-looking steps that add up to a leak become one incident. A small model also looks for orders to the agent in the texts that it reads. After such a text, Pharos asks you before risky actions. The model can be wrong and can be tricked, so it never blocks anything alone.
 
 **There is a dashboard to read it.** Each session is a story that starts with one sentence: what was asked, what the agent did, and what was stopped. The data in these pictures is made up.
@@ -214,7 +216,7 @@ To see it with content before you connect a computer, send some made-up sessions
 py -3.11 scripts/demo.py
 ```
 
-`priya` and `leo` see only their own sessions. `sam` is in the security team, sees all sessions, and has to give a reason before opening one of somebody else.
+`priya` and `leo` see only their own sessions. `sam` is in the security team, sees all sessions, and has to give a reason before opening one of somebody else. `mira` and `omar` are privacy officers: they see who looked at what, and decide about requests to delete data.
 
 To work without the server again, stop Pharos, delete `server.json`, `server-keys.json` and `bundle.json` in the folder `.pharos` in your home folder, and start it again.
 

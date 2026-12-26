@@ -210,6 +210,7 @@ Workers read events from the queue and do work that needs the whole session:
 | Session builder | The session story shown on the dashboard | M9 |
 | Sequence checker, a part of the store worker (D-054) | Incidents for patterns spread over many steps | M15 |
 | Intent checker | Score for "does this action serve the request?" | M31 |
+| Cleaner, a program of its own (D-069) | Nothing old. It also deletes the data of a person after an approved request | M21 |
 | Baselines | Unusual behaviour for an agent or team | M32 |
 
 A worker cannot stop an action that already ran. It can open an incident or tell the session's owner to treat the next action more strictly.
@@ -218,11 +219,11 @@ A worker cannot stop an action that already ran. It can open an incident or tell
 
 | Store | Holds | Never holds |
 |---|---|---|
-| PostgreSQL | Tenants, users, devices, connectors, sessions, policies, approvals, incidents, access log | Event history |
+| PostgreSQL | Tenants, users, devices, connectors, sessions, policies, approvals, incidents, access log, requests to delete data | Event history |
 | ClickHouse | Events with redacted previews | Full prompts, secrets |
 | NATS JetStream | Events waiting to be processed | Long-term data |
 | Object store | Full content for incidents, encrypted | Anything not linked to an incident |
-| Edge local database | Unsent events, session labels, current policies | Full content after the decision is made |
+| Edge local database | Unsent events, session labels, marks on files, current policies. Full content for at most 72 hours when a company switched evidence on, encrypted | Full content otherwise, after the decision is made |
 
 Every record carries `tenant_id`, and every query must filter on it.
 

@@ -130,6 +130,13 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-99 | Somebody hides an attack in an incident that is full, closed or old | Something new opens a closed incident again, and a new one is made when the closed one is full. Nobody closes what grew after they opened the page. A wrong clock does not make an incident old | M20 |
 | T-100 | An alert tells an outside service something private, or somebody sends false alerts | Only the title of a rule, numbers and a link, and names only when the operator wants that. Only TLS, no redirects, and a signature with a time | M20 |
 | T-101 | A program in the network changes who may use the object store, through port 18333 of SeaweedFS that cannot be switched off | It is not published, needs a secret of its own, and has a separate network with the worker, the API and what shares its address. What is stored is encrypted before | M20 |
+| T-102 | Somebody of the security team looks at colleagues, and nobody notices | Every answer with data of others writes a line in the same step, with everybody in a list. The API cannot change or delete lines. Another role reads them, and each person sees that somebody looked. A new way to read data that nobody decided about fails a test. **Who runs the server is not in the log** | M21 |
+| T-103 | My activity warns somebody during an investigation | Looks appear after 7 days, and none since an open incident was opened. The page says so always, for everybody. The person only sees that a request waits. A privacy officer does not see lines about themself | M21 |
+| T-104 | Somebody has their data deleted to hide an attack, or an agent asks for it | Only the dashboard, two different people, and not while an incident or a stop is open. The cleaner looks for one again. Closed incidents stay with their events and evidence | M21 |
+| T-105 | A fault in the API is used to delete history | The API and the workers have no right to it. Only the cleaner has, and nobody can call it. The database itself sets the time of a decision | M21 |
+| T-106 | The export is used to copy data or to block the server | Role, reason and a line in the log before the first byte. One at a time and 5 in 24 hours, in all processes together. It is read in parts and ends after 15 minutes. **A privacy officer can still copy the data of 5 people a day** | M21 |
+| T-107 | An export that broke off looks complete | The last line comes only when everything was read, and the dashboard breaks the download without it | M21 |
+| T-108 | A password gets into the access log or a request | It is replaced in reasons, notes and answers. The note of a request is never in the log. A password that nobody recognises stays | M21 |
 
 When a module adds a new way in, add a row here.
 
@@ -188,15 +195,27 @@ Each key must be replaceable. While a signing key is being replaced, the edge ac
 |---|---|---|
 | Full prompts, tool input and results | Memory, while the decision is made | Not kept |
 | The same, when a company switched evidence on | The computer of the person, encrypted, without passwords | At most 72 hours |
-| Redacted preview | Events | 30 days |
-| Evidence for an incident | Object store, encrypted | 1 year after the last event of the incident |
-| Incidents, with their notes and history | PostgreSQL | 1 year after the last event |
-| Access log | PostgreSQL | As long as the company's rules require |
+| Redacted preview | ClickHouse | 30 days |
+| Events without their texts, and the list of sessions | ClickHouse, PostgreSQL | 400 days |
+| Reports that a stop was wrong | PostgreSQL | 180 days |
+| Requests for approval, with their decisions | PostgreSQL | 400 days |
+| Incidents, with their notes and history | PostgreSQL | 365 days after something was added last |
+| Evidence for an incident | Object store, encrypted | As long as its incident |
+| Access log | PostgreSQL | 730 days |
+| Name, email, groups and login | PostgreSQL | 730 days after the last sign-in or call of a device |
+| Events on a computer without a server | `edge.db`, encrypted | 30 days, or less when the buffer is full |
+
+A company can choose fewer days, and for some kinds more ([contracts.md](contracts.md#how-long-data-is-kept)). **Deleting has limits:**
+
+- Only the cleaner can delete events, sessions and lines of the access log. It cannot read names, reasons, texts or what an event says.
+- ClickHouse and PostgreSQL free the place on the disk a little later than a row is gone. We did not measure how much later.
+- On a computer, the IDs and labels of old sessions stay in `edge.db`, because a session can go on after months. They hold no text and no name.
+- Who runs the server can read the databases without a line in the access log.
 
 1. Tell people what is recorded and why, and show each person their own record.
 2. Collect the least that does the job.
 3. Never score, rank or compare people. This applies to screens, endpoints, reports and models.
-4. Looking at someone's session needs a role and a reason, and is logged.
+4. Looking at someone's session needs a role and a reason. Every answer with data of somebody else is logged, with whose data it was. Another role reads the log (D-068).
 5. No event data goes to an outside service unless the company switched that on.
 6. Never use real company or personal data in tests, examples or screenshots.
 

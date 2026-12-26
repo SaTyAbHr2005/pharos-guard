@@ -5,6 +5,7 @@ One word for one thing. Use these words in code, documents and screens.
 | Term | Meaning |
 |---|---|
 | **Ability** | Something a connector can do, such as blocking a tool call. See [contracts.md](contracts.md) section 10 |
+| **Access log** | Who looked at the data of whom, and why |
 | **Action** | One thing an agent wants to do, or one message to it, in Pharos's own format |
 | **Agent** | A program that uses an AI model and tools to do work for a person |
 | **Approval** | Permission for one exact action, used once |
@@ -15,6 +16,7 @@ One word for one thing. Use these words in code, documents and screens.
 | **Cedar** | The language that policies are written in |
 | **Certainty** | How well the analyser understood an action: `exact`, `partial` or `unknown` |
 | **Checkpoint** | A moment when Pharos can look: before a tool, after a tool, and so on |
+| **Cleaner** | The program that deletes old data. Nothing else can delete history |
 | **Coaching** | A message that explains a stop and gives a next step |
 | **Connector** | The part that translates one agent's format |
 | **Control API** | The server's main web API |
@@ -32,9 +34,11 @@ One word for one thing. Use these words in code, documents and screens.
 | **Hook** | A point where an agent calls an outside program |
 | **Incident** | One case made from related events |
 | **Label** | A mark on a session that says what kind of data it has touched |
+| **Look** | One time that somebody saw data of another person |
 | **Marker test** | The proof that a blocked action never ran. See [testing.md](testing.md) section 4 |
 | **MCP** | Model Context Protocol, a common way to give tools to agents |
 | **Policy** | A rule that says what is allowed |
+| **Privacy officer** | A person with the role `pharos-privacy`. Reads the access log and decides about requests to delete data |
 | **Protection level** | `protected`, `partly_protected` or `monitor_only` |
 | **Sequence** | Several steps that are harmless alone and dangerous together |
 | **Session** | One conversation or task with one agent |
