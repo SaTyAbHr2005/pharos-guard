@@ -116,7 +116,7 @@ func (e *Edge) Serve(ctx context.Context, listener net.Listener) error {
 		var both sync.WaitGroup
 		both.Go(func() { e.watchConnectors(watch) })
 		both.Go(func() { e.syncWithServer(watch) })
-		both.Go(func() { e.watchEvidence(watch) })
+		both.Go(func() { e.watchOld(watch) })
 		both.Wait()
 	}()
 	defer func() { stop(); <-watched }() // the database closes after this

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
 )
 
 func events(t testing.TB, s *Store, limit int) []contracts.Event {
@@ -638,4 +639,162 @@ func TestWhatAFullBufferMayLose(t *testing.T) {
 			t.Errorf("%s: got %v", name, got)
 		}
 	}
+}
+
+// madeAt gives an event the ID that it gets at this moment.
+func madeAt(t testing.TB, event contracts.Event, at time.Time) contracts.Event {
+	t.Helper()
+	id, err := ids.First("evt", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := newID(t, "evt")
+	event.EventID = id[:len("evt_")+10] + own[len("evt_")+10:]
+	return event
+}
+
+func numbersLeft(t testing.TB, s *Store) []int64 {
+	t.Helper()
+	numbers := []int64{}
+	for _, event := range events(t, s, maxRead) {
+		numbers = append(numbers, event.DeviceSequence)
+	}
+	slices.Reverse(numbers)
+	var waiting, bytes, count, size int64
+	if err := s.reader.QueryRow(`SELECT waiting, waiting_bytes, (SELECT count(*) FROM events WHERE tenant_id = ?1),
+(SELECT coalesce(sum(size), 0) FROM events WHERE tenant_id = ?1) FROM state WHERE tenant_id = ?1`, s.tenant).Scan(&waiting, &bytes, &count, &size); err != nil {
+		t.Fatal(err)
+	}
+	if waiting != count || bytes != size {
+		t.Errorf("counted %d events with %d bytes, there are %d with %d", waiting, bytes, count, size)
+	}
+	return numbers
+}
+
+func TestOldEventsGo(t *testing.T) {
+	s, now := fresh(t), time.Now()
+	in := session(t)
+	forget := func(at time.Time, want ...int64) {
+		t.Helper()
+		if err := s.ForgetOld(t.Context(), at); err != nil {
+			t.Fatal(err)
+		}
+		if got := numbersLeft(t, s); !slices.Equal(got, want) {
+			t.Errorf("%v are left, want %v", got, want)
+		}
+	}
+	forget(now)
+	record(t, s, madeAt(t, decided(t, in, "deny"), now.Add(-EventTime-time.Hour)), "secret")
+	record(t, s, madeAt(t, decided(t, in, "allow"), now.Add(400*24*time.Hour))) // the clock was ahead
+	record(t, s, madeAt(t, health(t), now.Add(-EventTime-time.Minute)))
+	record(t, s, madeAt(t, health(t), now.Add(-EventTime+time.Minute)))
+	record(t, s, madeAt(t, health(t), now.Add(400*24*time.Hour))) // nobody knows yet how old it is
+	record(t, s, madeAt(t, health(t), now))
+
+	forget(now.Add(-EventTime), 1, 2, 3, 4, 5, 6) // a clock that is far behind
+	forget(now, 4, 5, 6)
+	forget(now, 4, 5, 6)
+	wantLabels(t, s, in, "secret") // they do not depend on the event
+	wantHealth(t, s, Health{Waiting: 3, Dropped: 0, LastSequence: 6})
+	forget(now.Add(EventTime + time.Minute))
+	if got := record(t, s, health(t)); got.DeviceSequence != 7 {
+		t.Errorf("the numbers start again: %d", got.DeviceSequence)
+	}
+	if err := s.ForgetOld(t.Context(), time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)); err == nil {
+		t.Error("a time without an ID is taken")
+	}
+}
+
+func TestManyOldEventsGoInParts(t *testing.T) {
+	if testing.Short() {
+		t.Skip("it takes some seconds")
+	}
+	s, now := fresh(t), time.Now()
+	change := `WITH RECURSIVE number (one) AS (SELECT 1 UNION ALL SELECT one + 1 FROM number WHERE one < ?2)
+INSERT INTO events SELECT ?1, one, ?3 || printf('%016d', one), 1, 10, x'00' FROM number`
+	id, err := ids.First("evt", now.Add(-2*EventTime))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const many = maxTooOld + 7
+	if _, err := s.writer.Exec(change, s.tenant, many, id[:len("evt_")+10]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.writer.Exec("UPDATE state SET waiting = ?1, waiting_bytes = ?1 * 10, last_sequence = ?1", many); err != nil {
+		t.Fatal(err)
+	}
+	for _, left := range []int64{7, 0} {
+		if err := s.ForgetOld(t.Context(), now); err != nil {
+			t.Fatal(err)
+		}
+		wantHealth(t, s, Health{Waiting: left, LastSequence: many})
+	}
+	numbersLeft(t, s)
+}
+
+// An event that waits for the server is never too old.
+func TestEnrolledKeepsOldEvents(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "edge.db")
+	with := options(path)
+	with.UserID = newID(t, "usr")
+	s, now := open(t, with), time.Now()
+	record(t, s, madeAt(t, health(t), now.Add(-2*EventTime)))
+	// One from the time before it enrolled. Nobody gets that any more.
+	id, err := ids.First("evt", now.Add(-2*EventTime))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := options(path)
+	before.TenantID = ids.LocalTenant
+	open(t, before)
+	if _, err := s.writer.Exec("INSERT INTO events VALUES (?, 1, ?, 1, 10, x'00')", ids.LocalTenant, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ForgetOld(t.Context(), now); err != nil {
+		t.Fatal(err)
+	}
+	if got := numbersLeft(t, s); len(got) != 1 {
+		t.Errorf("%v are left", got)
+	}
+	var local int
+	if err := s.reader.QueryRow("SELECT count(*) FROM events WHERE tenant_id = ?", ids.LocalTenant).Scan(&local); err != nil || local != 0 {
+		t.Errorf("%d events from before are left, %v", local, err)
+	}
+	with.UserID, with.ReadOnly = "", true
+	if err := open(t, with).ForgetOld(t.Context(), now); !errors.Is(err, errReadOnly) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestOldEventsGoWhileOthersCome(t *testing.T) {
+	s, now := fresh(t), time.Now()
+	var both sync.WaitGroup
+	failed := make(chan error, 200)
+	for worker := range 4 {
+		var mine []contracts.Event
+		for i := range 20 {
+			at := now
+			if (worker+i)%2 == 0 {
+				at = now.Add(-2 * EventTime)
+			}
+			mine = append(mine, madeAt(t, health(t), at))
+		}
+		both.Go(func() {
+			for _, event := range mine {
+				_, err := s.Record(t.Context(), event, nil)
+				failed <- errors.Join(err, s.ForgetOld(t.Context(), now))
+			}
+		})
+	}
+	both.Wait()
+	close(failed)
+	for err := range failed {
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	if got := numbersLeft(t, s); len(got) != 40 {
+		t.Errorf("%d are left", len(got))
+	}
+	wantHealth(t, s, Health{Waiting: 40, LastSequence: 80})
 }

@@ -639,3 +639,58 @@ func TestEvidenceThatCannotBeCleaned(t *testing.T) {
 		t.Errorf("got %v, %v", found != nil, err)
 	}
 }
+
+// Without a server, an event stays for 30 days. With one, until it was sent.
+func TestOldEventsOfTheEdge(t *testing.T) {
+	alone, enrolled := start(t, nil), enroll(t)
+	for name, one := range map[string]setup{"alone": alone, "enrolled": enrolled.setup} {
+		one.decide(t, inProject(t, newID(t, "ses"), "cat notes.txt"))
+		count := func() int {
+			t.Helper()
+			events, err := one.store.Events(t.Context(), 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return len(events)
+		}
+		before := count()
+		one.cleanEvents(t.Context())
+		if before == 0 || count() != before {
+			t.Errorf("%s: %d of %d events are left at once", name, count(), before)
+		}
+		one.clock = func() time.Time { return time.Now().Add(30*24*time.Hour + time.Hour) }
+		one.cleanEvents(t.Context())
+		if left := count(); name == "alone" && left != 0 || name == "enrolled" && left != before {
+			t.Errorf("%s: %d of %d events are left after 30 days", name, left, before)
+		}
+		if strings.Contains(one.log.String(), "old events") {
+			t.Errorf("%s: the log has an error", name)
+		}
+	}
+}
+
+func TestAClockThatJumpsIsNotBelieved(t *testing.T) {
+	at := time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)
+	var clock steady
+	running := time.Duration(0)
+	minutes := func(count int, want bool) {
+		t.Helper()
+		for range count {
+			at, running = at.Add(time.Minute), running+time.Minute
+			if got := clock.look(at, running); got != want {
+				t.Fatalf("after %v: got %v", running, got)
+			}
+		}
+	}
+	minutes(10, false)
+	minutes(5, true)
+	at = at.AddDate(10, 0, 0)
+	minutes(10, false)
+	minutes(1, true)
+	at = at.AddDate(-10, 0, 0) // and back
+	minutes(10, false)
+	minutes(1, true)
+	at = time.Time{}.AddDate(3000, 0, 0) // further than a duration can hold
+	minutes(10, false)
+	minutes(1, true)
+}

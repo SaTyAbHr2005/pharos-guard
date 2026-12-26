@@ -39,6 +39,12 @@ func New(prefix string) (string, error) {
 	return build(prefix, time.Now().UnixMilli(), random)
 }
 
+// First returns the lowest ID that New could make at this moment. IDs of one kind
+// sort by the time when they were made.
+func First(prefix string, at time.Time) (string, error) {
+	return build(prefix, at.UnixMilli(), [10]byte{})
+}
+
 // From makes the ID that always belongs to the same parts, such as the session
 // ID of a vendor. Nobody has to remember which ID was given out.
 func From(prefix string, parts ...string) (string, error) {

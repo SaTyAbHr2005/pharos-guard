@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
+	"time"
 )
 
 type sharedValues struct {
@@ -102,5 +103,24 @@ func TestFrom(t *testing.T) {
 	}
 	if _, err := From("nope", "a"); err == nil {
 		t.Error("an unknown prefix was accepted")
+	}
+}
+
+func TestFirstIsTheLowestOfItsMoment(t *testing.T) {
+	before := time.Now()
+	first, err := First("evt", before)
+	if err != nil || !Valid(first) {
+		t.Fatalf("got %q, %v", first, err)
+	}
+	made, err := New("evt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	later, err := First("evt", time.Now().Add(time.Millisecond))
+	if err != nil || made < first || made >= later {
+		t.Errorf("%s is not between %s and %s, %v", made, first, later, err)
+	}
+	if _, err := First("evt", time.Unix(-1, 0)); err == nil {
+		t.Error("a time before 1970 has an ID")
 	}
 }

@@ -13,7 +13,10 @@ import (
 )
 
 const (
-	maxRead    = 1000
+	maxRead = 1000
+	// EventTime is how long a computer without a server keeps its events.
+	EventTime  = 30 * 24 * time.Hour
+	maxTooOld  = 5000 // events that go away in one step, so that no decision waits long
 	timeFormat = "2006-01-02T15:04:05.000Z"
 )
 
@@ -289,6 +292,63 @@ func (s *Store) Forget(ctx context.Context, first, last int64, lost bool) error 
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: the sent events cannot be deleted: %w", err)
+	}
+	return nil
+}
+
+// ForgetOld deletes the events of a computer without a server that are older than
+// EventTime. The clock of this computer counts, at the moment when it made the ID
+// of the event, right before it stored it. One call deletes only some of them.
+// An enrolled device keeps every event until the server has it. There this only
+// deletes what is left from the time before it enrolled, because nobody gets that.
+func (s *Store) ForgetOld(ctx context.Context, now time.Time) error {
+	if s.writer == nil {
+		return errReadOnly
+	}
+	tenant := s.tenant
+	if s.actor.UserID != ids.LocalUser {
+		tenant = ids.LocalTenant
+	}
+	old, err := ids.First("evt", now.Add(-EventTime))
+	if err != nil {
+		return fmt.Errorf("store: old events cannot be found: %w", err)
+	}
+	future, err := ids.First("evt", now.Add(clockError))
+	if err != nil {
+		return fmt.Errorf("store: old events cannot be found: %w", err)
+	}
+	const newestOld = "SELECT max(device_sequence) FROM events WHERE tenant_id = ?1 AND event_id < ?2"
+	var newest sql.NullInt64
+	if err := s.reader.QueryRowContext(ctx, newestOld, tenant, old).Scan(&newest); err != nil {
+		return fmt.Errorf("store: old events cannot be found: %w", err)
+	}
+	if !newest.Valid {
+		return nil
+	}
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }() // does nothing after a commit
+	// An event from the future was made while the clock was wrong. It is old when
+	// one that came after it is old.
+	const which = ` FROM events WHERE tenant_id = ?1 AND device_sequence IN (
+	SELECT device_sequence FROM events WHERE tenant_id = ?1 AND (event_id < ?2 OR event_id >= ?3 AND device_sequence < ?4)
+	ORDER BY device_sequence LIMIT ?5)`
+	values := []any{tenant, old, future, newest.Int64, maxTooOld}
+	var count, size int64
+	err = tx.QueryRowContext(ctx, "SELECT count(*), coalesce(sum(size), 0)"+which, values...).Scan(&count, &size)
+	if err == nil {
+		_, err = tx.ExecContext(ctx, "DELETE"+which, values...)
+	}
+	if err == nil {
+		_, err = tx.ExecContext(ctx, "UPDATE state SET waiting = waiting - ?, waiting_bytes = waiting_bytes - ? WHERE tenant_id = ?", count, size, tenant)
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
+		return fmt.Errorf("store: old events cannot be deleted: %w", err)
 	}
 	return nil
 }

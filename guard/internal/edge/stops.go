@@ -18,8 +18,11 @@ import (
 // orders.go are something else, those that a text gives to an agent.
 
 const (
-	cleanTime = time.Minute // between two looks for old evidence
-	lookTime  = 2 * time.Second
+	cleanTime = time.Minute // between two looks for old evidence and old events
+
+	settleTime = 10 * time.Minute // without a jump of the clock, before old events go
+	clockJump  = time.Minute
+	lookTime   = 2 * time.Second
 )
 
 // standing is what the server ordered last.
@@ -231,16 +234,47 @@ func (e *Edge) cleanEvidence(ctx context.Context) {
 	}
 }
 
-// watchEvidence deletes old evidence, also while nothing else happens.
-func (e *Edge) watchEvidence(ctx context.Context) {
+// cleanEvents deletes the old events that were recorded without a server. An
+// enrolled computer deletes the others when the server has them.
+func (e *Edge) cleanEvents(ctx context.Context) {
+	if err := e.store.ForgetOld(ctx, e.clock()); err != nil && ctx.Err() == nil {
+		e.log.Error("old events cannot be deleted", "error", err)
+	}
+}
+
+// watchOld deletes old evidence and old events, also while nothing else happens.
+func (e *Edge) watchOld(ctx context.Context) {
 	ticker := time.NewTicker(cleanTime)
 	defer ticker.Stop()
+	var clock steady
 	for {
 		e.cleanEvidence(ctx)
+		if clock.look(e.clock(), time.Since(e.started)) {
+			e.cleanEvents(ctx)
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
 	}
+}
+
+// steady says whether the clock of this computer can be believed. One that jumps
+// far ahead would delete every event, and the system often puts it right soon.
+// So it has to go on without a jump for settleTime first.
+type steady struct {
+	wall           time.Time
+	running, since time.Duration
+}
+
+// look takes the time of the clock, and how long the edge runs. The second one
+// does not change when somebody sets the clock.
+func (s *steady) look(wall time.Time, running time.Duration) bool {
+	wall = wall.Round(0) // only the clock
+	if moved := wall.Sub(s.wall) - (running - s.running); s.wall.IsZero() || moved.Abs() > clockJump {
+		s.since = running
+	}
+	s.wall, s.running = wall, running
+	return running-s.since >= settleTime
 }
