@@ -1047,7 +1047,7 @@ A person sends `Authorization: Bearer <access token>` from the company's own log
 
 To open a session of somebody else, the request needs the header `Pharos-Reason` with 10 to 300 characters, written as percent-encoded UTF-8, because a header cannot hold every language. It is written to `access_log`, with whose session it is, before anything is returned. Without the role, the answer is the same 404 as for a session that does not exist.
 
-**Every answer that shows data of another person writes a line into `access_log`, in the same step and before it is sent.** For a single thing the line names whose it is. For a list it names everybody whose data was in the answer, in `people`. The caller is never in it. A list that shows only the caller's own data writes nothing.
+**Every answer that shows data of another person writes a line into `access_log`, in the same step and before it is sent.** For a single thing the line names whose it is. For a list it names everybody whose data was in the answer, in `people`. The caller is never in it. A list that shows only the caller's own data writes nothing. The names of those who worked on something, such as the owner of an incident or who decided about a request, are not listed as people.
 
 ### Devices
 
@@ -1182,7 +1182,7 @@ An incident in a list is `{ "incident_id", "title", "severity", "status", "resul
 - `POST /incidents/{id}/notes` takes `{ "text" }` and answers `{ "history" }`. A note has at most 2,000 characters. Passwords in it are replaced.
 - Somebody with the role may read an incident about themself, but not change it, add a note or own it.
 - When something new is added to a closed incident, it is `new` again. A closed one that is full (50 sessions or 200 events) cannot take it, so a new incident is opened.
-- An incident is deleted one year after its last event, with its history and its evidence, or earlier when the company [chose that](#how-long-data-is-kept). The clock of a device can be wrong, so it also stays for that time after it was opened.
+- An incident is deleted one year after its last event, with its history and its evidence, or earlier when it is closed and the company [chose that](#how-long-data-is-kept). The clock of a device can be wrong, so it also stays for that time after it was opened.
 
 ### Evidence
 
@@ -1226,17 +1226,17 @@ A new incident, one that became more severe and one that opened again write a li
 |---|---|---|---|
 | `previews` | The redacted texts in events | 30 | 1 to 30 |
 | `events` | Events without their texts, and the list of sessions | 400 | 30 to 3,650 |
-| `reports` | Reports that a stop was wrong | 180 | 30 to 180 |
+| `reports` | Reports that a stop was wrong. They never stay longer than their session | 180 | 30 to 180 |
 | `approvals` | Requests for approval, with their decisions | 400 | 30 to 400 |
-| `incidents` | Incidents, with their history and evidence | 365 | 30 to 365 |
-| `access_log` | Who looked at what | 730 | 365 to 3,650 |
+| `incidents` | Closed incidents, with their history and evidence. An open one stays for a year after its last event | 365 | 30 to 365 |
+| `access_log` | Who looked at what, and requests to delete data that ended | 730 | 365 to 3,650 |
 | `people` | Name, email, groups and login of a person who does not use Pharos any more | 730 | 30 to 3,650 |
 
 - An operator sets it with `python -m pharos_server.admin keep <company> <kind> <days>`. The dashboard only shows it. Fewer days delete data, and nobody can bring it back.
-- **The clock of the server counts**, not the one of a device: when an event arrived, when the session got its last event, and when something was added to an incident last.
+- **The clock of the server counts**, not the one of a device: when an event arrived, when the session got its last event, and when an incident was closed or got something new last. When the clocks of the cleaner and of the database differ by more than an hour, nothing is deleted.
 - The program `pharos_server.workers.cleaner` deletes. It runs at its start and every hour, and it is the only one that can delete events, sessions and lines of the access log. It has users of its own in PostgreSQL and ClickHouse. So data can be up to a day older than the table says.
 - `GET /retention` answers `{ "kept" }` with `[{ "kind", "days", "ran_at", "deleted" }]` in the order of the table. `ran_at` is when it was tidied up last, or null. `deleted` is how much went that time.
-- After the days of `people` without a sign-in and without a device that called, the name becomes "Erased person", the email and the groups become empty, the login is forgotten and the devices are taken out. The ID stays, because other records point to it. Who comes back is a new person for Pharos.
+- After the days of `people` without a sign-in and without a device that called, and when no incident or stop about them is open, the name becomes "Erased person", the email and the groups become empty, the login is forgotten and the devices are taken out. The ID stays, because other records point to it. Who comes back is a new person for Pharos.
 - An edge without a server deletes its events after 30 days, when its clock has run for 10 minutes without a jump. An enrolled one deletes them when the server has them, and those from the time before it enrolled after 30 days.
 - **Pharos makes no backups yet.** Who makes some has to delete them after the time of `previews` at most. After an old backup was restored, `python -m pharos_server.admin repeat-erasures <company>` deletes again what people had asked for, as far as the backup knows these requests.
 
@@ -1263,12 +1263,12 @@ A new incident, one that became more severe and one that opened again write a li
 
 ### Export
 
-`POST /me/export` and `POST /people/{id}/export` answer with the type `application/x-ndjson`: one JSON object on each line, `{ "type", ... }`. The types are `about`, `person`, `device`, `session`, `event`, `approval`, `report`, `look` and `end`, and only for the privacy officer also `incident`. **The last line is `{ "type": "end", "complete": true }`.** Without it, something went wrong on the way and the file is not complete.
+`POST /me/export` and `POST /people/{id}/export` answer with the type `application/x-ndjson`: one JSON object on each line, `{ "type", ... }`. The types are `about`, `person`, `device`, `decision`, `erasure`, `session`, `event`, `approval`, `report`, `look` and `end`, and only for the privacy officer also `stop` and `incident`. A `decision` is what this person answered to a request, without the request. **The last line is `{ "type": "end", "complete": true }`.** Without it, something went wrong on the way and the file is not complete.
 
 - With the own ID, the second one gives 403, because it has the incidents.
-- The own export has what the person can see in the dashboard, and `look` as in `GET /me/looks`. It does not have incidents, and the line `about` says that.
-- The one of the privacy officer needs `Pharos-Reason`, as for a session. It has all looks with name, time and reason, and the incidents without their notes and evidence.
-- At most one at a time and 5 in 24 hours for each person who asks, then 429. Each one is written to `access_log` before the first line.
+- The own export has what the person can see about themself in the dashboard, and `look` as in `GET /me/looks`. It does not have incidents, and the line `about` says that.
+- The one of the privacy officer needs `Pharos-Reason`, as for a session. It has all looks with name, time and reason, and the incidents without their notes and evidence. A look that is also about the one who asks is left out.
+- At most one at a time and 5 in 24 hours for each person who asks, then 429. One server process sends at most two for a company and four in all at the same time, for at most 10 minutes each. Each one is written to `access_log` before the first line.
 
 ### Deleting the data of one person
 
@@ -1287,12 +1287,12 @@ A request is `{ "erasure_id", "user": { "id", "name" }, "asked_by": { "id", "nam
 - `POST /erasures` takes `{ "user_id", "note" }`, for somebody who cannot sign in any more. Here the note is needed, with at least 10 characters.
 - `POST /erasures/{id}/decision` takes `{ "decision", "answer", "person_left" }`. `decision` is `approved` or `refused`. `answer` has 10 to 500 characters, and the person can read it. `person_left` may only be true with `approved`.
 - **Two people are needed.** The one who decides is not the one who asked, and not the one whom it is about. Otherwise the answer is 403.
-- While an incident about this person or a stop only for them is open, an approval is refused with 409. Somebody could otherwise get rid of the traces of an attack.
+- While an incident about this person or a stop only for them is open, an approval is refused with 409. When one opens right after the approval, the deletion waits for its end. Somebody could otherwise get rid of the traces of an attack.
 - `GET /erasures` has the filters `status` (`waiting`, which is the default, `decided` or `all`), `limit` and `cursor`. It answers `{ "erasures", "waiting", "next_cursor" }`, newest first.
 
 **What is deleted:** sessions, events with their texts, reports, requests for approval by this person, the connected Slack account and what the sequence checker remembers. Everything counts that reached the server before the approval, also what still waits in the queue.
 
-**What stays:** closed incidents with their evidence and the events that they name, without their texts, for their own time. The access log. Lifted stops. What this person decided about requests of others. The person, unless `person_left` is true: then the name and the rest go as described for `people`. The answer to the person says all this.
+**What stays:** closed incidents with their evidence and the events that they name, without their texts, for their own time. The access log and the request itself. Lifted stops. The numbers of the computers. Of a session that goes on after the approval, the kinds of data that it had touched. What this person decided about requests of others. The person, unless `person_left` is true: then the name and the rest go as described for `people`. The answer to the person says all this.
 
 **What a computer has not sent yet** is recorded as new when it arrives. The cleaner deletes twice, the second time at least 10 minutes later, and only then says `done`.
 

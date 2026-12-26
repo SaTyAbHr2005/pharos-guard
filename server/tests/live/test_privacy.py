@@ -322,10 +322,10 @@ def test_one_export_at_a_time_and_five_a_day(people):
         database = Database(dev.environment("api")["PHAROS_DATABASE_URL"])
         await database.open()
         try:
-            turn = await database.take_turn(name)
+            turn = await database.take_turn(name, priya.tenant_id)
             assert turn is not None
             answer = await asyncio.to_thread(work)
-            await database.end_turn(turn)
+            await database.end_turn(turn, priya.tenant_id)
             return answer
         finally:
             await database.close()

@@ -1,5 +1,6 @@
 """PostgreSQL: one company for each transaction, and the migrations."""
 
+from collections import Counter
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from importlib import resources
@@ -7,7 +8,8 @@ from importlib import resources
 import asyncpg
 
 _TIME = 5.0  # seconds for one question
-_MOST_TURNS = 3  # at the same time in this process. The pool has 10 connections
+_MOST_TURNS = 4  # at the same time in this process. The pool has 10 connections
+_MOST_OF_ONE = 2  # of them for one company, so that others are not kept out
 _LOCK = 7_140_922  # any number, the same for everybody who migrates
 
 
@@ -17,7 +19,7 @@ class Database:
     def __init__(self, url: str, patience: float = _TIME) -> None:
         self._url, self._patience = url, patience  # seconds for one question
         self._pool: asyncpg.Pool | None = None
-        self._turns = 0
+        self._turns: Counter[str] = Counter()
 
     async def open(self) -> None:
         """Get ready. The database may still be away."""
@@ -38,34 +40,34 @@ class Database:
             await connection.execute("SELECT set_config('pharos.tenant_id', $1, true)", tenant_id)
             yield connection
 
-    async def take_turn(self, name: str) -> asyncpg.Connection | None:
+    async def take_turn(self, name: str, tenant_id: str) -> asyncpg.Connection | None:
         """Take a lock that counts for every process of the server, or return None.
 
         It holds until end_turn. PostgreSQL also ends it when this process or its connection
         is gone. Each one needs a connection, so this process takes only a few.
         """
-        if self._turns >= _MOST_TURNS:
+        if self._turns.total() >= _MOST_TURNS or self._turns[tenant_id] >= _MOST_OF_ONE:
             return None
-        self._turns += 1
+        self._turns[tenant_id] += 1
         try:
             connection = await self._pool.acquire(timeout=_TIME)
         except BaseException:
-            self._turns -= 1
+            self._turns[tenant_id] -= 1
             raise
         try:
             query = "SELECT pg_try_advisory_lock(hashtextextended($1, 22))"
             taken = await connection.fetchval(query, name)
         except BaseException:
-            await self.end_turn(connection)
+            await self.end_turn(connection, tenant_id)
             raise
         if not taken:
-            await self.end_turn(connection)
+            await self.end_turn(connection, tenant_id)
             return None
         return connection
 
-    async def end_turn(self, connection: asyncpg.Connection) -> None:
+    async def end_turn(self, connection: asyncpg.Connection, tenant_id: str) -> None:
         """Give the lock back. The pool lets go of every lock of a connection."""
-        self._turns -= 1
+        self._turns[tenant_id] -= 1
         await self._pool.release(connection)
 
     async def company_of(self, issuer: str) -> str | None:

@@ -271,7 +271,7 @@ async def show_access_log(
     """List who looked at what. Nothing is counted for anybody."""
     if about == person.user_id:
         raise HTTPException(403, "My activity shows who looked at your own data.")
-    last = _place(cursor) or (None, None)
+    last = _place(cursor)
     async with outside.database.company(person.tenant_id) as connection:
         found, place = await privacy.access_log(
             connection, person, by, about, action, _utc(after), _utc(before), last, limit
@@ -293,18 +293,19 @@ async def _export(outside: Any, person: Person, user_id: str, reason: str | None
     async with outside.database.company(person.tenant_id) as connection:
         if not await privacy.is_there(connection, person.tenant_id, user_id):
             raise HTTPException(404, "There is no such person.")
-    turn = await outside.database.take_turn(f"export/{person.tenant_id}/{person.user_id}")
+    turn = await outside.database.take_turn(
+        f"export/{person.tenant_id}/{person.user_id}", person.tenant_id
+    )
     if turn is None:
-        raise HTTPException(429, "Another export is still running. Try again later.")
-    done = partial(outside.database.end_turn, turn)
+        raise HTTPException(429, "An export is still running. Try again later.")
+    done = partial(outside.database.end_turn, turn, person.tenant_id)
     try:
         async with _problems(), outside.database.company(person.tenant_id) as connection:
             await privacy.begin_export(connection, person, user_id, reason)
     except BaseException:
         await done()
         raise
-    full = user_id != person.user_id
-    return Export(lines(outside, person.tenant_id, user_id, full), done)
+    return Export(lines(outside, person, user_id), done)
 
 
 def _cursor(place: tuple[datetime, int] | None, person: Person) -> str | None:

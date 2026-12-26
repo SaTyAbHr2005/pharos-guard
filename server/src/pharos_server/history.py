@@ -424,7 +424,7 @@ class History:
             last_device=last.device_id,
             last=last.number,
             last_id=last.event_id,
-            most=taken,
+            most=taken + most,  # more can have come since then. The place says where it ends
         )
         return [_event(row) for row in events], following
 

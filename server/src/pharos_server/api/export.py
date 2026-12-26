@@ -23,7 +23,7 @@ from .sessions import _COLUMNS, _FROM, REPORT_KEPT, _session
 
 _log = logging.getLogger("pharos.api")
 _PART = 200  # rows of PostgreSQL at a time
-_LONGEST = 900.0  # seconds. Somebody who reads very slowly must not keep the turn forever
+_LONGEST = 600.0  # seconds. Somebody who reads very slowly must not keep the turn forever
 
 _SESSIONS = f"""SELECT {_COLUMNS} {_FROM} WHERE session.tenant_id = $1 AND session.user_id = $2
     AND session.session_id > $3 ORDER BY session.session_id LIMIT $4"""  # noqa: S608
@@ -35,13 +35,16 @@ _INCIDENTS = f"""{incidents._SELECT} AND person.user_id = $2
 
 # The own export says this always, also when there is no incident.
 _OWN_TEXT = (
-    "This file has what you can see about yourself in Pharos. The security team can keep "
-    "incidents. They are not in this file. Ask the privacy officer of your company about them. "
-    "Looks at your data appear after 7 days, and later when there is a reason for that."
+    "This file has what you can see about yourself in Pharos: your sessions, requests, decisions "
+    "and reports, and that somebody looked at your data. Requests of others are not in it. The "
+    "security team can keep incidents. They are not in this file. Ask the privacy officer of "
+    "your company about them. Looks at your data appear after 7 days, and later when there is a "
+    "reason for that."
 )
 _FULL_TEXT = (
     "This file has what Pharos keeps about this person, for the privacy officer. Incidents are "
-    "without their notes and evidence. Check it before you give it to somebody."
+    "without their notes and evidence, and a line about yourself is left out. Check it "
+    "before you give it to somebody."
 )
 
 
@@ -67,13 +70,13 @@ class Export(StreamingResponse):
                 await self._done()
 
 
-async def lines(outside: Any, tenant_id: str, user_id: str, full: bool) -> AsyncIterator[bytes]:
-    """Return the file in parts. full is the one of the privacy officer.
+async def lines(outside: Any, asker: Person, user_id: str) -> AsyncIterator[bytes]:
+    """Return the file about a person in parts. The privacy officer gets more about somebody else.
 
     The last line comes only when everything before it was there.
     """
     try:
-        async for part in _parts(outside, tenant_id, user_id, full):
+        async for part in _parts(outside, asker, user_id):
             if part:
                 yield "".join(map(_line, part)).encode()
         yield b'{"type": "end", "complete": true}\n'
@@ -91,9 +94,8 @@ def _line(one: dict[str, Any]) -> str:
     return text + "\n"
 
 
-async def _parts(
-    outside: Any, tenant_id: str, user_id: str, full: bool
-) -> AsyncIterator[list[dict[str, Any]]]:
+async def _parts(outside: Any, asker: Person, user_id: str) -> AsyncIterator[list[dict[str, Any]]]:
+    tenant_id, full = asker.tenant_id, user_id != asker.user_id
     database = outside.database
     subject = Person(tenant_id, user_id, (), frozenset())
     yield [
@@ -110,10 +112,12 @@ async def _parts(
             tenant_id,
             user_id,
         )
+        work = await privacy.own_work(connection, tenant_id, user_id, full)
     account = slack and {"name": slack["name"], "connected_at": write_time(slack["connected_at"])}
     person = {**found["person"], "company": found["company"], "slack": account}
     yield _typed("person", [person])
     yield _typed("device", found["devices"])
+    yield work
 
     async for rows in _pages(database, tenant_id, _SESSIONS, user_id, "session_id"):
         yield _typed("session", map(_session, rows))
@@ -140,7 +144,9 @@ async def _parts(
     after, more = (None, None), True
     while more:
         async with database.company(tenant_id) as connection:
-            found_lines = await privacy.lines_about(connection, tenant_id, user_id, after, _PART)
+            found_lines = await privacy.lines_about(
+                connection, tenant_id, user_id, asker.user_id, after, _PART
+            )
         yield _typed("look", (line for _, line in found_lines))
         more = len(found_lines) == _PART
         if more:

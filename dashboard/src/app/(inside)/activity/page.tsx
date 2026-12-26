@@ -202,9 +202,8 @@ export default async function ActivityPage({ searchParams }: PageProps<"/activit
       <section aria-labelledby="copy">
         <h2 id="copy">Save a copy of my data</h2>
         <p>
-          The file holds everything that you can see about yourself in Pharos, with one record on
-          each line. It can hold private things, so keep it in a safe place. You can save 5 copies
-          in 24 hours.
+          The file holds what you can see about yourself in Pharos, with one record on each line. It
+          can hold private things, so keep it in a safe place. You can save 5 copies in 24 hours.
         </p>
         <p className="small quiet">
           If your browser says that the download failed, the file is not complete. Then start it

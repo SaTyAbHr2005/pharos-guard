@@ -79,7 +79,9 @@ export default async function AccessLogPage({ searchParams }: PageProps<"/privac
         <h1>Access log</h1>
         <p className="small quiet">
           Who looked at data of somebody else, or changed it. Nobody can change a line. Reading this
-          log is a line in it too.
+          log is a line in it too. What others did with your own data is never shown here. Another
+          privacy officer can see it, and <Link href="/activity#looks">My activity</Link> shows some
+          of it.
         </p>
       </header>
 
@@ -139,7 +141,7 @@ export default async function AccessLogPage({ searchParams }: PageProps<"/privac
           <p>
             {cursor
               ? "This is the end of the log."
-              : "Nobody did this in this time, as far as Pharos knows."}
+              : "No line that you may read fits these filters."}
           </p>
         </Message>
       )}
@@ -149,6 +151,7 @@ export default async function AccessLogPage({ searchParams }: PageProps<"/privac
           <ul>
             {group.map((line) => (
               <Entry
+                reader={me.value.user.id}
                 key={`${line.at} ${line.by.id} ${line.action} ${thingsOf(line)}`}
                 line={line}
                 wanted={wanted}
@@ -170,7 +173,8 @@ export default async function AccessLogPage({ searchParams }: PageProps<"/privac
 }
 
 /** One line. The names lead to a filter, and the things cannot be opened from here. */
-function Entry({ line, wanted, zoneName }: { line: AccessLine; wanted: Wanted; zoneName: string }) {
+function Entry(given: { line: AccessLine; wanted: Wanted; zoneName: string; reader: string }) {
+  const { line, wanted, zoneName, reader } = given;
   const { at, by, action, about, about_more, reason } = line;
   const things = thingsOf(line);
   return (
@@ -192,9 +196,13 @@ function Entry({ line, wanted, zoneName }: { line: AccessLine; wanted: Wanted; z
           {about.map((person, at) => (
             <Fragment key={person.id}>
               {at > 0 && ", "}
-              <Link href={addressOf({ ...wanted, about: person.id })} prefetch={false}>
-                <Hostile>{person.name}</Hostile>
-              </Link>
+              {person.id === reader ? (
+                "yourself"
+              ) : (
+                <Link href={addressOf({ ...wanted, about: person.id })} prefetch={false}>
+                  <Hostile>{person.name}</Hostile>
+                </Link>
+              )}
             </Fragment>
           ))}
           {about_more > 0 && ` and ${count(about_more, "other person", "other people")}`}

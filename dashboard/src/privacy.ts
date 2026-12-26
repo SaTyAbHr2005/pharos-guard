@@ -222,7 +222,7 @@ export function copyProblem(code: string | undefined): string | null {
     case "reason":
       return "No copy was made. Write a reason of 10 to 300 letters that everybody can see.";
     case "429":
-      return "No copy was made. Another one is on its way right now, or there were 5 in 24 hours.";
+      return "No copy was made. Too many are on their way right now, or you had 5 in 24 hours.";
     case "403":
     case "404":
       return "No copy was made. The server did not allow it, or this person is not there any more.";

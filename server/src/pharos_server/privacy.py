@@ -46,6 +46,13 @@ _LINE = ", ".join(
     f"line.{name}"
     for name in ("at", "access_id", "user_id", "action", "owner_id", "people", "reason", *IDS)
 )
+# Nobody reads what others did with their own data. Otherwise the privacy officer would be the only
+# one who can see an open incident about themself. A stop can name such an incident, too.
+_NOT_ABOUT = """(line.user_id = {me} OR (line.owner_id IS DISTINCT FROM {me}
+    AND line.people <> ARRAY[{me}::text] AND NOT EXISTS (
+        SELECT FROM incidents AS mine WHERE mine.tenant_id = $1
+        AND mine.incident_id = line.incident_id AND (mine.user_id = {me} OR mine.device_id IN (
+            SELECT device_id FROM devices WHERE tenant_id = $1 AND user_id = {me})))))"""
 _BEFORE = "($3::timestamptz IS NULL OR (line.at, line.access_id) < ($3, $4::bigint))"
 
 _ERASURES = """SELECT erasure.erasure_id, erasure.user_id, person.name, erasure.asked_by,
@@ -166,18 +173,18 @@ async def looks(
     until, skip = after or (None, 0)
     rows = await connection.fetch(_LOOKS, tenant_id, user_id, sorted(LOOKS), until, limit + 1, skip)
     more, rows = len(rows) > limit, rows[:limit]
-    following = None
-    if more:
-        last = rows[-1]["at"]
-        same = sum(row["at"] == last for row in rows)
-        following = (last, same + (skip if last == until else 0))
     return [
         {
             "at": write_time(row["at"]),
             **dict(zip(("what", "by"), LOOKS[row["action"]], strict=True)),
         }
         for row in rows
-    ], following
+    ], _following(rows, until, skip) if more else None
+
+
+def _following(rows: list[Any], until: datetime | None, skip: int) -> tuple[datetime, int]:
+    last = rows[-1]["at"]
+    return last, sum(row["at"] == last for row in rows) + (skip if last == until else 0)
 
 
 # Requests to delete the data of a person
@@ -397,27 +404,28 @@ async def access_log(
     action: str | None,
     first: datetime | None,
     end: datetime | None,
-    after: tuple[datetime | None, int | None],
+    after: tuple[datetime, int] | None,
     limit: int,
 ) -> tuple[list[dict[str, Any]], tuple[datetime, int] | None]:
     """Return the newest lines, and the place of the next one. Nothing is counted.
 
-    What others did with the data of the caller is left out. Otherwise the privacy officer
-    would be the only one who can see an open incident about themself.
+    What others did with the data of the caller is left out. A place is like in looks(), so that
+    it does not say how many lines that were.
     """
+    until, skip = after or (None, 0)
     rows = await connection.fetch(
         f"""SELECT {_LINE} FROM access_log AS line
-            WHERE line.tenant_id = $1 AND ($2::text IS NULL OR {_ABOUT}) AND {_BEFORE}
-            AND (line.user_id = $10 OR (line.owner_id IS DISTINCT FROM $10
-                AND line.people <> ARRAY[$10::text]))
+            WHERE line.tenant_id = $1 AND ($2::text IS NULL OR {_ABOUT})
+            AND ($3::timestamptz IS NULL OR line.at <= $3) AND {_NOT_ABOUT.format(me="$10")}
             AND ($5::text IS NULL OR line.user_id = $5)
             AND ($6::text IS NULL OR line.action = $6)
             AND ($7::timestamptz IS NULL OR line.at >= $7)
             AND ($8::timestamptz IS NULL OR line.at < $8)
-            ORDER BY line.at DESC, line.access_id DESC LIMIT $9""",  # noqa: S608
+            ORDER BY line.at DESC, line.access_id DESC LIMIT $9 OFFSET $4""",  # noqa: S608
         person.tenant_id,
         about,
-        *after,
+        until,
+        skip,
         by,
         action,
         first,
@@ -440,26 +448,30 @@ async def access_log(
         }
         for row, people in zip(rows, shown, strict=True)
     ]
-    return lines, (rows[-1]["at"], rows[-1]["access_id"]) if more else None
+    return lines, _following(rows, until, skip) if more else None
 
 
 async def lines_about(
     connection: Any,
     tenant_id: str,
     user_id: str,
+    asker: str,
     after: tuple[datetime | None, int | None],
     limit: int,
 ) -> list[tuple[Any, dict[str, Any]]]:
     """Return each look of others at the data of one person, for the export of the privacy
-    officer, next to its row. It does not say who else was in the same list."""
+    officer, next to its row. It does not say who else was in the same list, and leaves out what
+    is about the one who asks."""
     rows = await connection.fetch(
         f"""SELECT {_LINE} FROM access_log AS line
             WHERE line.tenant_id = $1 AND {_ABOUT} AND line.user_id <> $2 AND {_BEFORE}
+            AND {_NOT_ABOUT.format(me="$6")}
             ORDER BY line.at DESC, line.access_id DESC LIMIT $5""",  # noqa: S608
         tenant_id,
         user_id,
         *after,
         limit,
+        asker,
     )
     names = await _names(connection, tenant_id, {row["user_id"] for row in rows})
     return [(row, as_line(row, names)) for row in rows]
@@ -487,6 +499,45 @@ async def _names(connection: Any, tenant_id: str, people: Iterable[str]) -> dict
         sorted(people),
     )
     return {row["user_id"]: row["name"] for row in rows}
+
+
+async def own_work(
+    connection: Any, tenant_id: str, user_id: str, full: bool
+) -> list[dict[str, Any]]:
+    """Return small things for the export: what this person decided, the requests to delete their
+    data, and for the privacy officer the stops only for this person."""
+    who = (tenant_id, user_id)
+    decided = await connection.fetch(
+        """SELECT approval_id, approver, decision, reason, decided_at FROM approval_decisions
+           WHERE tenant_id = $1 AND user_id = $2 ORDER BY decided_at, approval_id, approver""",
+        *who,
+    )
+    asked = await connection.fetch(
+        f"{_ERASURES} AND erasure.user_id = $2 ORDER BY erasure.asked_at, erasure.erasure_id", *who
+    )
+    stops = []
+    if full:
+        stops = await connection.fetch(
+            """SELECT stop_id, kind, session_id, agent, reason, made_at, lifted_at FROM stops
+               WHERE tenant_id = $1 AND user_id = $2 ORDER BY made_at, stop_id""",
+            *who,
+        )
+    return [
+        *(
+            {"type": "decision", **row, "decided_at": write_time(row["decided_at"])}
+            for row in map(dict, decided)
+        ),
+        *({"type": "erasure", **_own(row)} for row in asked),
+        *(
+            {
+                "type": "stop",
+                **row,
+                "made_at": write_time(row["made_at"]),
+                "lifted_at": _time(row["lifted_at"]),
+            }
+            for row in map(dict, stops)
+        ),
+    ]
 
 
 async def begin_export(connection: Any, person: Person, user_id: str, reason: str | None) -> None:

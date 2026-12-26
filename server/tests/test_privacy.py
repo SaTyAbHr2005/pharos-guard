@@ -3,6 +3,7 @@ live tests have the real queries."""
 
 import ast
 import asyncio
+import base64
 import contextlib
 import json
 import logging
@@ -79,19 +80,20 @@ class Tables:
         self.log, self.erasures, self.stops, self.incidents = [], [], [], []
         self.exports, self.busy, self.turns, self.failing = 0, False, [], None
         self.tenant_id = None
+        self.about_mira = []  # incidents
 
     @contextlib.asynccontextmanager
     async def company(self, tenant_id):
         self.tenant_id = tenant_id
         yield self
 
-    async def take_turn(self, name):
+    async def take_turn(self, name, _):
         if self.busy:
             return None
         self.turns.append(name)
         return name
 
-    async def end_turn(self, turn):
+    async def end_turn(self, turn, _):
         self.turns.remove(turn)
 
     def line(self, action, by=SAM, days=8.0, owner=PRIYA, people=(), **more):
@@ -203,7 +205,8 @@ class Tables:
             found.sort(key=lambda one: (one["at"], one["access_id"]), reverse=True)
             return found[skip:][:limit]
         if "FROM access_log AS line" in query:
-            limit = values[8 if len(values) == 10 else -1]
+            limit, me = values[8 if len(values) == 10 else 4], values[-1]
+            skip = values[3] if len(values) == 10 else 0
             by, about, action = (
                 (values[4], values[1], values[5]) if len(values) == 10 else (None, values[1], None)
             )
@@ -212,12 +215,15 @@ class Tables:
                 one for one in self.log
                 if by in (None, one["user_id"]) and action in (None, one["action"])
                 and (about is None or about in (one["owner_id"], *one["people"]))
-                and (values[2] is None or place(one) < values[2:4])
+                and (values[2] is None or (one["at"] <= values[2] if len(values) == 10
+                    else place(one) < values[2:4]))
                 and (len(values) == 10 or one["user_id"] != about)
-                and (len(values) != 10 or one["user_id"] == values[9] or (
-                    one["owner_id"] != values[9] and one["people"] != [values[9]]))
+                and (one["user_id"] == me or (one["owner_id"] != me and one["people"] != [me]
+                    and one.get("incident_id") not in self.about_mira))
             ]  # fmt: skip
-            return sorted(found, key=place, reverse=True)[:limit]
+            return sorted(found, key=place, reverse=True)[skip:][:limit]
+        if "FROM approval_decisions" in query or "FROM stops" in query:
+            return []
         if "SELECT user_id, name FROM users" in query:
             return [{"user_id": one, "name": NAMES[one]} for one in values[1] if one in NAMES]
         if "FROM users AS person" in query:
@@ -225,6 +231,8 @@ class Tables:
                 {"user_id": one, "name": name, "email": f"{name}@example.com", "last_seen_at": NOW}
                 for one, name in NAMES.items() if values[1].lower() in name.lower()
             ]  # fmt: skip
+        if "FROM erasures" in query and len(values) == 2:  # for an export
+            return [self._erasure(o) for o in self._of_company() if o["user_id"] == values[1]]
         if "FROM erasures" in query:
             rows = [one for one in self._of_company() if one["status"] in values[1]]
             place = lambda one: (one["asked_at"], one["erasure_id"])  # noqa: E731
@@ -530,9 +538,34 @@ def test_the_log_says_nothing_about_the_reader(api):
     api.tables.line("list_sessions", owner=None, people=[MIRA, PRIYA])
     answer = ask(api, "GET", "/access-log")
     (line,) = answer.json()["lines"]
+    # A stop of somebody else can name the incident as well.
+    api.tables.about_mira.append("inc_mira")
+    api.tables.line("make_stop", incident_id="inc_mira")
+    api.tables.line("open_incident", owner=MIRA, people=[PRIYA])
+    seen = ask(api, "GET", "/access-log").json()["lines"]
+    assert {one["action"] for one in seen} == {"show_access_log", "list_sessions"}
+    file = read(ask(api, "POST", f"/people/{PRIYA}/export", reason=REASON))
+    assert "open_incident" not in str(file) and "make_stop" not in str(file)
     assert line["action"] == "list_sessions"
     assert [one["id"] for one in line["about"]] == [PRIYA] and line["about_more"] == 0
     assert ask(api, "GET", f"/access-log?about={MIRA}").status_code == 403
+
+
+def test_the_place_in_the_log_does_not_count_what_is_hidden(api):
+    def cursors():
+        found, query = [], {"by": SAM, "limit": 1}
+        while cursor := ask(api, "GET", "/access-log", params=query).json()["next_cursor"]:
+            found.append(base64.urlsafe_b64decode(cursor))
+            query["cursor"] = cursor
+        return found
+
+    for days in range(4):
+        api.tables.line("open_session", days=days)
+    before = cursors()
+    api.tables.log = [one for one in api.tables.log if one["action"] == "open_session"]
+    for _ in range(3):
+        api.tables.line("open_incident", owner=MIRA, days=2)
+    assert len(before) == 3 and cursors() == before
 
 
 @pytest.mark.parametrize(
@@ -868,16 +901,18 @@ class Pool:
 def test_the_turns():
     async def run():
         database = Database("postgresql://db.test/x")
-        database._pool = Pool(True, False, OSError(), True, True, True)
-        first = await database.take_turn("a")
-        assert first and await database.take_turn("a") is None  # another process has it
+        database._pool = Pool(True, False, OSError(), True, True, True, True)
+        first = await database.take_turn("a", "one")
+        assert first and await database.take_turn("a", "one") is None  # another process has it
         with pytest.raises(OSError):
-            await database.take_turn("a")
+            await database.take_turn("a", "one")
         assert database._pool.out == 1  # nothing stays taken after a refusal or an error
-        assert await database.take_turn("b") and await database.take_turn("c")
-        assert await database.take_turn("d") is None  # three in one process
-        await database.end_turn(first)
-        assert await database.take_turn("d") and database._pool.out == 3
+        assert await database.take_turn("b", "one")
+        assert await database.take_turn("c", "one") is None  # two for one company
+        assert await database.take_turn("d", "two") and await database.take_turn("e", "two")
+        assert await database.take_turn("f", "three") is None  # four in one process
+        await database.end_turn(first, "one")
+        assert await database.take_turn("f", "three") and database._pool.out == 4
 
     asyncio.run(run())
 
@@ -911,8 +946,12 @@ def test_the_events_of_a_person_come_in_parts():
             found = [{"events": "3", "oldest": "2026-12-01 00:00:00.000", "previews": "0",
                       "oldest_preview": "1970-01-01 00:00:00.000"}]  # fmt: skip
         else:
-            body = {"content": {"preview": None}, "last": given["param_last_id"]}
-            found = [{"body": json.dumps(body), "preview": "x"}] * int(given["param_most"])
+            place = tuple(given[f"param_{one}"] for one in ("session_id", "device_id", "number"))
+            last = tuple(given[f"param_{one}"] for one in ("last_session", "last_device", "last"))
+            key = lambda one: (one["session_id"], one["device_id"], one["device_sequence"])  # noqa: E731
+            assert len(chosen := [one for one in rows if place < key(one) <= last]) == 1
+            body = {"content": {"preview": None}, "last": chosen[0]["event_id"]}
+            found = [{"body": json.dumps(body), "preview": "x"}]
         return httpx.Response(200, text="".join(json.dumps(one) + "\n" for one in found))
 
     async def run():

@@ -136,9 +136,9 @@ function One(given: {
             Save a copy of the data<span className="unseen">: {name}</span>
           </summary>
           <p className={css.explains}>
-            The file holds everything about this person, also who looked and which incidents there
-            are, but not their evidence. If your browser says that the download failed, the file is
-            not complete.
+            The file holds what Pharos keeps about this person, also who looked and which incidents
+            there are. Notes and evidence of incidents are not in it. If your browser says that the
+            download failed, the file is not complete.
           </p>
           <CopyForm label="Save a copy of the data" about={name} person={person.id} />
         </details>
