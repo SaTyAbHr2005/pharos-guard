@@ -64,7 +64,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M18 | [Coaching messages](#m18-coaching-messages) | M17 | In progress |
 | M19 | [Approvals](#m19-approvals) | M18 | Done 25 December 2026 |
 | M20 | [Incidents](#m20-incidents) | M19 | Done 25 December 2026 |
-| M21 | [Privacy controls and My activity](#m21-privacy-controls-and-my-activity) | M20 | Not started |
+| M21 | [Privacy controls and My activity](#m21-privacy-controls-and-my-activity) | M20 | In progress |
 | M22 | [Policy editor, simulation and Stage 3 check](#m22-policy-editor-simulation-and-stage-3-check) | M21 | Not started |
 | **Stage 4** | **Enterprise reach** | | |
 | M23 | [Claude apps for Enterprise](#m23-claude-apps-for-enterprise) | M22 | Not started |
@@ -642,7 +642,7 @@ Some rules were written after seeing the open attacks, so only the held-out part
 
 **Done when**
 
-- Old data is gone from every store, including backups that the project controls.
+- Old data is gone from every store, including backups that the project controls. It makes none before M30, which has to follow the same times.
 - Every view of another person's data appears in the access log.
 - No screen, endpoint or report ranks or scores people.
 
@@ -813,7 +813,7 @@ A connector tested only against a simulator must say so in the README.
 
 - [ ] M30.1 Write the Helm chart, with two or more copies of each service
 - [ ] M30.2 Add metrics, traces (OpenTelemetry) and alerts for Pharos itself
-- [ ] M30.3 Test backup and restore
+- [ ] M30.3 Test backup and restore. A backup is deleted after the time of `previews`, and a restore repeats the deletions that people asked for ([contracts.md](contracts.md#how-long-data-is-kept))
 - [ ] M30.4 Test upgrading with no lost events
 - [ ] M30.5 Run the load and failure test
 - [ ] M30.6 Write the operator guide

@@ -48,7 +48,7 @@ A prefix, an underscore and a [ULID](https://github.com/ulid/spec).
 | `ses_` | Session | `inc_` | Incident |
 | `act_` | Action | `evd_` | Stored evidence |
 | `ver_` | Verdict | `rep_` | Report that a stop was wrong |
-| `stp_` | Stop | | |
+| `stp_` | Stop | `ers_` | Request to delete the data of a person |
 
 - The IDs of a session and an action follow from the vendor's own IDs, when it has them. So every message about one session gives the same `session.id`, and the messages before and after one tool call share their `action_id`. All other IDs are new each time.
 - Standalone mode uses two fixed values: `ten_local` and `usr_local`.
@@ -1001,7 +1001,15 @@ All paths start with `/api/v1`. Errors use `application/problem+json` (RFC 9457)
 | `GET /incidents/{id}/evidence/{evidence_id}` | Shows the full content behind one event, with a reason | `pharos-security`, in the dashboard | M20 |
 | `POST /evidence/{evidence_id}` | Sends the content that the server asked for | Edge | M20 |
 | `GET /stops`, `POST /stops`, `POST /stops/{id}/lift` | Lists stops, stops a session or an agent, and lets it go on | `pharos-security`, in the dashboard | M20 |
-| `GET /me/activity` | Shows what is recorded about the caller | Any employee | M21 |
+| `GET /me/activity`, `GET /me/looks` | Shows what is recorded about the caller, and who looked at it | A signed-in person | M21 |
+| `POST /me/export` | Sends the caller everything that this person may see about themself | A signed-in person, in the dashboard | M21 |
+| `POST /me/erasure`, `DELETE /me/erasure` | Asks that the own data is deleted, and takes that back | A signed-in person, in the dashboard | M21 |
+| `GET /erasures`, `POST /erasures`, `POST /erasures/{id}/decision` | Lists such requests, makes one for somebody else, and decides | `pharos-privacy`, in the dashboard | M21 |
+| `GET /people` | Finds a person by name or email | `pharos-privacy`, in the dashboard | M21 |
+| `POST /people/{id}/export` | Sends everything about one person, with a reason | `pharos-privacy`, in the dashboard | M21 |
+| `GET /access-log` | Lists who looked at what | `pharos-privacy`, in the dashboard | M21 |
+| `GET /retention` | Says what is kept for how long, and when it was tidied up last | `pharos-privacy` and `pharos-admin` | M21 |
+| `GET /data-map` | Shows which agents used which kinds of data, and where data went | A signed-in person | M21 |
 | `GET /policies`, `POST /policies` | Lists and drafts policies | Dashboard | M22 |
 | `POST /policies/{id}/simulate` | Tests a policy on past events | Dashboard | M22 |
 | `POST /policies/{id}/publish` | Publishes after a second person agrees | Dashboard | M22 |
@@ -1035,8 +1043,11 @@ A person sends `Authorization: Bearer <access token>` from the company's own log
 | Everybody | See their own sessions, enrol their own device |
 | `pharos-security` | Also list all sessions of the company, and open one with a reason. Register confidential files |
 | `pharos-admin` | See the protection levels of all devices. Manage policies and devices, from M22. **Not** see the sessions of others |
+| `pharos-privacy` | Read the access log. Decide about requests to delete data. Export the data of one person, with a reason. **Not** open sessions, incidents or evidence |
 
 To open a session of somebody else, the request needs the header `Pharos-Reason` with 10 to 300 characters, written as percent-encoded UTF-8, because a header cannot hold every language. It is written to `access_log`, with whose session it is, before anything is returned. Without the role, the answer is the same 404 as for a session that does not exist.
+
+**Every answer that shows data of another person writes a line into `access_log`, in the same step and before it is sent.** For a single thing the line names whose it is. For a list it names everybody whose data was in the answer, in `people`. The caller is never in it. A list that shows only the caller's own data writes nothing.
 
 ### Devices
 
@@ -1171,7 +1182,7 @@ An incident in a list is `{ "incident_id", "title", "severity", "status", "resul
 - `POST /incidents/{id}/notes` takes `{ "text" }` and answers `{ "history" }`. A note has at most 2,000 characters. Passwords in it are replaced.
 - Somebody with the role may read an incident about themself, but not change it, add a note or own it.
 - When something new is added to a closed incident, it is `new` again. A closed one that is full (50 sessions or 200 events) cannot take it, so a new incident is opened.
-- An incident is deleted one year after its last event, with its history and its evidence. The clock of a device can be wrong, so it also stays for one year after it was opened.
+- An incident is deleted one year after its last event, with its history and its evidence, or earlier when the company [chose that](#how-long-data-is-kept). The clock of a device can be wrong, so it also stays for that time after it was opened.
 
 ### Evidence
 
@@ -1208,6 +1219,94 @@ A new incident, one that became more severe and one that opened again write a li
 - Only `https`, no redirects. Email goes only over TLS.
 - At most 20 alerts in 10 minutes. Then one alert of the type `more` stands for all others. Its field `more` has the number for each severity, and everything about a single incident is null.
 - It tries again with growing pauses for 24 hours. A message can arrive twice. How to set it up is in [alerts.md](alerts.md).
+
+### How long data is kept
+
+| `kind` | What | Days, by default | A company can choose |
+|---|---|---|---|
+| `previews` | The redacted texts in events | 30 | 1 to 30 |
+| `events` | Events without their texts, and the list of sessions | 400 | 30 to 3,650 |
+| `reports` | Reports that a stop was wrong | 180 | 30 to 180 |
+| `approvals` | Requests for approval, with their decisions | 400 | 30 to 400 |
+| `incidents` | Incidents, with their history and evidence | 365 | 30 to 365 |
+| `access_log` | Who looked at what | 730 | 365 to 3,650 |
+| `people` | Name, email, groups and login of a person who does not use Pharos any more | 730 | 30 to 3,650 |
+
+- An operator sets it with `python -m pharos_server.admin keep <company> <kind> <days>`. The dashboard only shows it. Fewer days delete data, and nobody can bring it back.
+- **The clock of the server counts**, not the one of a device: when an event arrived, when the session got its last event, and when something was added to an incident last.
+- The program `pharos_server.workers.cleaner` deletes. It runs at its start and every hour, and it is the only one that can delete events, sessions and lines of the access log. It has users of its own in PostgreSQL and ClickHouse. So data can be up to a day older than the table says.
+- `GET /retention` answers `{ "kept" }` with `[{ "kind", "days", "ran_at", "deleted" }]` in the order of the table. `ran_at` is when it was tidied up last, or null. `deleted` is how much went that time.
+- After the days of `people` without a sign-in and without a device that called, the name becomes "Erased person", the email and the groups become empty, the login is forgotten and the devices are taken out. The ID stays, because other records point to it. Who comes back is a new person for Pharos.
+- An edge without a server deletes its events after 30 days. An enrolled one deletes them when the server has them.
+- **Pharos makes no backups yet.** Who makes some has to delete them after the time of `previews` at most. After an old backup was restored, `python -m pharos_server.admin repeat-erasures <company>` deletes again what people had asked for, as far as the backup knows these requests.
+
+### My activity
+
+`GET /me/activity` answers `{ "person", "company", "devices", "kept", "map", "erasure", "notice_url" }`, always about the caller:
+
+| Field | Holds |
+|---|---|
+| `person` | `{ "id", "name", "email", "groups" }` |
+| `company` | `{ "id", "name" }` |
+| `devices` | `[{ "device_id", "enrolled_at", "last_seen_at", "revoked_at" }]` |
+| `kept` | `[{ "kind", "days", "count", "oldest_at" }]` for `previews`, `events`, `sessions`, `reports` and `approvals`. `sessions` has the days of `events`. `count` and `oldest_at` are null when the history does not answer in time |
+| `map` | The data map of the last 30 days for this person, or null when the history does not answer |
+| `erasure` | The newest request to delete the data, or null |
+| `notice_url` | The notice of the company for its employees, or null. An operator sets it with `admin notice <company> <https address>` |
+
+**It never says that there is an incident.** It says that the security team can keep incidents, that they are not shown here, and whom to ask.
+
+`GET /me/looks` has `limit` (1 to 200, 50 when left out) and `cursor`. It answers `{ "looks", "days", "next_cursor" }`, newest first. A look is `{ "at", "what", "by" }`.
+
+- `what` is `session`, `list`, `approval`, `report`, `incident`, `evidence`, `stop`, `export`, `erasure` or `access_log`. `by` is `security`, `approver` or `privacy`. There is no name and no reason. Who needs them asks the privacy officer.
+- **A look appears after 7 days**, and `days` says so. While an incident about this person is open, no look since it was opened appears. Otherwise this page would warn somebody during an investigation (D-071).
+
+### Export
+
+`POST /me/export` and `POST /people/{id}/export` answer with the type `application/x-ndjson`: one JSON object on each line, `{ "type", ... }`. The types are `about`, `person`, `device`, `session`, `event`, `approval`, `report`, `look` and `end`, and only for the privacy officer also `incident`. **The last line is `{ "type": "end", "complete": true }`.** Without it, something went wrong on the way and the file is not complete.
+
+- The own export has what the person can see in the dashboard, and `look` as in `GET /me/looks`. It does not have incidents, and the line `about` says that.
+- The one of the privacy officer needs `Pharos-Reason`, as for a session. It has all looks with name, time and reason, and the incidents without their notes and evidence.
+- At most one at a time and 5 in 24 hours for each person who asks, then 429. Each one is written to `access_log` before the first line.
+
+### Deleting the data of one person
+
+A request is `{ "erasure_id", "user": { "id", "name" }, "asked_by": { "id", "name" }, "asked_at", "note", "status", "answer", "decided_by": { "id", "name" } or null, "decided_at", "person_left", "done_at" }`. The person themself gets it without `decided_by`.
+
+| `status` | Meaning |
+|---|---|
+| `waiting` | Nobody has decided |
+| `withdrawn` | The person took it back while it was waiting |
+| `refused` | The answer says why |
+| `approved` | It is being deleted |
+| `done` | It is deleted |
+
+- `POST /me/erasure` takes `{ "note" }`, which may be null and has at most 500 characters. At most one waiting or approved request for each person, then 409, and 3 in 30 days, then 429. It answers 201.
+- `POST /erasures` takes `{ "user_id", "note" }`, for somebody who cannot sign in any more. Here the note is needed, with at least 10 characters.
+- `POST /erasures/{id}/decision` takes `{ "decision", "answer", "person_left" }`. `decision` is `approved` or `refused`. `answer` has 10 to 500 characters, and the person can read it. `person_left` may only be true with `approved`.
+- **Two people are needed.** The one who decides is not the one who asked, and not the one whom it is about. Otherwise the answer is 403.
+- While an incident about this person or a stop only for them is open, an approval is refused with 409. Somebody could otherwise get rid of the traces of an attack.
+- `GET /erasures` has the filters `status` (`waiting`, which is the default, `decided` or `all`), `limit` and `cursor`. It answers `{ "erasures", "waiting", "next_cursor" }`, newest first.
+
+**What is deleted:** sessions, events with their texts, reports, requests for approval by this person, the connected Slack account and what the sequence checker remembers. Everything counts that reached the server before the approval, also what still waits in the queue.
+
+**What stays:** closed incidents with their evidence and the events that they name, without their texts, for their own time. The access log. Lifted stops. What this person decided about requests of others. The person, unless `person_left` is true: then the name and the rest go as described for `people`. The answer to the person says all this.
+
+**What a computer has not sent yet** is recorded as new when it arrives. The cleaner deletes twice, the second time at least 10 minutes later, and only then says `done`.
+
+### The access log
+
+`GET /access-log` has the filters `by` (who looked), `about` (whose data it was), `action`, `from`, `to`, `limit` (1 to 200, 50 when left out) and `cursor`. It answers `{ "lines", "next_cursor" }`, newest first. A line is `{ "at", "by": { "id", "name" }, "action", "about": [{ "id", "name" }], "about_more", "reason", "session_id", "incident_id", "evidence_id", "stop_id", "approval_id", "report_id", "file_id", "erasure_id" }`. `about` has at most 20 people, and `about_more` is the number of the others. What does not apply is null. **Nothing is counted for each person**, neither for those who look nor for the others. Reading the log is a line in the log.
+
+`GET /people?q=` needs 2 to 100 characters and answers `{ "people": [{ "id", "name", "email", "last_seen_at" }] }`, at most 20, by name.
+
+### Data map
+
+`GET /data-map` has `days` (1 to 90, 30 when left out). It answers `{ "scope", "from", "agents", "places", "more_places" }`. `scope` is `company` for `pharos-security`, `pharos-admin` and `pharos-privacy`, and `own` for everybody else. **It names no person and has no number of people.**
+
+- `agents` is `[{ "agent", "sessions", "labels": [{ "label", "sessions" }] }]`: how many sessions each agent had, and in how many of them it touched each kind of data.
+- `places` is `[{ "agent", "place", "labels", "sent", "stopped", "last_at" }]`: where data went, or would have gone. It is made from the effects `send_external` and `spend`. `place` is a domain, `package` for something that is not a domain, or null when Pharos could not see where. An email address is only counted with its domain. `labels` is what the session had touched before. `sent` and `stopped` are numbers of actions. An action that was asked about and never ran counts as `stopped`.
+- At most 200 places, the ones with private labels first, then the newest. `more_places` is the number of the others.
 
 ### Approvals
 
@@ -1456,6 +1555,7 @@ The full tables are in `server/src/pharos_server/migrations`.
 | PostgreSQL | `connectors`, `policy_words` | M10 |
 | PostgreSQL | `incidents`, `sequence_events` | M15. M20 adds more columns to `incidents` |
 | PostgreSQL | `incident_history`, `incident_news`, `stops`, `evidence` | M20 |
+| PostgreSQL | `erasures`, `retention` | M21 |
 | PostgreSQL | `registered_files`, `file_fingerprints` | M14 |
 | PostgreSQL | `reports` | M18 |
 | PostgreSQL | `approvals`, `approval_decisions`, `approval_news`, `chat_accounts`, `chat_codes` | M19 |

@@ -80,6 +80,10 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-065](#d-065-seaweedfs-keeps-the-evidence-for-development) | SeaweedFS keeps the evidence for development | Default |
 | [D-066](#d-066-evidence-stays-on-the-computer-until-an-incident-asks-for-it-and-is-off-by-default) | Evidence stays on the computer until an incident asks for it, and is off by default | Default |
 | [D-067](#d-067-orders-to-a-device-are-signed-and-a-stop-stays-until-somebody-lifts-it) | Orders to a device are signed, and a stop stays until somebody lifts it | Default |
+| [D-068](#d-068-somebody-else-watches-those-who-look) | Somebody else watches those who look | Default |
+| [D-069](#d-069-only-one-small-program-can-delete-history) | Only one small program can delete history | Default |
+| [D-070](#d-070-deleting-a-person-needs-two-people-and-incidents-stay) | Deleting a person needs two people, and incidents stay | Default |
+| [D-071](#d-071-people-see-that-somebody-looked-but-later-and-without-a-name) | People see that somebody looked, but later and without a name | Default |
 
 ---
 
@@ -853,6 +857,46 @@ Both are only in the memory of the edge. When it starts again, there are more qu
 **Why:** an agent that was stopped wants to go on. It could put a server of its own in the place of the real one, or send an old answer again. A stop that ends by itself would end while nobody looks.
 
 **Cost:** a stop needs up to 15 seconds, and longer when the computer is offline. A forgotten stop stays until somebody sees it, so the dashboard shows all of them.
+
+## D-068: Somebody else watches those who look
+
+**Date:** 26 December 2026
+
+**Meaning:** a new role, `pharos-privacy`, reads the access log and decides about requests to delete data. It cannot open sessions, incidents or evidence. The security team cannot read the log.
+
+**Why:** a log that only those can read who are in it protects nobody. One role for both would let one person look, and then see whether somebody noticed.
+
+**Cost:** a small company needs one more person, or gives two roles to one person and loses this protection. The privacy officer can export the data of one person, with a reason and a line in the log.
+
+## D-069: Only one small program can delete history
+
+**Date:** 26 December 2026
+
+**Meaning:** the cleaner has its own users in PostgreSQL and ClickHouse. The API and the store worker cannot delete events, sessions or lines of the access log. An operator sets the days, and the dashboard only shows them.
+
+**Why:** the API can be reached by everybody. A fault in it must not be enough to remove the traces of an attack.
+
+**Cost:** one more program and two more passwords. When it does not run, nothing old is deleted, so the page about privacy shows when it ran last.
+
+## D-070: Deleting a person needs two people, and incidents stay
+
+**Date:** 26 December 2026
+
+**Meaning:** one person asks and another one decides. While an incident or a stop is open, nothing is deleted. Closed incidents stay for their own time, without texts of events.
+
+**Why:** a wish to delete is also what somebody has who wants to hide an attack. An agent that uses the browser of the person must not be able to do it alone.
+
+**Cost:** somebody can wait for the end of an investigation without being told that this is the reason. What law asks for in one case, a company has to check itself.
+
+## D-071: People see that somebody looked, but later and without a name
+
+**Date:** 26 December 2026
+
+**Meaning:** My activity shows each look after 7 days, with the kind of person who looked. During an open incident about somebody, looks appear only after it was closed. The name and the reason are in the access log, which the privacy officer reads.
+
+**Why:** a look at once would warn an attacker inside of the company. A name could lead to pressure on somebody who does their work. Never showing it would make the log a secret.
+
+**Cost:** for 7 days, and longer during an incident, the page shows less than there is. It says so all the time, for everybody, so that this gives nothing away.
 
 ---
 
