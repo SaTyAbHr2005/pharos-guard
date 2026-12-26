@@ -110,6 +110,7 @@ jobs:
         working-directory: dashboard
       - run: npx playwright install --with-deps chromium
         working-directory: dashboard
+      - run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=47600-47620
       - run: python scripts/dev.py up
       - name: Tests in a browser
         run: |
