@@ -18,6 +18,8 @@ export const metadata: Metadata = { title: "Data map" };
 
 const PERIODS = [7, 30, 90];
 
+const FEW = 20; // places before the list is folded
+
 export default async function DataMapPage({ searchParams }: PageProps<"/data-map">) {
   const wanted = Number(one(await searchParams, "days"));
   const days = PERIODS.includes(wanted) ? wanted : 30;
@@ -98,11 +100,13 @@ export default async function DataMapPage({ searchParams }: PageProps<"/data-map
       <section aria-labelledby="places">
         <h2 id="places">Where data went, or would have gone</h2>
         {places.length === 0 && <p>No agent sent something outside in this time.</p>}
-        <ul>
-          {places.map((one) => (
-            <Place key={`${one.agent} ${one.place}`} of={one} zoneName={zoneName} />
-          ))}
-        </ul>
+        <Places of={places.slice(0, FEW)} zoneName={zoneName} />
+        {places.length > FEW && (
+          <details className={css.more}>
+            <summary>Show {count(places.length - FEW, "more entry", "more entries")}</summary>
+            <Places of={places.slice(FEW)} zoneName={zoneName} />
+          </details>
+        )}
         {more_places > 0 && (
           <p className="small quiet">
             {count(more_places, "more entry is", "more entries are")} not shown here.
@@ -112,6 +116,14 @@ export default async function DataMapPage({ searchParams }: PageProps<"/data-map
     </div>
   );
 }
+
+const Places = ({ of, zoneName }: { of: DataPlace[]; zoneName: string }) => (
+  <ul>
+    {of.map((one) => (
+      <Place key={`${one.agent} ${one.place}`} of={one} zoneName={zoneName} />
+    ))}
+  </ul>
+);
 
 function Place({ of, zoneName }: { of: DataPlace; zoneName: string }) {
   const { agent, place, labels, sent, stopped, last_at } = of;

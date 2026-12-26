@@ -407,6 +407,8 @@ When somebody else asked for it, the sentence names that person. Who decided is 
 5. **Agents**, as a list: how many sessions, and in how many it touched each kind.
 6. **Places**, as a list, in the order of the server: the place, the agent, what the session had touched before, how often something was sent, how often it was stopped, and when last. A place that Pharos could not see says so. When there are more than 200, the end says how many are not here.
 
+After 20 places the list is closed and can be opened. On My activity that happens after 5 computers.
+
 ### Privacy
 
 `/privacy`, for `pharos-privacy`, in the navigation after Reports. One column of at most 760. `pharos-admin` has the same place, and sees only the part "What is kept".

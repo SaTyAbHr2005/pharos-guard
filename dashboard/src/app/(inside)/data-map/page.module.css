@@ -143,3 +143,7 @@
 .place {
   font-weight: 650;
 }
+.more > summary {
+  padding: 0.75rem 0;
+  cursor: pointer;
+}

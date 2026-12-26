@@ -12,6 +12,7 @@ import {
   STAYS,
 } from "@/privacy";
 import {
+  type Activity,
   type Answer,
   type DataMap,
   type Erasure,
@@ -31,6 +32,8 @@ import { Erase } from "./erase";
 import css from "./page.module.css";
 
 export const metadata: Metadata = { title: "My activity" };
+
+const FEW = 5; // computers before the list is folded
 
 export default async function ActivityPage({ searchParams }: PageProps<"/activity">) {
   const asked = await searchParams;
@@ -154,26 +157,15 @@ export default async function ActivityPage({ searchParams }: PageProps<"/activit
         {devices.length === 0 ? (
           <p>No computer of yours is enrolled.</p>
         ) : (
-          <ul className={css.lines}>
-            {devices.map((one) => (
-              <li key={one.device_id}>
-                <p className={css.id}>{one.device_id}</p>
-                <p className="small quiet">
-                  Enrolled on <Day at={one.enrolled_at} zoneName={zoneName} />
-                  {one.last_seen_at && (
-                    <>
-                      , last heard on <Day at={one.last_seen_at} zoneName={zoneName} />
-                    </>
-                  )}
-                  {one.revoked_at && (
-                    <>
-                      , taken out on <Day at={one.revoked_at} zoneName={zoneName} />
-                    </>
-                  )}
-                </p>
-              </li>
-            ))}
-          </ul>
+          <>
+            <Computers of={devices.slice(0, FEW)} zoneName={zoneName} />
+            {devices.length > FEW && (
+              <details className={css.more}>
+                <summary>Show {count(devices.length - FEW, "more computer")}</summary>
+                <Computers of={devices.slice(FEW)} zoneName={zoneName} />
+              </details>
+            )}
+          </>
         )}
       </section>
 
@@ -249,6 +241,32 @@ const Day = ({ at, zoneName }: { at: string; zoneName: string }) => (
     {day(at, zoneName)}
   </time>
 );
+
+/** The computers, the newest first. */
+function Computers({ of, zoneName }: { of: Activity["devices"]; zoneName: string }) {
+  return (
+    <ul className={css.lines}>
+      {of.map((one) => (
+        <li key={one.device_id}>
+          <p className={css.id}>{one.device_id}</p>
+          <p className="small quiet">
+            Enrolled on <Day at={one.enrolled_at} zoneName={zoneName} />
+            {one.last_seen_at && (
+              <>
+                , last heard on <Day at={one.last_seen_at} zoneName={zoneName} />
+              </>
+            )}
+            {one.revoked_at && (
+              <>
+                , taken out on <Day at={one.revoked_at} zoneName={zoneName} />
+              </>
+            )}
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /** Who looked. The same sentence is always there, so it gives nothing away. */
 function Looks(given: { found: Answer<LookList>; later: boolean; zoneName: string }) {
