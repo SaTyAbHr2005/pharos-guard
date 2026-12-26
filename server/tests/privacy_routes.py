@@ -1,5 +1,5 @@
 """Which GET routes can show data of another person. A route that is in neither list fails a
-test, here without services and in live/test_privacy.py with them. Who adds a route has to
+test, here without services and in live/test_live_privacy.py with them. Who adds a route has to
 decide this, and write a line into the access log when it belongs to the first list."""
 
 from pharos_server.accesslog import LOOKS

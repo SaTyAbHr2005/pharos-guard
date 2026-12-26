@@ -1,4 +1,4 @@
-"""What deletes, without the real databases. tests/live/test_cleaner.py has those."""
+"""What deletes, without the real databases. tests/live/test_live_cleaner.py has those."""
 
 import asyncio
 import json
