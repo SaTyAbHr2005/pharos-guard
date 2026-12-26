@@ -20,6 +20,7 @@ class Settings:
     database_url: str = field(default="", repr=False)
     database_owner_url: str = field(default="", repr=False)  # only to set things up
     postgres_app_password: str = field(default="", repr=False)  # only to set things up
+    postgres_cleaner_password: str = field(default="", repr=False)  # only to set things up
     nats_url: str = "nats://127.0.0.1:47611"
     nats_user: str = "pharos_api"
     nats_password: str = field(default="", repr=False)

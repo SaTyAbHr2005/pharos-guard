@@ -73,6 +73,7 @@ services:
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
       PHAROS_CLICKHOUSE_READER_PASSWORD: ${PHAROS_CLICKHOUSE_READER_PASSWORD:?run scripts/dev.py}
       PHAROS_CLICKHOUSE_WRITER_PASSWORD: ${PHAROS_CLICKHOUSE_WRITER_PASSWORD:?run scripts/dev.py}
+      PHAROS_CLICKHOUSE_CLEANER_PASSWORD: ${PHAROS_CLICKHOUSE_CLEANER_PASSWORD:?run scripts/dev.py}
     ports: ["127.0.0.1:${PHAROS_CLICKHOUSE_PORT:-47612}:8123"]
     volumes:
       - ./clickhouse/server.xml:/etc/clickhouse-server/config.d/pharos.xml:ro
@@ -177,6 +178,20 @@ services:
       PHAROS_CLICKHOUSE_PASSWORD: ${PHAROS_CLICKHOUSE_WRITER_PASSWORD:?run scripts/dev.py}
       <<: *store
     networks: ["default", "store"]
+
+  # The only program that can delete events, sessions and lines of the access log
+  cleaner:
+    <<: *server
+    command: ["python", "-m", "pharos_server.workers.cleaner"]
+    environment:
+      PHAROS_DATABASE_URL: postgresql://pharos_cleaner:${PHAROS_POSTGRES_CLEANER_PASSWORD:?run scripts/dev.py}@postgres:5432/pharos
+      PHAROS_CLICKHOUSE_URL: http://clickhouse:8123
+      PHAROS_CLICKHOUSE_USER: pharos_cleaner
+      PHAROS_CLICKHOUSE_PASSWORD: ${PHAROS_CLICKHOUSE_CLEANER_PASSWORD:?run scripts/dev.py}
+    depends_on:
+      postgres: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+    mem_limit: 256m
 
   # Only with a chat file, see docs/chat.md
   chat:

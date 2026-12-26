@@ -1,7 +1,7 @@
 """Start and stop the server of Pharos on this machine, for development.
 
 py -3.11 scripts/dev.py up      starts the services in Docker, and sets them up
-py -3.11 scripts/dev.py serve   runs the API, the worker and pharos-decision until Ctrl+C
+py -3.11 scripts/dev.py serve   runs the API, the workers and pharos-decision until Ctrl+C
 py -3.11 scripts/dev.py publish signs the built-in policies for both companies, while serve runs
 py -3.11 scripts/dev.py dashboard  builds the dashboard and runs it until Ctrl+C, while serve runs
 py -3.11 scripts/dev.py images  builds images of all programs and runs them in Docker
@@ -41,11 +41,13 @@ PORTS = {
 PASSWORDS = (
     "PHAROS_POSTGRES_OWNER_PASSWORD",
     "PHAROS_POSTGRES_APP_PASSWORD",
+    "PHAROS_POSTGRES_CLEANER_PASSWORD",
     "PHAROS_NATS_API_PASSWORD",
     "PHAROS_NATS_WORKER_PASSWORD",
     "PHAROS_CLICKHOUSE_OWNER_PASSWORD",
     "PHAROS_CLICKHOUSE_READER_PASSWORD",
     "PHAROS_CLICKHOUSE_WRITER_PASSWORD",
+    "PHAROS_CLICKHOUSE_CLEANER_PASSWORD",
     "PHAROS_KEYCLOAK_ADMIN_PASSWORD",
     "PHAROS_DEV_PEOPLE_PASSWORD",
     "PHAROS_DECISION_TOKEN",
@@ -77,8 +79,8 @@ def values() -> dict[str, str]:
 
 
 def environment(part: str) -> dict[str, str]:
-    """Return the settings of one part: owner, api, worker, chat, alerts, decision
-    or dashboard."""
+    """Return the settings of one part: owner, api, worker, cleaner, chat, alerts,
+    decision or dashboard."""
     made = values()
     if part == "dashboard":
         return {
@@ -104,6 +106,14 @@ def environment(part: str) -> dict[str, str]:
         address = f"postgresql://pharos_app:{made['PHAROS_POSTGRES_APP_PASSWORD']}@{place}"
         page = f"http://127.0.0.1:{DASHBOARD_PORT}"
         return common | {"PHAROS_DATABASE_URL": address, "PHAROS_DASHBOARD_URL": page}
+    if part == "cleaner":  # it needs no queue and no object store
+        secret = made["PHAROS_POSTGRES_CLEANER_PASSWORD"]
+        return common | {
+            "PHAROS_DATABASE_URL": f"postgresql://pharos_cleaner:{secret}@{place}",
+            "PHAROS_CLICKHOUSE_URL": f"http://127.0.0.1:{made['PHAROS_CLICKHOUSE_PORT']}",
+            "PHAROS_CLICKHOUSE_USER": "pharos_cleaner",
+            "PHAROS_CLICKHOUSE_PASSWORD": made["PHAROS_CLICKHOUSE_CLEANER_PASSWORD"],
+        }
     user, database, queue_user, queue, history = users[part]
     address = f"postgresql://{user}:{made[f'PHAROS_{database}_PASSWORD']}@{place}"
     found = common | {
@@ -119,8 +129,9 @@ def environment(part: str) -> dict[str, str]:
         "PHAROS_STORE_SECRET": made["PHAROS_STORE_SECRET"],
     }
     if part == "owner":
-        app = made["PHAROS_POSTGRES_APP_PASSWORD"]
-        return found | {"PHAROS_DATABASE_OWNER_URL": address, "PHAROS_POSTGRES_APP_PASSWORD": app}
+        names = ("PHAROS_POSTGRES_APP_PASSWORD", "PHAROS_POSTGRES_CLEANER_PASSWORD")
+        roles = {name: made[name] for name in names}
+        return found | {"PHAROS_DATABASE_OWNER_URL": address} | roles
     if part == "api":
         # The live tests sign in without a browser. No real server may have this.
         found["PHAROS_DECISION_CLIENTS"] = "pharos-dashboard,pharos-test"
@@ -184,6 +195,7 @@ def serve() -> int:
     commands = {
         "decision": [str(engine)],
         "worker": [sys.executable, "-m", "pharos_server.workers.store"],
+        "cleaner": [sys.executable, "-m", "pharos_server.workers.cleaner"],
         "api": [sys.executable, "-m", "uvicorn", app, *web],
     }
     if os.environ.get("PHAROS_CHAT_FILE"):

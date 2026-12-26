@@ -13,6 +13,7 @@ from pathlib import Path
 import asyncpg
 import httpx
 
+from . import retention
 from .contracts import Bundle, ContractError, decode, encode
 from .contracts import Settings as PolicySettings
 from .database import migrate
@@ -23,6 +24,24 @@ from .queue import Queue, QueueError
 from .settings import Settings, SettingsError, read_settings
 from .signin import is_safe
 
+_MAX_ADDRESS = 500
+# Each person can have only one open request. The newest one covers the older ones, and so does
+# one that is approved already. Somebody who left stays gone, so this must not get lost.
+_REPEAT = """
+UPDATE erasures AS one SET status = 'approved', first_at = NULL, done_at = NULL,
+    person_left = EXISTS (SELECT FROM erasures AS old WHERE old.tenant_id = one.tenant_id
+        AND old.user_id = one.user_id AND old.status = 'done' AND old.person_left)
+WHERE one.tenant_id = $1 AND one.status = 'done' AND NOT EXISTS (
+    SELECT FROM erasures AS other WHERE other.tenant_id = one.tenant_id
+    AND other.user_id = one.user_id AND other.erasure_id <> one.erasure_id
+    AND (other.status IN ('waiting', 'approved') OR (other.status = 'done'
+        AND (other.decided_at, other.erasure_id) > (one.decided_at, one.erasure_id))))
+RETURNING erasure_id"""
+_NOT_REPEATED = """
+SELECT count(DISTINCT one.user_id) FROM erasures AS one
+JOIN erasures AS open USING (tenant_id, user_id)
+WHERE tenant_id = $1 AND one.status = 'done' AND open.status = 'waiting'"""
+
 
 class AdminError(RuntimeError):
     """The command cannot be done. The text is for the person who typed it."""
@@ -30,13 +49,17 @@ class AdminError(RuntimeError):
 
 async def setup(settings: Settings) -> str:
     """Make or update every table and the queue."""
-    settings.need("database_owner_url", "postgres_app_password", "nats_password")
-    settings.need("clickhouse_password", "keys_file")
+    settings.need("database_owner_url", "postgres_app_password", "postgres_cleaner_password")
+    settings.need("nats_password", "clickhouse_password", "keys_file")
     keys = Path(settings.keys_file)
     if not keys.exists():
         make_keys(keys)
     read_keys(keys)
-    new = await migrate(settings.database_owner_url, settings.postgres_app_password)
+    new = await migrate(
+        settings.database_owner_url,
+        settings.postgres_app_password,
+        settings.postgres_cleaner_password,
+    )
     history = History(
         settings.clickhouse_url, settings.clickhouse_user, settings.clickhouse_password
     )
@@ -201,6 +224,76 @@ async def set_evidence(settings: Settings, tenant_id: str, hours: int) -> str:
     return f"evidence: {hours} hours" if hours else "evidence: off"
 
 
+async def keep(settings: Settings, tenant_id: str, kind: str, days: int) -> str:
+    """Say for how many days a company keeps one kind of data."""
+    if kind not in retention.KINDS:
+        raise AdminError(f"the kind is one of: {', '.join(retention.KINDS)}")
+    least, most = retention.BOUNDS[kind]
+    if not least <= days <= most:
+        raise AdminError(f"{kind} can be kept for {least} to {most} days")
+    connection = await _owner(settings)
+    try:
+        found = await connection.fetchval(
+            """INSERT INTO retention (tenant_id, kind, days)
+               SELECT tenant_id, $2::text, $3::integer FROM tenants WHERE tenant_id = $1
+               ON CONFLICT (tenant_id, kind) DO UPDATE SET days = excluded.days
+               RETURNING tenant_id""",
+            tenant_id,
+            kind,
+            days,
+        )
+    finally:
+        await connection.close()
+    if found is None:
+        raise AdminError("there is no such company")
+    return f"{kind}: {days} days. What is older is deleted within the next hour"
+
+
+async def set_notice(settings: Settings, tenant_id: str, address: str) -> str:
+    """Say where the notice for the employees of a company is, or that there is none."""
+    url = None if address == "none" else address
+    if url and not (url.startswith("https://") and is_safe(url) and len(url) <= _MAX_ADDRESS):
+        raise AdminError("the notice needs an https address")
+    connection = await _owner(settings)
+    try:
+        found = await connection.fetchval(
+            "UPDATE tenants SET notice_url = $2 WHERE tenant_id = $1 RETURNING tenant_id",
+            tenant_id,
+            url,
+        )
+    finally:
+        await connection.close()
+    if found is None:
+        raise AdminError("there is no such company")
+    return f"notice: {address}"
+
+
+async def repeat_erasures(settings: Settings, tenant_id: str) -> str:
+    """Delete again what people asked for, after an old backup was restored.
+
+    decided_at stays as it was, so what came after the decision is not touched.
+    """
+    connection = await _owner(settings)
+    try:
+        async with connection.transaction():
+            known = await connection.fetchval(
+                "SELECT tenant_id FROM tenants WHERE tenant_id = $1", tenant_id
+            )
+            if known is None:
+                raise AdminError("there is no such company")
+            again = await connection.fetch(_REPEAT, tenant_id)
+            left = await connection.fetchval(_NOT_REPEATED, tenant_id)
+    finally:
+        await connection.close()
+    answer = f"{len(again)} are deleted again"
+    if left:
+        answer += (
+            f". {left} not yet, because a newer request of the same person waits for a decision. "
+            "Run this again after it"
+        )
+    return answer
+
+
 async def _owner(settings: Settings) -> asyncpg.Connection:
     settings.need("database_owner_url")
     return await asyncpg.connect(settings.database_owner_url, timeout=5, command_timeout=30)
@@ -226,6 +319,17 @@ def main(words: list[str] | None = None) -> int:
     evidence = commands.add_parser("evidence", help="keep the full content on the devices")
     evidence.add_argument("company")
     evidence.add_argument("hours", type=int, choices=range(73), metavar="hours")
+    kept = commands.add_parser("keep", help="say for how many days a company keeps something")
+    kept.add_argument("company")
+    kept.add_argument("kind", choices=retention.KINDS)
+    kept.add_argument("days", type=int)
+    notice = commands.add_parser("notice", help="say where the notice for employees is")
+    notice.add_argument("company")
+    notice.add_argument("address", help='an https address, or "none"')
+    again = commands.add_parser(
+        "repeat-erasures", help="delete again what people asked for, after an old backup"
+    )
+    again.add_argument("company")
     given = parser.parse_args(words)
     settings = read_settings()
     work = {
@@ -235,6 +339,9 @@ def main(words: list[str] | None = None) -> int:
         ),
         "publish": lambda: publish(settings, given.company, given.policies, given.settings),
         "revoke-device": lambda: revoke(settings, given.company, given.device),
+        "keep": lambda: keep(settings, given.company, given.kind, given.days),
+        "notice": lambda: set_notice(settings, given.company, given.address),
+        "repeat-erasures": lambda: repeat_erasures(settings, given.company),
         "evidence": lambda: set_evidence(settings, given.company, given.hours),
     }[given.command]
     try:

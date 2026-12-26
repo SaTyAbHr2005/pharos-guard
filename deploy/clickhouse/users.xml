@@ -7,6 +7,10 @@
             <max_execution_time>20</max_execution_time>
             <max_memory_usage>1000000000</max_memory_usage>
         </pharos_reader>
+        <pharos_cleaner>
+            <pharos_tenant_id>''</pharos_tenant_id>
+            <max_memory_usage>1000000000</max_memory_usage>
+        </pharos_cleaner>
     </profiles>
     <users>
         <pharos_reader>
@@ -23,5 +27,17 @@
             <quota>default</quota>
             <grants><query>GRANT INSERT ON pharos.events</query></grants>
         </pharos_writer>
+        <!-- The only one that can delete. It cannot read what the events say,
+             only whether there still is a text. -->
+        <pharos_cleaner>
+            <password from_env="PHAROS_CLICKHOUSE_CLEANER_PASSWORD"/>
+            <networks><ip>::/0</ip></networks>
+            <profile>pharos_cleaner</profile>
+            <quota>default</quota>
+            <grants>
+                <query>GRANT SELECT(tenant_id, session_id, event_id, user_id, occurred_at, received_at, `preview.size`) ON pharos.events</query>
+                <query>GRANT ALTER DELETE, ALTER UPDATE(preview) ON pharos.events</query>
+            </grants>
+        </pharos_cleaner>
     </users>
 </clickhouse>
