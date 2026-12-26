@@ -13,6 +13,7 @@ from typing import Any
 
 import asyncpg
 
+from .accesslog import write_down, write_list
 from .contracts import DetectPart, Finding
 from .database import Database
 from .detect.documents import FORMAT, KEY_SIZE, LEAST, WORDS, fingerprints, judge, key_for
@@ -109,14 +110,13 @@ class Files:
                 found[at : at + _STEP],
                 timeout=_STORE_TIME,
             )
-        await _write_down(connection, person, "register_file", file_id)
+        await write_down(connection, person, "register_file", file_id=file_id)
         return {"file_id": file_id, "size": len(found), "added_at": added, "outdated": False}
 
     async def all(self, person: Person) -> list[dict[str, Any]]:
         """Return every registered file of the person's company, the newest first."""
         _, check = self._key(person.tenant_id)
         async with self._database.company(person.tenant_id) as connection:
-            await _write_down(connection, person, "list_files")
             rows = await connection.fetch(
                 """SELECT file.file_id, file.size, file.added_at, file.added_by, person.name,
                        (file.format <> $2 OR file.key_check <> $3) AS outdated
@@ -127,6 +127,8 @@ class Files:
                 FORMAT,
                 check,
             )
+            # Who added a file is about this person.
+            await write_list(connection, person, "list_files", [row["added_by"] for row in rows])
         return [dict(row) for row in rows]
 
     async def remove(self, person: Person, file_id: str) -> bool:
@@ -134,7 +136,7 @@ class Files:
         async with self._database.company(person.tenant_id) as connection:
             if not await _delete(connection, person.tenant_id, file_id):
                 return False
-            await _write_down(connection, person, "remove_file", file_id)
+            await write_down(connection, person, "remove_file", file_id=file_id)
             return True
 
     async def compare(
@@ -220,15 +222,3 @@ async def _delete(connection: Any, tenant_id: str, file_id: str) -> bool:
         timeout=_STORE_TIME,
     )
     return done != "DELETE 0"
-
-
-async def _write_down(
-    connection: Any, person: Person, action: str, file_id: str | None = None
-) -> None:
-    await connection.execute(
-        "INSERT INTO access_log (tenant_id, user_id, action, file_id) VALUES ($1, $2, $3, $4)",
-        person.tenant_id,
-        person.user_id,
-        action,
-        file_id,
-    )

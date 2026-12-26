@@ -7,12 +7,13 @@ from fastapi import APIRouter, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException
 
+from ..accesslog import write_down, write_list
 from ..contracts import ActionId, ContractError, SessionId, from_value, parse
 from ..ids import new_id
 from ..notes import MAX_NOTE, clean_note
 from .callers import Services, SignedIn, read_body, write_time
 from .files import FromSecurity
-from .sessions import REPORT_KEPT, list_cursor, short_report, write_cursor, write_down
+from .sessions import REPORT_KEPT, list_cursor, short_report, write_cursor
 
 router = APIRouter()
 
@@ -150,7 +151,6 @@ async def list_reports(
     last_at, _, last_id = list_cursor(cursor)
     async with outside.database.company(person.tenant_id) as connection:
         await _forget_old(connection, person.tenant_id)
-        await write_down(connection, person, "list_reports")
         rows = await connection.fetch(
             f"""SELECT {_REPORT}
                 FROM reports AS report JOIN users AS person USING (tenant_id, user_id)
@@ -164,6 +164,9 @@ async def list_reports(
             last_id,
             limit + 1,
         )
+        more = len(rows) > limit
+        rows = rows[:limit]
+        await write_list(connection, person, "list_reports", [row["user_id"] for row in rows])
         policies = await connection.fetch(
             """SELECT policy_id, count(*) AS open
                FROM reports CROSS JOIN unnest(policy_ids) AS policy_id
@@ -171,8 +174,6 @@ async def list_reports(
                GROUP BY policy_id ORDER BY open DESC, policy_id LIMIT 20""",
             person.tenant_id,
         )
-    more = len(rows) > limit
-    rows = rows[:limit]
     last = rows[-1] if rows else None
     return {
         "reports": [_report(row) for row in rows],
@@ -201,15 +202,13 @@ async def close_report(
         )
         if row is None:
             raise HTTPException(404, "There is no such report.")
-        await connection.execute(
-            """INSERT INTO access_log
-                   (tenant_id, user_id, action, session_id, owner_id, report_id)
-               VALUES ($1, $2, 'close_report', $3, $4, $5)""",
-            person.tenant_id,
-            person.user_id,
-            row["session_id"],
-            row["user_id"],
-            report_id,
+        await write_down(
+            connection,
+            person,
+            "close_report",
+            owner_id=row["user_id"],
+            session_id=row["session_id"],
+            report_id=report_id,
         )
     return _report(row)
 

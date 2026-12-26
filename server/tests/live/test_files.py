@@ -191,8 +191,9 @@ def test_the_database_separates_companies_by_itself(people, clean):
 def test_no_text_is_kept_and_every_step_is_written_down(people, clean):
     sam, plan = people["sam"], words("plan")
     ask(sam, "PUT", "/doc-0006", plan.encode())
-    ask(sam, "GET")
+    ask(sam, "GET")  # only the own file, so nobody else's data was shown
     ask(sam, "DELETE", "/doc-0006")
+    ask(sam, "GET")
     ask(sam, "PUT", "/doc-0006", plan.encode())
 
     async def everything(connection):
@@ -209,7 +210,7 @@ def test_no_text_is_kept_and_every_step_is_written_down(people, clean):
 
     kept, steps = owner(everything)
     assert "quartz" not in kept
-    assert steps == ["register_file", "remove_file", "list_files", "register_file"]
+    assert steps == ["register_file", "list_files", "remove_file", "register_file"]
 
 
 def test_a_changed_secret_makes_a_file_outdated(people, clean):

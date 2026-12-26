@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException
 
 from .. import evidence, incidents, stops
+from ..accesslog import write_down, write_list
 from ..contracts import ContractError, UserId, from_value, parse
 from ..notes import clean_note
 from ..signin import Person
@@ -105,10 +106,10 @@ async def list_incidents(
         count = await incidents.count_open(connection, person.tenant_id)
         if not limit:
             return {"open": count}
-        await incidents.write_down(connection, person, "list_incidents")
         rows = await incidents.listed(connection, person, status, mine, after, limit + 1)
-    more = len(rows) > limit
-    rows = rows[:limit]
+        more = len(rows) > limit
+        rows = rows[:limit]
+        await write_list(connection, person, "list_incidents", [row["about_id"] for row in rows])
     last = rows[-1] if more else None
     return {
         "incidents": [_incident(row) for row in rows],
@@ -128,12 +129,18 @@ async def show_incident(
     """Show one incident. Also to the person whom it is about, when they have the role."""
     async with problems(), outside.database.company(person.tenant_id) as connection:
         row = await incidents.find(connection, person.tenant_id, incident_id)
-        await incidents.write_down(
-            connection, person, "open_incident", incident_id=incident_id, about=row["about_id"]
-        )
         history = await incidents.history_of(connection, person.tenant_id, incident_id)
         kept = await evidence.listed(connection, person.tenant_id, incident_id)
         stopped = await stops.of_incident(connection, person.tenant_id, row)
+        await write_down(
+            connection,
+            person,
+            "open_incident",
+            owner_id=row["about_id"],
+            # Somebody can stop another person because of this incident.
+            people=[one["user"]["id"] for one in stopped if one["user"]],
+            incident_id=incident_id,
+        )
     found = await outside.history.steps(
         person.tenant_id, row["about_id"], row["session_ids"], row["event_ids"]
     )

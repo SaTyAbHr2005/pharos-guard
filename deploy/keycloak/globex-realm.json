@@ -10,6 +10,9 @@
         "name": "pharos-admin"
       },
       {
+        "name": "pharos-privacy"
+      },
+      {
         "name": "pharos-security"
       }
     ]
@@ -17,6 +20,9 @@
   "groups": [
     {
       "name": "finance"
+    },
+    {
+      "name": "legal"
     },
     {
       "name": "security"
@@ -243,6 +249,27 @@
         "/finance"
       ],
       "realmRoles": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${PHAROS_DEV_PEOPLE_PASSWORD}"
+        }
+      ]
+    },
+    {
+      "id": "42243f0a-d881-5821-826d-9e9b88b5fc82",
+      "username": "noel",
+      "enabled": true,
+      "email": "noel@example.net",
+      "emailVerified": true,
+      "firstName": "Noel",
+      "lastName": "Test",
+      "groups": [
+        "/legal"
+      ],
+      "realmRoles": [
+        "pharos-privacy"
+      ],
       "credentials": [
         {
           "type": "password",

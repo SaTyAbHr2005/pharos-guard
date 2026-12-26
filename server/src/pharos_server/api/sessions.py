@@ -8,10 +8,10 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Query, Request
 from starlette.exceptions import HTTPException
 
+from ..accesslog import write_down, write_list
 from ..contracts import SessionId, UserId
 from ..history import MOST_EVENTS, Place
 from ..ids import is_valid_id
-from ..signin import Person
 from ..story import build
 from .callers import SECURITY, Services, SignedIn, read_reason, write_time
 
@@ -45,8 +45,6 @@ async def list_sessions(
         user_id = person.user_id
     last_at, last_id, last_user = list_cursor(cursor)
     async with outside.database.company(person.tenant_id) as connection:
-        if everybody:
-            await write_down(connection, person, "list_sessions")
         rows = await connection.fetch(
             f"""SELECT {_COLUMNS} {_FROM}
                 WHERE session.tenant_id = $1
@@ -72,8 +70,10 @@ async def list_sessions(
             limit + 1,
             session_id,
         )
-    more = len(rows) > limit
-    rows = rows[:limit]
+        more = len(rows) > limit
+        rows = rows[:limit]
+        if everybody:
+            await write_list(connection, person, "list_sessions", [row["user_id"] for row in rows])
     return {
         "sessions": [_session(row) for row in rows],
         "next_cursor": write_cursor(*_place(rows[-1])) if more else None,
@@ -106,8 +106,14 @@ async def show_session(
         if not own:
             if len(rows) > 1:
                 raise HTTPException(409, "Several people have this session. Name one: user_id.")
-            opened = (session_id, rows[0]["user_id"], read_reason(request))
-            await write_down(connection, person, "open_session", *opened)
+            await write_down(
+                connection,
+                person,
+                "open_session",
+                owner_id=rows[0]["user_id"],
+                reason=read_reason(request),
+                session_id=session_id,
+            )
     row = (own or rows)[0]
     found = await outside.history.session(
         person.tenant_id, session_id, row["user_id"], after, limit
@@ -161,26 +167,6 @@ def short_report(row: Any) -> dict[str, Any]:
         "result": row["result"],
         "at": write_time(row["at"]),
     }
-
-
-async def write_down(
-    connection: Any,
-    person: Person,
-    action: str,
-    session_id: str | None = None,
-    owner_id: str | None = None,
-    reason: str | None = None,
-) -> None:
-    await connection.execute(
-        """INSERT INTO access_log (tenant_id, user_id, action, session_id, owner_id, reason)
-           VALUES ($1, $2, $3, $4, $5, $6)""",
-        person.tenant_id,
-        person.user_id,
-        action,
-        session_id,
-        owner_id,
-        reason,
-    )
 
 
 def _session(row: Any) -> dict[str, Any]:

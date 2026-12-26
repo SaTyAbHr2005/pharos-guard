@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Query
 from starlette.exceptions import HTTPException
 
-from .callers import ADMIN, SECURITY, Services, SignedIn, write_time
+from .callers import ADMIN, PRIVACY, SECURITY, Services, SignedIn, write_time
 
 router = APIRouter()
 
@@ -51,7 +51,7 @@ async def show_me(person: SignedIn, outside: Services) -> dict[str, Any]:
     return {
         "user": {"id": person.user_id, "name": row["name"]},
         "company": {"id": person.tenant_id, "name": row["company"]},
-        "roles": [one for one in (ADMIN, SECURITY) if one in person.roles],
+        "roles": [one for one in (ADMIN, SECURITY, PRIVACY) if one in person.roles],
     }
 
 

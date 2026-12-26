@@ -85,6 +85,25 @@ def incident_step(event: dict[str, Any]) -> dict[str, Any]:
     return {**{name: event[name] for name in names}, "kind": kind, "result": result}
 
 
+def exported(event: dict[str, Any]) -> dict[str, Any]:
+    """Return one event for the export of a person: what the story shows of it, and its IDs.
+
+    Everything else stays out on purpose. Some of it, such as the ID of evidence, would say that
+    somebody looks into an incident.
+    """
+    step = _step(_KINDS.get(event["event_type"], event["event_type"]), event)
+    del step["asked"]
+    return {
+        "event_id": event["event_id"],
+        "at": step.pop("at"),
+        "received_at": event["received_at"],
+        "session_id": (event["session"] or {}).get("id"),
+        "device_id": event["actor"]["device_id"],
+        "agent": (event["agent"] or {}).get("product"),
+        **step,
+    }
+
+
 def _finish(step: dict[str, Any], event: dict[str, Any]) -> None:
     ran = _result(event)
     step["result"] = "confirmed" if step["result"] == "asked" and ran == "ran" else ran

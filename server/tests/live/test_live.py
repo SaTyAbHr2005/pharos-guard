@@ -397,9 +397,41 @@ def attempts_on_incidents(incident_id, stop_id, evidence_id, session, user_id):
     }
 
 
+def attempts_on_privacy(user_id):
+    """test_privacy.py tries the same as the privacy officer of the other company."""
+
+    def send(path, content):
+        return lambda p: httpx.post(
+            p.server.url + path,
+            json=content,
+            headers={"Authorization": f"Bearer {p.token}", "Pharos-Reason": REASON},
+            timeout=20,
+        )
+
+    decision = {"decision": "approved", "answer": REASON}
+    return {
+        "GET /api/v1/me/activity": lambda p: p.get("/api/v1/me/activity"),
+        "GET /api/v1/me/looks": lambda p: p.get("/api/v1/me/looks"),
+        # These three name nobody. They are only about the caller.
+        "POST /api/v1/me/export": None,
+        "POST /api/v1/me/erasure": None,
+        "DELETE /api/v1/me/erasure": None,
+        "GET /api/v1/erasures": lambda p: p.get("/api/v1/erasures", status="all"),
+        "POST /api/v1/erasures": send("/api/v1/erasures", {"user_id": user_id, "note": REASON}),
+        "POST /api/v1/erasures/{erasure_id}/decision": send(
+            f"/api/v1/erasures/{new_id('ers')}/decision", decision
+        ),
+        "GET /api/v1/people": lambda p: p.get("/api/v1/people", q="priya"),
+        "POST /api/v1/people/{user_id}/export": send(f"/api/v1/people/{user_id}/export", {}),
+        "GET /api/v1/access-log": lambda p: p.get("/api/v1/access-log", about=user_id),
+        "GET /api/v1/retention": lambda p: p.get("/api/v1/retention"),
+    }
+
+
 OWN = {"GET /api/v1/me", "GET /api/v1/overview", "GET /api/v1/agents", "GET /api/v1/files"}
 OWN |= {"GET /api/v1/reports", "GET /api/v1/approvals", "GET /api/v1/chat-account"}
 OWN |= {"GET /api/v1/incidents", "GET /api/v1/stops", "GET /api/v1/data-map"}
+OWN |= {"GET /api/v1/me/activity", "GET /api/v1/me/looks"}
 
 
 def company_of(person):
@@ -507,6 +539,7 @@ def test_no_endpoint_shows_another_company(server, people):
         device.id,
     )
     tries |= attempts_on_incidents(incident_id, stop_id, evidence_id, session, device.user_id)
+    tries |= attempts_on_privacy(device.user_id)
     # A new endpoint without an entry above fails here.
     assert set(tries) == endpoints()
     for name, attempt in tries.items():

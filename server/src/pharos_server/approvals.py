@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from .accesslog import write_down, write_list
 from .api.callers import SECURITY, write_time
 from .contracts import Approval, Effects, EventTool, Hours, Labels, Message, Name
 from .envelopes import open_envelope
@@ -311,8 +312,10 @@ async def listed(
     )
     waiting = await _waiting(connection, who)
     more, rows = len(rows) > limit, rows[:limit]
-    if any(row["requested_by"] != person.user_id for row in rows):
-        await _write_down(connection, person, "list_approvals")
+    if rows:
+        await write_list(
+            connection, person, "list_approvals", [one["requested_by"] for one in rows]
+        )
     place = (rows[-1]["requested_at"], rows[-1]["approval_id"]) if more else None
     return await _write(connection, person.tenant_id, rows), waiting, place
 
@@ -412,16 +415,14 @@ async def _find(connection: Any, approval_id: str, person: Person) -> Any:
     return row
 
 
-async def _write_down(connection: Any, person: Person, action: str, row: Any = None) -> None:
-    await connection.execute(
-        """INSERT INTO access_log (tenant_id, user_id, action, session_id, owner_id, approval_id)
-           VALUES ($1, $2, $3, $4, $5, $6)""",
-        person.tenant_id,
-        person.user_id,
+async def _write_down(connection: Any, person: Person, action: str, row: Any) -> None:
+    await write_down(
+        connection,
+        person,
         action,
-        row and row["session_id"],
-        row and row["requested_by"],
-        row and row["approval_id"],
+        owner_id=row["requested_by"],
+        session_id=row["session_id"],
+        approval_id=row["approval_id"],
     )
 
 

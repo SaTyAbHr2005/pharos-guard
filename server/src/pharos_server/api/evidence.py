@@ -7,6 +7,7 @@ from fastapi import APIRouter, Path, Request
 from pydantic import BaseModel, ConfigDict, ValidationError
 from starlette.exceptions import HTTPException
 
+from ..accesslog import write_down
 from ..contracts import ContractError, parse
 from ..evidence import MAX_TEXT, EvidenceError, NotWantedError
 from ..incidents import add_history
@@ -110,14 +111,13 @@ async def open_evidence(
         if row["status"] != "stored":
             raise HTTPException(409, "This evidence is not stored.")
         # Saved before anything is read, so nobody can look without a trace.
-        await connection.execute(
-            """INSERT INTO access_log (tenant_id, user_id, action, owner_id, reason, evidence_id)
-               VALUES ($1, $2, 'open_evidence', $3, $4, $5)""",
-            person.tenant_id,
-            person.user_id,
-            row["user_id"],
-            reason,
-            evidence_id,
+        await write_down(
+            connection,
+            person,
+            "open_evidence",
+            owner_id=row["user_id"],
+            reason=reason,
+            evidence_id=evidence_id,
         )
     try:
         content = await outside.evidence.read(person.tenant_id, row)

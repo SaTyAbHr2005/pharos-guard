@@ -106,7 +106,13 @@ def test_only_the_number(api):
     assert ask(api, "GET", "/incidents?limit=0").json() == {"open": 1}
     assert api.tables.log == []
     ask(api, "GET")
-    assert [one[:2] for one in api.tables.log] == [("Sam", "list_incidents")]
+    assert [(*one[:2], one[-1]) for one in api.tables.log] == [("Sam", "list_incidents", [PRIYA])]
+    api.tables.log.clear()
+    put(api, user=SAM, severity="critical")
+    found = ask(api, "GET", "/incidents?limit=1").json()["incidents"]
+    assert found[0]["person"]["id"] == SAM and api.tables.log == []  # only the own data
+    ask(api, "GET", "/incidents?status=closed")
+    assert [(*one[:2], one[-1]) for one in api.tables.log] == [("Sam", "list_incidents", [])]
 
 
 @pytest.mark.parametrize("query", ["status=x", "limit=-1", "limit=201", "cursor=x", "mine=maybe"])
@@ -137,7 +143,7 @@ def test_one_incident(api):
     assert found["history"] == [line | {"at": "2026-12-25T10:00:00.000Z", "from": None, "to": None}]
     assert found["evidence"] == [{"evidence_id": "evd_1"}] and found["stops"] == []
     assert api.history.asked == (COMPANY, PRIYA, [SESSION], [EVENT])
-    assert api.tables.log == [("Sam", "open_incident", made, None, None, PRIYA, None)]
+    assert api.tables.log == [("Sam", "open_incident", made, None, None, PRIYA, None, [])]
     assert ask(api, "GET", f"/incidents/{new_id('inc')}").status_code == 404
     assert ask(api, "GET", "/incidents/x").status_code == 422
 
@@ -171,9 +177,10 @@ def test_working_on_it(api):
         ("owner", SAM, None, None, SAM), ("status", SAM, None, "new", "working")
     ]  # fmt: skip
     assert [one[:3] for one in api.tables.log] == [("Sam", "change_incident", made)]
-    # The same again changes nothing.
+    # The same again changes nothing, but the answer shows the incident.
     assert change(api, made, status="working", owner_id=SAM).status_code == 200
-    assert len(api.tables.history) == 2 and len(api.tables.log) == 1
+    assert len(api.tables.history) == 2
+    assert [one[1] for one in api.tables.log] == ["change_incident", "open_incident"]
     found = change(api, made, "mia", status="closed", result="false_alarm").json()
     assert (found["status"], found["result"], found["owner"]["name"]) == (
         "closed", "false_alarm", "Sam",

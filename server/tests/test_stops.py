@@ -91,13 +91,15 @@ def test_stop_a_session_and_let_it_go_on(api):
     again = stop(api, "mia", **THIS | {"reason": "Another reason for it"})
     assert (again.status_code, again.json()) == (200, found)
     assert api.tables.log == [
-        ("Sam", "make_stop", None, found["stop_id"], SESSION, PRIYA, REASON)
-    ]  # fmt: skip
+        ("Sam", "make_stop", None, found["stop_id"], SESSION, PRIYA, REASON, []),
+        # Nothing was made, but Mia saw it.
+        ("Mia", "list_stops", None, found["stop_id"], SESSION, PRIYA, None, []),
+    ]
     done = lift(api, found["stop_id"], "mia")
     assert done.status_code == 200 and done.json()["lifted_by"] == {"id": MIA, "name": "Mia"}
-    assert api.tables.log[1][:2] == ("Mia", "lift_stop") and len(api.tables.log) == 2
+    assert api.tables.log[2][:2] == ("Mia", "lift_stop") and len(api.tables.log) == 3
     assert lift(api, found["stop_id"]).json() == done.json()  # nothing left to do
-    assert len(api.tables.log) == 2
+    assert [one[:2] for one in api.tables.log[3:]] == [("Sam", "list_stops")]
     # Later it can be stopped again, and that is another stop.
     assert stop(api, **THIS).json()["stop_id"] != found["stop_id"]
 
@@ -166,6 +168,11 @@ def test_the_incident_says_it(api):
     plain = stop(api, **THIS).json()["stop_id"]  # not made for the incident, but in its session
     found = ask(api, "GET", f"/incidents/{made}").json()["stops"]
     assert [one["stop_id"] for one in found] == [other, plain]
+    # The incident is about Priya, and a stop because of it can be about somebody else.
+    third = stop(api, **AGENT, user_id=MIA, incident_id=made).json()["stop_id"]
+    ask(api, "GET", f"/incidents/{made}")
+    assert (api.tables.log[-1][5], api.tables.log[-1][-1]) == (PRIYA, [MIA])
+    del api.tables.stops[third]
     # It would be a change of an incident about oneself.
     assert stop(api, **AGENT, incident_id=about_sam).status_code == 403
     assert len(api.tables.stops) == 2
@@ -209,7 +216,9 @@ def test_the_list(api):
     lifted = ask(api, "GET", "/stops?status=lifted").json()["stops"]
     assert [one["stop_id"] for one in lifted] == [made[0]]
     assert len(ask(api, "GET", "/stops?status=all").json()["stops"]) == 3
-    assert [one[:2] for one in api.tables.log] == [("Sam", "list_stops")] * 4
+    # The first page has only the one about Sam. The lifted one is about the whole company.
+    lines = [("Sam", "list_stops", one) for one in ([PRIYA], [], [PRIYA])]
+    assert [(*one[:2], one[-1]) for one in api.tables.log] == lines
     for wrong in ("limit=0", "limit=201", "status=x", "cursor=x"):
         assert ask(api, "GET", f"/stops?{wrong}").status_code == 422
 

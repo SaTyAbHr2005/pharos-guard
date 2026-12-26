@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.exceptions import HTTPException
 
+from pharos_server import accesslog
 from pharos_server.api import reports, sessions
 from pharos_server.api.app import _add_errors
 from pharos_server.api.callers import ADMIN, SECURITY
@@ -148,7 +149,11 @@ class Database:
 
     async def execute(self, query, *values):
         if "INSERT INTO access_log" in query:
-            self.log.append(values)
+            self.log.append(dict(zip(accesslog.COLUMNS, values, strict=True)))
+
+    def lines(self):
+        """Return the access log, without what is empty."""
+        return [{name: value for name, value in one.items() if value} for one in self.log]
 
     async def fetchval(self, query, *values):
         if "count(*)" in query:
@@ -232,7 +237,16 @@ def test_a_report_and_the_same_one_again(api):
         "result": "stop_was_right",
         "closed_at": "2026-12-25T10:00:00.000Z",
     }
-    assert api.outside.database.log == [(COMPANY, SAM, SESSION, LEO, first["report_id"])]
+    assert api.outside.database.lines() == [
+        {
+            "tenant_id": COMPANY,
+            "user_id": SAM,
+            "action": "close_report",
+            "owner_id": LEO,
+            "session_id": SESSION,
+            "report_id": first["report_id"],
+        }
+    ]
 
     api.outside.database.made = reports.MOST  # the same one again is no new report
     again = send(api)
@@ -266,6 +280,16 @@ def test_the_list(api):
     assert set(found) == {"reports", "policies", "next_cursor"}
     assert found["policies"] == [{"policy_id": "flow.private_data_out", "open": 1}]
     assert found["next_cursor"] is None
+    # Two reports of one person
+    line = {"tenant_id": COMPANY, "user_id": SAM, "action": "list_reports"}
+    assert api.outside.database.lines() == [line | {"people": [LEO]}]
+    api.outside.database.report["user_id"] = SAM
+    assert ask(api, "GET", person="sam").json()["reports"]
+    assert len(api.outside.database.log) == 1  # only the own ones
+    api.outside.database.report = None
+    assert ask(api, "GET", person="sam").json()["reports"] == []
+    assert api.outside.database.lines()[1:] == [line]
+    send(api)
     cursor = ask(api, "GET", "/reports?limit=1", "sam").json()["next_cursor"]
     assert ask(api, "GET", "/reports", "sam", params={"cursor": cursor}).status_code == 200
     for wrong in ("status=x", "limit=0", "limit=201", "cursor=x", "cursor=%00"):

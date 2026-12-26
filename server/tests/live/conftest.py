@@ -287,8 +287,11 @@ def people(server):
             "leo": "acme",
             "sam": "acme",
             "ada": "acme",
+            "mira": "acme",
+            "omar": "acme",
             "gita": "globex",
             "noor": "globex",
+            "noel": "globex",
         }.items()
     }
 

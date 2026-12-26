@@ -8,11 +8,12 @@ from urllib.parse import unquote
 from fastapi import Depends, Request
 from starlette.exceptions import HTTPException
 
+from ..notes import clean_note
 from ..signin import Device, NotSignedIn, Person
 
 SECURITY = "pharos-security"
 ADMIN = "pharos-admin"
-PRIVACY = "pharos-privacy"
+PRIVACY = "pharos-privacy"  # reads the access log, and never sessions or incidents
 _BODY_TIME = 20.0  # seconds
 
 
@@ -63,12 +64,16 @@ def write_time(moment: datetime) -> str:
 
 
 def read_reason(request: Request) -> str:
-    """Return why somebody wants to see what belongs to another person."""
+    """Return why somebody wants to see what belongs to another person, without passwords."""
     try:
         reason = unquote(request.headers.get("pharos-reason", ""), errors="strict").strip()
     except UnicodeDecodeError:
         reason = ""
-    if not 10 <= len(reason) <= 300 or not reason.isprintable():
+    if 10 <= len(reason) <= 300 and reason.isprintable():
+        reason = clean_note(reason, 300) or ""
+    else:
+        reason = ""
+    if len(reason) < 10:
         raise HTTPException(403, "Say why, in the header Pharos-Reason with 10 to 300 characters.")
     return reason
 

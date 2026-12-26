@@ -76,8 +76,10 @@ def test_a_stop_reaches_the_devices_of_one_person(people):
     assert ids(device) == []
     log = sql("SELECT action, owner_id, reason FROM access_log WHERE stop_id = $1", stop_id)
     assert sorted(log) == [
-        ("lift_stop", device.user_id, "It was a mistake"), ("make_stop", device.user_id, REASON)
-    ]  # fmt: skip
+        ("lift_stop", device.user_id, "It was a mistake"),
+        ("list_stops", device.user_id, None),  # the same stop again only showed it
+        ("make_stop", device.user_id, REASON),
+    ]
     listed = sam.get("/api/v1/stops", status="lifted").json()["stops"]
     assert [one["stop_id"] for one in listed] == [stop_id]
     assert sam.get("/api/v1/stops").json() == {"stops": [], "next_cursor": None}

@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from . import evidence
+from .accesslog import write_down
 from .api.callers import write_time
 from .signin import Person
 
@@ -194,32 +195,6 @@ async def add_history(
     )
 
 
-async def write_down(
-    connection: Any,
-    person: Person,
-    action: str,
-    incident_id: str | None = None,
-    stop_id: str | None = None,
-    session_id: str | None = None,
-    about: str | None = None,
-    reason: str | None = None,
-) -> None:
-    """Write into the access log who did something, and whom it is about."""
-    await connection.execute(
-        """INSERT INTO access_log
-               (tenant_id, user_id, action, incident_id, stop_id, session_id, owner_id, reason)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)""",
-        person.tenant_id,
-        person.user_id,
-        action,
-        incident_id,
-        stop_id,
-        session_id,
-        about,
-        reason,
-    )
-
-
 async def count_open(connection: Any, tenant_id: str) -> int:
     """Count what nobody has closed."""
     return await connection.fetchval(
@@ -346,9 +321,13 @@ async def change(
         await add_history(*who, "status", person.user_id, result, row["status"], status)
         changed = True
     if not changed:
+        # Nothing was changed, but the answer still shows the incident.
+        await write_down(
+            connection, person, "open_incident", owner_id=row["about_id"], incident_id=incident_id
+        )
         return row
     await write_down(
-        connection, person, "change_incident", incident_id=incident_id, about=row["about_id"]
+        connection, person, "change_incident", owner_id=row["about_id"], incident_id=incident_id
     )
     return await find(connection, person.tenant_id, incident_id)
 
@@ -372,5 +351,5 @@ async def add_note(connection: Any, person: Person, incident_id: str, text: str)
     row = await find_to_change(connection, person, incident_id)
     await add_history(connection, person.tenant_id, incident_id, "note", person.user_id, text)
     await write_down(
-        connection, person, "change_incident", incident_id=incident_id, about=row["about_id"]
+        connection, person, "change_incident", owner_id=row["about_id"], incident_id=incident_id
     )

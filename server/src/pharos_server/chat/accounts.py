@@ -5,6 +5,7 @@ import secrets
 from datetime import datetime
 from typing import Any, Literal
 
+from ..accesslog import write_down
 from ..signin import SECURITY_ROLE, Person
 from .message import clean
 
@@ -53,8 +54,8 @@ async def remove(connection: Any, person: Person) -> None:
         *who,
     )
     if gone:
-        account_name = (gone["team_id"], gone["slack_user_id"])
-        await _write_down(connection, *who, "disconnect_chat", *account_name)
+        reason = _named(gone["team_id"], gone["slack_user_id"])
+        await write_down(connection, person, "disconnect_chat", reason=reason)
 
 
 async def connect(
@@ -108,7 +109,8 @@ async def connect(
         user_id,
         clean(name, 80) or slack_user_id,
     )
-    await _write_down(connection, tenant_id, user_id, "connect_chat", team_id, slack_user_id)
+    person = Person(tenant_id, user_id, (), frozenset())
+    await write_down(connection, person, "connect_chat", reason=_named(team_id, slack_user_id))
     return "connected"
 
 
@@ -150,13 +152,5 @@ def _hash(tenant_id: str, code: str) -> bytes:
     return hashlib.sha256(f"{tenant_id}/{plain}".encode("utf-8", "replace")).digest()
 
 
-async def _write_down(
-    connection: Any, tenant_id: str, user_id: str, action: str, team_id: str, slack_user_id: str
-) -> None:
-    await connection.execute(
-        "INSERT INTO access_log (tenant_id, user_id, action, reason) VALUES ($1, $2, $3, $4)",
-        tenant_id,
-        user_id,
-        action,
-        f"Slack account {slack_user_id} of {team_id}",
-    )
+def _named(team_id: str, slack_user_id: str) -> str:
+    return f"Slack account {slack_user_id} of {team_id}"

@@ -9,6 +9,7 @@ from pydantic import Field
 from starlette.exceptions import HTTPException
 
 from .. import stops
+from ..accesslog import write_list
 from ..contracts import Name, SessionId, UserId
 from ..notes import clean_note
 from .callers import Services
@@ -59,12 +60,12 @@ async def list_stops(
     """List the newest stops of the company."""
     last_at, _, last_id = list_cursor(cursor)
     async with outside.database.company(person.tenant_id) as connection:
-        await stops.incidents.write_down(connection, person, "list_stops")
         rows = await stops.listed(
             connection, person.tenant_id, status, (last_at, last_id), limit + 1
         )
-    more = len(rows) > limit
-    rows = rows[:limit]
+        more = len(rows) > limit
+        rows = rows[:limit]
+        await write_list(connection, person, "list_stops", [row["user_id"] for row in rows])
     last = rows[-1] if more else None
     return {
         "stops": [stops.as_stop(row) for row in rows],

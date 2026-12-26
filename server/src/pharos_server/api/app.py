@@ -37,6 +37,7 @@ from . import (
     files,
     incidents,
     overview,
+    privacy,
     reports,
     sessions,
     stops,
@@ -125,6 +126,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(incidents.router, prefix="/api/v1")
     app.include_router(stops.router, prefix="/api/v1")
     app.include_router(evidence.router, prefix="/api/v1")
+    app.include_router(privacy.router, prefix="/api/v1")
 
     @app.get("/health/live")
     async def live() -> dict[str, str]:

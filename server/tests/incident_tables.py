@@ -4,7 +4,7 @@ do, and knows only the queries of these modules. The live tests have the real qu
 import contextlib
 from datetime import UTC, datetime, timedelta
 
-from pharos_server import incidents, orders, stops
+from pharos_server import accesslog, incidents, orders, stops
 from pharos_server.api.callers import ADMIN, SECURITY
 from pharos_server.ids import new_id
 from pharos_server.signin import Device, NotSignedIn, Person
@@ -93,7 +93,9 @@ class Tables:
         elif "INSERT INTO incident_history" in query:
             self.history.append((*values[1:], self.now))
         elif "INSERT INTO access_log" in query:
-            self.log.append((NAMES[values[1]], *values[2:]))
+            line = dict(zip(accesslog.COLUMNS, values, strict=True))
+            names = ("action", "incident_id", "stop_id", "session_id", "owner_id", "reason")
+            self.log.append((NAMES[line["user_id"]], *(line[name] for name in (*names, "people"))))
         elif "SET owner_id" in query:
             self.incidents[values[1]]["owner_id"] = values[2]
         elif "SET status = $3" in query:

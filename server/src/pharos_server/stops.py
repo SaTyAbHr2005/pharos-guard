@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from . import incidents
+from .accesslog import write_down
 from .api.callers import write_time
 from .chat.message import _AGENTS as KNOWN_AGENTS
 from .ids import new_id
@@ -85,6 +86,7 @@ async def make(
         *what,
     )
     if known:
+        await _write_down(connection, person, "list_stops", known)  # the answer shows it
         return known, False
     count = await connection.fetchval(
         "SELECT count(*) FROM stops WHERE tenant_id = $1 AND lifted_at IS NULL", person.tenant_id
@@ -102,15 +104,29 @@ async def make(
         incident_id,
         person.user_id,
     )
-    await incidents.write_down(
-        connection, person, "make_stop", incident_id, stop_id, session_id, user_id, reason
-    )
+    made = await _find(connection, person.tenant_id, stop_id)
+    await _write_down(connection, person, "make_stop", made, reason)
     if incident_id:
         await incidents.add_history(
             connection, person.tenant_id, incident_id, "stop", person.user_id, reason,
             None, session_id or agent,
         )  # fmt: skip
-    return await _find(connection, person.tenant_id, stop_id), True
+    return made, True
+
+
+async def _write_down(
+    connection: Any, person: Person, action: str, row: Any, reason: str | None = None
+) -> None:
+    await write_down(
+        connection,
+        person,
+        action,
+        owner_id=row["user_id"],
+        reason=reason,
+        incident_id=row["incident_id"],
+        stop_id=row["stop_id"],
+        session_id=row["session_id"],
+    )
 
 
 async def _one_at_a_time(connection: Any, tenant_id: str) -> None:
@@ -160,6 +176,7 @@ async def lift(connection: Any, person: Person, stop_id: str, reason: str) -> An
     if row["user_id"] == person.user_id:
         raise incidents.AboutYourselfError
     if row["lifted_at"]:
+        await _write_down(connection, person, "list_stops", row)  # the answer shows it
         return row
     await connection.execute(
         """UPDATE stops SET lifted_by = $3, lifted_at = now(), lift_reason = $4
@@ -169,10 +186,7 @@ async def lift(connection: Any, person: Person, stop_id: str, reason: str) -> An
         person.user_id,
         reason,
     )
-    await incidents.write_down(
-        connection, person, "lift_stop", row["incident_id"], stop_id, row["session_id"],
-        row["user_id"], reason,
-    )  # fmt: skip
+    await _write_down(connection, person, "lift_stop", row, reason)
     if row["incident_id"]:
         await _tell_incident(connection, person, row, reason)
     return await _find(connection, person.tenant_id, stop_id)

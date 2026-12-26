@@ -10,6 +10,9 @@
         "name": "pharos-admin"
       },
       {
+        "name": "pharos-privacy"
+      },
+      {
         "name": "pharos-security"
       }
     ]
@@ -20,6 +23,9 @@
     },
     {
       "name": "it"
+    },
+    {
+      "name": "legal"
     },
     {
       "name": "sales"
@@ -289,6 +295,48 @@
         "/sales"
       ],
       "realmRoles": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${PHAROS_DEV_PEOPLE_PASSWORD}"
+        }
+      ]
+    },
+    {
+      "id": "273d202f-767d-54f2-a389-2f0ca7ac4419",
+      "username": "mira",
+      "enabled": true,
+      "email": "mira@example.com",
+      "emailVerified": true,
+      "firstName": "Mira",
+      "lastName": "Test",
+      "groups": [
+        "/legal"
+      ],
+      "realmRoles": [
+        "pharos-privacy"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${PHAROS_DEV_PEOPLE_PASSWORD}"
+        }
+      ]
+    },
+    {
+      "id": "85f66aae-e6bb-5d68-91ae-aec1dc05ff18",
+      "username": "omar",
+      "enabled": true,
+      "email": "omar@example.com",
+      "emailVerified": true,
+      "firstName": "Omar",
+      "lastName": "Test",
+      "groups": [
+        "/legal"
+      ],
+      "realmRoles": [
+        "pharos-privacy"
+      ],
       "credentials": [
         {
           "type": "password",

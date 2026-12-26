@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from pharos_server import approvals
+from pharos_server import accesslog, approvals
 from pharos_server.api import approvals as endpoints
 from pharos_server.api.app import _add_errors
 from pharos_server.api.callers import ADMIN, SECURITY
@@ -66,7 +66,7 @@ class Database:
 
     def __init__(self):
         self.now, self.rows, self.decisions, self.news, self.log = AT, {}, [], [], []
-        self.bundle, self.bundles_read = None, 0
+        self.bundle, self.bundles_read, self.people = None, 0, []
 
     @contextlib.asynccontextmanager
     async def company(self, tenant_id):
@@ -109,7 +109,9 @@ class Database:
         elif "INSERT INTO approval_news" in query:
             self.news += [(values[1], one, values[2]) for one in values[3]]
         elif "INSERT INTO access_log" in query:
-            self.log.append((_name(values[1]), values[2], values[5]))
+            line = dict(zip(accesslog.COLUMNS, values, strict=True))
+            self.log.append((_name(line["user_id"]), line["action"], line["approval_id"]))
+            self.people.append(line["people"])
         elif "SET status = 'rejected'" in query:
             self.rows[values[1]]["status"] = "rejected"
         elif "SET status = 'approved'" in query:
@@ -554,6 +556,7 @@ def test_the_lists(api):
     assert api.database.log == []  # only the own ones
     assert see("sam", "to_decide") == ([second, first], 2)
     assert api.database.log == [("sam", "list_approvals", None)]
+    assert api.database.people == [[PRIYA]]
     assert see("leo", "to_decide") == ([second], 1)
     for person in ("ada", "eve"):
         for box in ("to_decide", "mine", "decided"):

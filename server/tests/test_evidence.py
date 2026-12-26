@@ -19,7 +19,7 @@ if importlib.util.find_spec("pharos_server.incidents") is None:
     sys.modules["pharos_server.incidents"] = ModuleType("pharos_server.incidents")
     sys.modules["pharos_server.incidents"].add_history = None
 
-from pharos_server import evidence
+from pharos_server import accesslog, evidence
 from pharos_server.api import evidence as endpoints
 from pharos_server.api.app import _add_errors
 from pharos_server.api.callers import ADMIN, SECURITY
@@ -124,7 +124,9 @@ class Database:
 
     async def execute(self, query, *values):
         if "access_log" in query:
-            self.waiting.append(("log", *values))
+            line = dict(zip(accesslog.COLUMNS, values, strict=True))
+            names = ("tenant_id", "user_id", "owner_id", "reason", "evidence_id")
+            self.waiting.append(("log", *(line[name] for name in names)))
         elif query == evidence._OLD:
             self.row |= {"status": "deleted", "wrapped_key": None}
         elif "DELETE FROM evidence" in query:
