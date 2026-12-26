@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TIME_LIMIT = 600  # seconds for one step
+TIME_LIMIT = 900  # seconds for one step. The Windows machines of GitHub need up to 600
 
 
 def steps() -> list[tuple[str, list[str], Path]]:
