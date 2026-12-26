@@ -48,13 +48,15 @@ class Connection:
 
     async def fetchval(self, query, *values):
         query = self._note(query, values)
-        return self.tables.is_open if "EXISTS" in query else DECIDED + timedelta(minutes=5)
+        if "EXISTS" in query:
+            return self.tables.is_open
+        return datetime.now(UTC) + self.tables.clock
 
     async def fetch(self, query, *values):
         query = self._note(query, values)
         if "FROM retention" in query:
             return self.tables.chosen
-        if "status IN ('approved', 'done')" in query:
+        if "max(decided_at)" in query:
             return [one for one in self.tables.erased if one["user_id"] in values[1]]
         if "FROM erasures" in query:
             return self.tables.approved if self.tenant_id == COMPANY else []
@@ -69,6 +71,7 @@ class Tables:
     def __init__(self):
         self.asked, self.broken, self.chosen, self.approved = [], [], [], []
         self.named, self.erased, self.is_open, self.held = [], [], False, 0
+        self.clock = timedelta(0)  # how far the one of the database is ahead
 
     async def companies(self):
         return [COMPANY, OTHER]
@@ -138,12 +141,26 @@ def test_every_kind_of_every_company():
     expected = {kind: counts.get(kind, 3) for kind in retention.KINDS}
     assert ran(tables) == ran(tables, OTHER) == expected
     assert [one[0] for one in past.asked] == ["previews", "events"] * 2
-    today = oldest_day(0)
+    today = oldest_day(0, datetime.now(UTC))
     assert past.asked[0] == ("previews", COMPANY, today - timedelta(days=5))
     assert past.asked[1] == ("events", COMPANY, today - timedelta(days=400))
     when = {q: v[1] for q, v in tables.asked if q.startswith("DELETE") and " < $2" in q}
     assert when["DELETE FROM sessions WHERE tenant_id = $1 AND stored_at < $2"] == past.asked[1][2]
     assert {(today - one).days for one in when.values()} == {400, 180, 365, 730}
+    # Nobody loses a case that is open, and requests that wait stay.
+    (incidents,) = tables.queries(start="DELETE FROM incidents")
+    assert "status = 'closed'" in incidents
+    (asked,) = tables.queries(start="DELETE FROM erasures")
+    assert "NOT IN ('waiting', 'approved')" in asked
+
+
+@pytest.mark.parametrize("hours", [-9000, -2, 2, 9000])
+def test_a_wrong_clock_deletes_nothing(hours, caplog):
+    tables = Tables()
+    tables.clock = timedelta(hours=hours)
+    past = tidy(tables)
+    assert past.asked == [] and "ClockError" in caplog.text
+    assert not any(q.startswith(("DELETE", "UPDATE users")) for q, _ in tables.asked)
 
 
 def test_a_problem_stops_nothing_else(caplog):
@@ -201,7 +218,7 @@ def test_the_first_pass():
         "sequence_events", "reports", "approvals", "chat_accounts", "chat_codes", "sessions",
     }  # fmt: skip
     (rest,) = [v for q, v in mine if q.startswith("DELETE FROM sessions")]
-    assert rest[2:] == (["ses_later"], DECIDED + timedelta(minutes=5))
+    assert rest[2] == ["ses_later"] and rest[3] > DECIDED
     assert "UPDATE sessions SET started_at" in " ".join(q for q, _ in mine)
     (marked,) = tables.queries(start="UPDATE erasures")
     assert "first_at = now()" in marked and "done" not in marked

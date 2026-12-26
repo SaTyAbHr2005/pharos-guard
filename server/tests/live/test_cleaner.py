@@ -297,6 +297,52 @@ def as_owner(query):
     return answer.raise_for_status().text
 
 
+def test_an_open_case_stays_and_keeps_its_person(server):
+    acme = server.companies["acme"][0]
+    for kind in ("incidents", "people"):
+        dev.admin("keep", acme, kind, "30")
+    working, stopped = Somebody(acme, 40), Somebody(acme, 40)
+    made = keep(working, OLD, working.action(new_id("ses"), "a text"), status="working")
+    sql(
+        """INSERT INTO stops (tenant_id, stop_id, kind, user_id, agent, reason, made_by)
+           VALUES ($1, $2, 'agent', $3, 'codex', 'only for a test', $3)""",
+        acme,
+        new_id("stp"),
+        stopped.user_id,
+    )
+    tidy()
+    assert "incident" in rows_of(made)
+    assert working.about()[0] == stopped.about()[0] == "Test Person"
+
+
+def test_the_api_cannot_make_something_old(server):
+    """The cleaner deletes by these times, so nobody else may set them back."""
+    acme = server.companies["acme"][0]
+    person = Somebody(acme)
+    made = keep(person, dict.fromkeys(OLD, 1), person.action(new_id("ses"), "a text"))
+    changes = {
+        "sessions": ("stored_at", "session_id", made["session"]),
+        "incidents": ("updated_at", "incident_id", made["incident"]),
+        "users": ("groups_seen_at", "user_id", person.user_id),
+    }
+    sql("UPDATE users SET groups_seen_at = now() WHERE user_id = $1", person.user_id)
+
+    async def run(table, column, key, value):
+        connection = await asyncpg.connect(dev.environment("api")["PHAROS_DATABASE_URL"])
+        try:
+            await connection.execute("SELECT set_config('pharos.tenant_id', $1, false)", acme)
+            return await connection.fetchval(
+                f"""UPDATE {table} SET {column} = '2000-01-01' WHERE {key} = $1
+                    RETURNING {column} > now() - interval '2 days'""",  # noqa: S608
+                value,
+            )
+        finally:
+            await connection.close()
+
+    for table, change in changes.items():
+        assert asyncio.run(run(table, *change)) is True, table
+
+
 # Who may delete
 
 
@@ -498,7 +544,7 @@ def test_from_the_approval_to_the_end(server):
     assert set(stored(person)) == {named["event_id"], after["event_id"]}
 
 
-def test_somebody_who_came_back_keeps_their_name(server):
+def test_somebody_who_left_loses_the_name_also_after_a_sign_in(server):
     person = Somebody(server.companies["acme"][0])
     erasure = ask(person)
     decide(erasure, person.tenant_id, left=True)
@@ -506,4 +552,4 @@ def test_somebody_who_came_back_keeps_their_name(server):
     tidy()
     tidy()
     assert state(erasure)[0] == "done"
-    assert person.about()[0] == "Test Person"
+    assert person.about()[0] == "Erased person"

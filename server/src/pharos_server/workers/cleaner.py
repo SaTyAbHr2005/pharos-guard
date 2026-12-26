@@ -20,6 +20,7 @@ from .loop import stop_signal
 _log = logging.getLogger("pharos.cleaner")
 _EVERY = 3600.0  # seconds
 _BETWEEN = timedelta(minutes=10)  # the two passes. What was on its way is stored by then
+_CLOCKS = timedelta(hours=1)  # so far the clocks of the two computers may differ
 _PATIENCE = 600.0  # seconds for one question, because deleting a lot takes a while
 
 # Decisions, news and history go together with their row. The object of an evidence goes with
@@ -28,23 +29,35 @@ _DELETE = {
     "events": "DELETE FROM sessions WHERE tenant_id = $1 AND stored_at < $2",
     "reports": "DELETE FROM reports WHERE tenant_id = $1 AND at < $2",
     "approvals": "DELETE FROM approvals WHERE tenant_id = $1 AND requested_at < $2",
-    "incidents": "DELETE FROM incidents WHERE tenant_id = $1 AND updated_at < $2",
+    # Nobody loses a case that somebody works on. The store worker deletes it after a year.
+    "incidents": """DELETE FROM incidents
+        WHERE tenant_id = $1 AND status = 'closed' AND GREATEST(updated_at, closed_at) < $2""",
     "access_log": "DELETE FROM access_log WHERE tenant_id = $1 AND at < $2",
 }
+# Requests that ended go with the log, which names them.
+_OLD_ERASURES = """
+DELETE FROM erasures WHERE tenant_id = $1 AND status NOT IN ('waiting', 'approved')
+AND COALESCE(decided_at, asked_at) < $2"""
 _RAN = """
 INSERT INTO retention (tenant_id, kind, ran_at, deleted) VALUES ($1, $2, now(), $3)
 ON CONFLICT (tenant_id, kind) DO UPDATE SET ran_at = excluded.ran_at, deleted = excluded.deleted"""
 
-# The ID stays, because other records point to it. $3 is one person, or null for everybody
-# who has no device that called.
+# The ID stays, because other records point to it. $3 is one person who left, whatever happened
+# since then, or null for everybody who did not sign in, has no device that called and is not in
+# an open case. Otherwise a stop would not hold for somebody who comes back.
 _FORGET_PEOPLE = """
 UPDATE users AS person SET name = 'Erased person', email = '', groups = '{}',
     subject = 'gone:' || user_id, security_role = false
 WHERE tenant_id = $1 AND subject <> 'gone:' || user_id
-AND COALESCE(groups_seen_at, created_at) < $2
-AND (user_id = $3::text OR ($3::text IS NULL AND NOT EXISTS (
-    SELECT FROM devices AS device WHERE device.tenant_id = person.tenant_id
-    AND device.user_id = person.user_id AND device.last_seen_at >= $2)))
+AND (user_id = $3::text OR ($3::text IS NULL AND COALESCE(groups_seen_at, created_at) < $2
+    AND NOT EXISTS (SELECT FROM devices AS device WHERE device.tenant_id = $1
+        AND device.user_id = person.user_id AND device.last_seen_at >= $2)
+    AND NOT EXISTS (SELECT FROM stops WHERE stops.tenant_id = $1
+        AND stops.user_id = person.user_id AND lifted_at IS NULL)
+    AND NOT EXISTS (SELECT FROM incidents AS incident WHERE incident.tenant_id = $1
+        AND incident.status <> 'closed' AND (incident.user_id = person.user_id
+            OR incident.device_id IN (SELECT device_id FROM devices AS device
+                WHERE device.tenant_id = $1 AND device.user_id = person.user_id)))))
 RETURNING user_id"""
 _AFTER_PEOPLE = (
     """UPDATE devices SET revoked_at = now()
@@ -85,6 +98,10 @@ UPDATE sessions SET started_at = $4
 WHERE tenant_id = $1 AND user_id = $2 AND session_id = $3 AND started_at < $4"""
 
 
+class ClockError(RuntimeError):
+    """The clock here and the one of the database do not agree."""
+
+
 class Cleaner:
     """Tidies up all companies. between is the time from the first pass to the second one."""
 
@@ -118,7 +135,10 @@ class Cleaner:
 
     async def _tidy(self, tenant_id: str, kind: str) -> None:
         async with self._database.company(tenant_id) as connection:
-            before = oldest_day((await retention.days(connection, tenant_id))[kind])
+            now = await connection.fetchval("SELECT now()")
+            if abs(now - datetime.now(UTC)) > _CLOCKS:
+                raise ClockError  # one of them is wrong, and what is deleted never comes back
+            before = oldest_day((await retention.days(connection, tenant_id))[kind], now)
         deleted = 0
         # No connection is held while ClickHouse works.
         if kind == "previews":
@@ -131,6 +151,8 @@ class Cleaner:
             elif kind in _DELETE:
                 done = await connection.execute(_DELETE[kind], tenant_id, before)
                 deleted += int(done.split()[-1])  # such as DELETE 3
+            if kind == "access_log":
+                await connection.execute(_OLD_ERASURES, tenant_id, before)
             await connection.execute(_RAN, tenant_id, kind, deleted)
 
     async def _erasures(self, tenant_id: str) -> None:
@@ -187,17 +209,17 @@ def _why(problem: Exception) -> str:
     return str(problem) if isinstance(problem, HistoryError) else type(problem).__name__
 
 
-def oldest_day(days: int, now: datetime | None = None) -> datetime:
+def oldest_day(days: int, now: datetime) -> datetime:
     """Return the start of the first day that stays. It changes once a day, so ClickHouse has
     to rewrite its parts at most once a day for each kind."""
-    today = (now or datetime.now(UTC)).astimezone(UTC)
+    today = now.astimezone(UTC)
     return today.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days)
 
 
 async def _forget_people(
     connection: Any, tenant_id: str, before: datetime, user_id: str | None = None
 ) -> int:
-    """Forget who somebody is, when there was no sign-in since then. Return the number."""
+    """Forget who somebody is: one person, or all who are not seen any more. Return the number."""
     rows = await connection.fetch(_FORGET_PEOPLE, tenant_id, before, user_id)
     ids = [row["user_id"] for row in rows]
     if ids:

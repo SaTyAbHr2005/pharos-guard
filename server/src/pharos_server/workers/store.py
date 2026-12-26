@@ -48,7 +48,7 @@ ON CONFLICT (tenant_id, session_id, user_id) DO UPDATE SET
 # Until when the data of a person is deleted
 _ERASED = """
 SELECT user_id, max(decided_at) AS until FROM erasures
-WHERE tenant_id = $1 AND user_id = ANY ($2) AND status IN ('approved', 'done') GROUP BY user_id"""
+WHERE tenant_id = $1 AND user_id = ANY ($2) AND first_at IS NOT NULL GROUP BY user_id"""
 
 _FORGET_REPORTS = "DELETE FROM reports WHERE tenant_id = $1 AND at <= now() - interval '180 days'"
 # The queries of approvals.py look at the time themselves. This only keeps the table tidy.
@@ -121,8 +121,9 @@ class Worker:
     async def _without_erased(self, batches: list[Batch]) -> list[Batch]:
         """Leave out what came before somebody approved to delete the data of its person.
 
-        An approval can come right after this look. What is stored then goes with the second
-        pass of the cleaner, which is at least 10 minutes later.
+        This counts from the first pass of the cleaner on. Before it, an incident could still
+        hold everything up, and then no event may be missing. What is stored right after this
+        look goes with the second pass, which is at least 10 minutes later.
         """
         people: dict[str, set[str]] = defaultdict(set)
         for batch in batches:

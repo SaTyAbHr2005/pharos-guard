@@ -109,16 +109,41 @@ END $$;
 CREATE TRIGGER guard BEFORE INSERT OR UPDATE ON erasures
     FOR EACH ROW EXECUTE FUNCTION guard_erasure();
 
+-- The cleaner deletes by these times. The API and the store worker write them, but they can
+-- never set them back. Otherwise a fault there would be enough to have something deleted.
+CREATE FUNCTION never_back() RETURNS trigger
+    LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp
+    AS $$
+BEGIN
+    IF current_user <> 'pharos_app' THEN
+        RETURN NEW;
+    END IF;
+    IF TG_TABLE_NAME = 'sessions' THEN
+        NEW.stored_at := GREATEST(OLD.stored_at, NEW.stored_at);
+    ELSIF TG_TABLE_NAME = 'incidents' THEN
+        NEW.updated_at := GREATEST(OLD.updated_at, NEW.updated_at);
+        IF NEW.closed_at IS NOT NULL THEN
+            NEW.closed_at := GREATEST(NEW.closed_at, now());
+        END IF;
+    ELSE
+        NEW.groups_seen_at := GREATEST(OLD.groups_seen_at, NEW.groups_seen_at);
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER never_back BEFORE UPDATE ON sessions FOR EACH ROW EXECUTE FUNCTION never_back();
+CREATE TRIGGER never_back BEFORE UPDATE ON incidents FOR EACH ROW EXECUTE FUNCTION never_back();
+CREATE TRIGGER never_back BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION never_back();
+
 -- The cleaner. It reads only what it needs to find what is old, and no name, no email and no
 -- text. What hangs on a row goes together with it: ON DELETE CASCADE works as the owner.
 GRANT SELECT, INSERT (tenant_id, kind, ran_at, deleted), UPDATE (ran_at, deleted) ON retention TO pharos_cleaner;
-GRANT SELECT (tenant_id, erasure_id, user_id, status, person_left, decided_at, first_at),
-    UPDATE (status, first_at, done_at) ON erasures TO pharos_cleaner;
+GRANT SELECT (tenant_id, erasure_id, user_id, status, person_left, asked_at, decided_at, first_at),
+    UPDATE (status, first_at, done_at), DELETE ON erasures TO pharos_cleaner;
 GRANT SELECT (tenant_id, session_id, user_id, started_at, stored_at), UPDATE (started_at), DELETE
     ON sessions TO pharos_cleaner;
 GRANT SELECT (tenant_id, user_id, at), DELETE ON reports TO pharos_cleaner;
 GRANT SELECT (tenant_id, requested_by, requested_at), DELETE ON approvals TO pharos_cleaner;
-GRANT SELECT (tenant_id, user_id, device_id, status, event_ids, updated_at), DELETE ON incidents TO pharos_cleaner;
+GRANT SELECT (tenant_id, user_id, device_id, status, event_ids, updated_at, closed_at), DELETE ON incidents TO pharos_cleaner;
 GRANT SELECT (tenant_id, at), DELETE ON access_log TO pharos_cleaner;
 GRANT SELECT (tenant_id, user_id, session_id, stored_at), DELETE ON sequence_events TO pharos_cleaner;
 GRANT SELECT (tenant_id, user_id, lifted_at) ON stops TO pharos_cleaner;
