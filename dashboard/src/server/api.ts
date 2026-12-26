@@ -13,10 +13,12 @@ const SHORT = 2_000; // for what a page can do without
 export type Result = "ran" | "failed" | "stopped" | "asked" | "confirmed" | "unknown";
 export type Level = "protected" | "partly_protected" | "monitor_only";
 
+export type Role = "pharos-security" | "pharos-admin" | "pharos-privacy";
+
 export interface Me {
   user: { id: string; name: string };
   company: { id: string; name: string };
-  roles: ("pharos-security" | "pharos-admin")[];
+  roles: Role[];
 }
 
 export interface SessionSummary {
@@ -290,6 +292,123 @@ export interface Agents {
   }[];
 }
 
+/** Which agents touched which kinds of data, and where data went. It names no person. */
+export interface DataMap {
+  from: string;
+  agents: { agent: string; sessions: number; labels: { label: string; sessions: number }[] }[];
+  places: DataPlace[];
+  /** How many are not in the answer */
+  more_places: number;
+}
+
+export interface DataPlace {
+  agent: string;
+  /** A domain, "package" for something else, or null when Pharos could not see it */
+  place: string | null;
+  /** What the session had touched before */
+  labels: string[];
+  sent: number;
+  stopped: number;
+  last_at: string;
+}
+
+export type ErasureStatus = "waiting" | "withdrawn" | "refused" | "approved" | "done";
+
+/** A request to delete the data of one person. */
+export interface Erasure {
+  erasure_id: string;
+  user: Person;
+  asked_by: Person;
+  asked_at: string;
+  note: string | null;
+  status: ErasureStatus;
+  answer: string | null;
+  /** The person themself does not get this */
+  decided_by?: Person | null;
+  decided_at: string | null;
+  person_left: boolean;
+  done_at: string | null;
+}
+
+export interface ErasureList {
+  erasures: Erasure[];
+  waiting: number;
+  next_cursor: string | null;
+}
+
+export interface OwnKept {
+  kind: string;
+  days: number;
+  /** Null when the history did not answer in time */
+  count: number | null;
+  oldest_at: string | null;
+}
+
+export interface Activity {
+  person: { id: string; name: string; email: string | null; groups: string[] };
+  company: Person;
+  devices: {
+    device_id: string;
+    enrolled_at: string;
+    last_seen_at: string | null;
+    revoked_at: string | null;
+  }[];
+  kept: OwnKept[];
+  map: DataMap | null;
+  erasure: Erasure | null;
+  notice_url: string | null;
+}
+
+/** Somebody looked at data of the reader. There is no name. */
+export interface Look {
+  at: string;
+  what: string;
+  by: string;
+}
+
+export interface LookList {
+  looks: Look[];
+  /** So many days later a look appears */
+  days: number;
+  next_cursor: string | null;
+}
+
+export interface Kept {
+  kind: string;
+  days: number;
+  /** When it was tidied up last */
+  ran_at: string | null;
+  deleted: number | null;
+}
+
+export interface FoundPerson extends Person {
+  email: string | null;
+  last_seen_at: string | null;
+}
+
+export interface AccessLine {
+  at: string;
+  by: Person;
+  action: string;
+  about: Person[];
+  /** How many others it was about */
+  about_more: number;
+  reason: string | null;
+  session_id: string | null;
+  incident_id: string | null;
+  evidence_id: string | null;
+  stop_id: string | null;
+  approval_id: string | null;
+  report_id: string | null;
+  file_id: string | null;
+  erasure_id: string | null;
+}
+
+export interface AccessLog {
+  lines: AccessLine[];
+  next_cursor: string | null;
+}
+
 /** `status` is 0 when there was no answer at all. */
 export type Answer<T> = { ok: true; value: T } | { ok: false; status: number };
 
@@ -298,16 +417,19 @@ type Query = Record<string, string | number | boolean | undefined>;
 const get = <T>(path: string, query: Query = {}, reason?: string) =>
   call<T>("GET", path, { query, reason });
 
-async function call<T>(
+interface Asked {
+  query?: Query;
+  reason?: string | undefined;
+  body?: object;
+  time?: number;
+}
+
+/** What is sent to the API, in the name of the person who is signed in. */
+async function prepare(
   method: "GET" | "POST" | "PATCH" | "DELETE",
   path: string,
-  {
-    query = {},
-    reason,
-    body,
-    time = TIME,
-  }: { query?: Query; reason?: string | undefined; body?: object; time?: number },
-): Promise<Answer<T>> {
+  { query = {}, reason, body }: Asked,
+): Promise<[URL, RequestInit]> {
   const jar = await cookies();
   const session = await open("session", (name) => jar.get(name)?.value);
   if (!session) redirect("/sign-in");
@@ -318,16 +440,20 @@ async function call<T>(
   const headers: Record<string, string> = { Authorization: `Bearer ${session.access}` };
   if (reason) headers["Pharos-Reason"] = encodeURIComponent(reason);
   if (body) headers["Content-Type"] = "application/json";
+  const sent = body ? JSON.stringify(body) : null;
+  return [address, { method, body: sent, headers, cache: "no-store", redirect: "error" }];
+}
+
+async function call<T>(
+  method: "GET" | "POST" | "PATCH" | "DELETE",
+  path: string,
+  given: Asked,
+): Promise<Answer<T>> {
+  const [address, what] = await prepare(method, path, given);
   let status = 0;
   try {
-    const answer = await fetch(address, {
-      method,
-      body: body ? JSON.stringify(body) : null,
-      headers,
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(time),
-    });
+    const signal = AbortSignal.timeout(given.time ?? TIME);
+    const answer = await fetch(address, { ...what, signal });
     status = answer.status;
     if (status === 204) return { ok: true, value: undefined as T }; // it has no body
     if (answer.ok) return { ok: true, value: (await answer.json()) as T };
@@ -442,3 +568,44 @@ export const countIncidents = cache(async (): Promise<number | null> => {
 export const getChatAccount = () => get<ChatAccount>("/chat-account");
 export const makeChatCode = () => call<ChatCode>("POST", "/chat-account/code", {});
 export const removeChatAccount = () => call<void>("DELETE", "/chat-account", {});
+
+export const getActivity = () => get<Activity>("/me/activity");
+export const getLooks = (query: Query) => get<LookList>("/me/looks", query);
+export const getDataMap = (days: number) =>
+  get<DataMap & { scope: "own" | "company" }>("/data-map", { days });
+export const askErasure = (note: string | null) =>
+  call<Erasure>("POST", "/me/erasure", { body: { note } });
+export const withdrawErasure = () => call<unknown>("DELETE", "/me/erasure", {});
+
+export const getErasures = (query: Query) => get<ErasureList>("/erasures", query);
+export const askErasureOf = (user_id: string, note: string) =>
+  call<Erasure>("POST", "/erasures", { body: { user_id, note } });
+export const decideErasure = (
+  id: string,
+  body: { decision: "approved" | "refused"; answer: string; person_left: boolean },
+) => call<unknown>("POST", `/erasures/${encodeURIComponent(id)}/decision`, { body });
+export const findPeople = (q: string) => get<{ people: FoundPerson[] }>("/people", { q });
+export const getRetention = () => get<{ kept: Kept[] }>("/retention");
+export const getAccessLog = (query: Query) => get<AccessLog>("/access-log", query);
+
+/**
+ * Everything about the reader, or with a reason about one person. The answer comes piece
+ * by piece, so only its start has a limit of time. It returns the status when there is none.
+ */
+export async function getCopy(person: string | null, reason?: string): Promise<Response | number> {
+  const path = person ? `/people/${encodeURIComponent(person)}/export` : "/me/export";
+  const [address, what] = await prepare("POST", path, { reason });
+  const late = new AbortController();
+  const clock = setTimeout(() => late.abort(), TIME);
+  try {
+    const answer = await fetch(address, { ...what, signal: late.signal });
+    if (answer.ok && answer.body) return answer;
+    await answer.body?.cancel();
+    return answer.ok ? 0 : answer.status;
+  } catch {
+    console.error("the API did not answer"); // not the reason: the address says whose data it is
+    return 0;
+  } finally {
+    clearTimeout(clock);
+  }
+}

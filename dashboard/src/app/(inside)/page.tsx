@@ -164,6 +164,11 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
               />
             )}
           </div>
+          <p>
+            <Link href="/data-map" prefetch={false}>
+              Show where data went
+            </Link>
+          </p>
         </>
       )}
     </div>

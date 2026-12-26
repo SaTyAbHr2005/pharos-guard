@@ -87,10 +87,10 @@ html {
 /* On a phone, what has the focus is never behind the navigation. */
 @media (max-width: 639px) {
   html {
-    scroll-padding-bottom: 7rem;
+    scroll-padding-bottom: 9.5rem;
   }
   html:has(nav[data-many]) {
-    scroll-padding-bottom: 11rem;
+    scroll-padding-bottom: 12.5rem;
   }
 }
 

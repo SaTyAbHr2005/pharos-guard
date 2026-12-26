@@ -1,0 +1,74 @@
+.page {
+  display: grid;
+  gap: 2.5rem;
+  max-width: 47.5rem;
+  overflow-wrap: anywhere;
+}
+.page h2 {
+  margin-bottom: 0.5rem;
+  scroll-margin-top: 1rem;
+}
+.page header > p + p {
+  margin-top: 0.5rem;
+}
+.page section > p + p,
+.page section > ul + p,
+.page section > dl + p {
+  margin-top: 0.75rem;
+}
+.page section > p + form,
+.page section > p + ul {
+  margin-top: 0.75rem;
+}
+.plain {
+  display: grid;
+  gap: 0.5rem;
+}
+.plain li {
+  padding-left: 0.9rem;
+  border-left: 2px solid var(--hair);
+}
+.plain + p {
+  margin-top: 0.75rem;
+}
+.lines {
+  border-top: 1px solid var(--hair);
+}
+.lines li {
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--hair);
+}
+.lines strong {
+  color: var(--ink);
+}
+.id {
+  font-family: var(--font-code), monospace;
+  font-size: 0.875rem;
+}
+.who {
+  display: grid;
+  gap: 0.75rem;
+}
+.who dt {
+  font-weight: 650;
+}
+.quote {
+  margin: 0.15rem 0 0.35rem;
+  padding-left: 0.9rem;
+  border-left: 2px solid var(--line);
+  white-space: pre-wrap;
+}
+.told:empty {
+  display: none;
+}
+.told[data-problem] {
+  color: var(--error);
+  font-weight: 650;
+}
+@media (min-width: 640px) {
+  .who > div {
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr);
+    gap: 1rem;
+  }
+}

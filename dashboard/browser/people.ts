@@ -10,7 +10,7 @@ const password = JSON.parse(readFileSync(local, "utf8")).PHAROS_DEV_PEOPLE_PASSW
 
 /** Cookies of the pretend people. The folder is not committed. */
 export const STATE = "test-results/.state";
-export const PEOPLE = ["priya", "leo", "sam", "ada"] as const;
+export const PEOPLE = ["priya", "leo", "sam", "ada", "mira", "omar"] as const;
 
 export const stateOf = (name: (typeof PEOPLE)[number]) => `${STATE}/${name}.json`;
 export const demo = (): Demo => JSON.parse(readFileSync(`${STATE}/demo.json`, "utf8"));

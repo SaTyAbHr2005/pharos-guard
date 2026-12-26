@@ -45,7 +45,8 @@ function Count({ number, words }: { number: number; words: string }) {
 
 /** The frame around every page of a signed-in person. */
 export function Frame({ me, children }: { me: Me | null; children: ReactNode }) {
-  const security = me?.roles.includes("pharos-security") ?? false;
+  const roles = me?.roles ?? [];
+  const security = roles.includes("pharos-security");
   return (
     <>
       <a href="#main" className={css.skip}>
@@ -56,13 +57,13 @@ export function Frame({ me, children }: { me: Me | null; children: ReactNode }) 
           <Logo />
           <SignOut />
         </header>
-        <nav className={css.bar} aria-label="Pages" data-many={security || undefined}>
+        <nav className={css.bar} aria-label="Pages" data-many={roles.length > 0 || undefined}>
           <div className={css.brand}>
             <Logo />
           </div>
           <Places
             className={css.place}
-            security={security}
+            roles={roles}
             numbers={{
               "/approvals": me && (
                 <Suspense fallback={null}>

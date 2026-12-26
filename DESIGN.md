@@ -46,6 +46,7 @@ Looked at on 24 December 2026.
 | [GitHub, repository activity](https://21st.dev/ref/live-screen-git-hub/ad7425494e61e19e) | The object in bold, everything else quiet | |
 | [Wrike, approval in a project](https://21st.dev/ref/live-screen-wrike/c0f00198a696fd8b), looked at on 25 December 2026 | Who asks, one sentence and the answers in one place | The loud green button for a yes |
 | [ClickUp, timesheet approvals](https://21st.dev/ref/live-screen-click-up/a565f9cf3a89dc6f), looked at on 25 December 2026 | Requests by state in one row of filters | The dialog that asks again. The answer is on the page that explains the question |
+| [Mailchimp, manage my data](https://21st.dev/ref/live-screen-mailchimp/da26e78fbefc2b64), looked at on 26 December 2026 | How often a copy can be saved is said before the button | The choice of parts. A copy is always everything |
 | [Light characteristics](https://en.wikipedia.org/wiki/Light_characteristic) of lighthouses | Every light has a rhythm of its own, written on sea charts, and sailors know it by that. Our signature element comes from this | |
 
 ## 3. Colours
@@ -108,6 +109,7 @@ All three have the SIL Open Font License 1.1. They are served by the dashboard i
 |---|---|
 | Sign-in | Three short lines that the beam lights up one after the other |
 | Story, request for approval, incident | Oversized sentence, with the part that matters marked as if by a highlighter |
+| My activity, data map | Oversized sentence without a mark. On My activity nothing is an alarm |
 | Command | A line that opens to the full text |
 
 ## 5. Layout
@@ -116,7 +118,7 @@ Spacing: 4, 8, 12, 16, 24, 32, 48, 64. Corners: 6 for controls, 10 for surfaces.
 
 | Width | Layout |
 |---|---|
-| under 640 | One column. The navigation is a bar at the bottom, within reach of the thumb, with names in `small`. With large text it takes two rows. The security team has six places, so theirs has two rows of three, and more rows with large text. The page leaves so much room at its end, and nothing that has the focus is behind the bar |
+| under 640 | One column. The navigation is a bar at the bottom, within reach of the thumb, with names in `small`. Everybody has five places in one row, or in two when they do not fit. Who has more than five gets rows of four. With large text there are more rows. The page leaves so much room at its end, and nothing that has the focus is behind the bar |
 | 640 to 1023 | One column of at most 720, navigation at the top |
 | 1024 and more | Navigation on the left (216), reading column of at most 760, facts on the right (280) |
 
@@ -134,6 +136,8 @@ Not a wall of cards. From top to bottom:
 4. Two short lists side by side: agents by sessions, and kinds of private data that were touched.
 
 People of the security team read one more line, directly under the sentence: "3 incidents are open." It is a link to them, without a chart. When the number does not come, the line says that, because no number would look like none.
+
+At the end, a link leads to the data map: "Show where data went".
 
 ### Sessions
 
@@ -352,6 +356,79 @@ It is serious, so it is never loud and never near another button. It stands on t
 
 **The person who was stopped** reads at the top of the story, on `stopped-bg`: "The security team stopped this session." and "Nothing more runs in it. Ask the security team. Only they can let it go on." The reason and the name are not there, because only the security team gets them. The line is there while the last thing that was tried was stopped like this.
 
+### My activity
+
+For everybody, `/activity`, the last place in the navigation. **Somebody who is worried reads this page.** So it answers one question after the other, in one column of at most 760, and never sounds like a warning or like praise. From top to bottom:
+
+1. The title, and one large sentence with the numbers: "Pharos keeps 41 sessions and 1,204 events of you." When a request to delete the data is open or was refused, one line under it says so and leads to it.
+2. **What is not recorded:** the full texts, passwords that Pharos recognises, everything without an agent, and marks for people. Below it the one exception: full texts of an incident, when the company has switched that on. The page does not know whether it did, and says "can".
+3. **For how long:** one line for each kind, in everyday words, with its days, its number and its oldest day. A number that did not come says so. It never becomes 0.
+4. **Who can see it:** each group in one line, with what it can see and what it cannot. Then: "The security team can also keep incidents. They are not on this page, and this page never says whether one is open. If you want to know more, ask the people who are responsible for privacy in your company."
+5. **Who looked:** the day, and a sentence such as "Somebody of the security team opened one of your sessions." There is no name, no time of the day and no reason. The same look several times on one day is one line with its number. **Above the list always stands the same sentence, for everybody, also when the list is empty:** "A look appears here after 7 days, and later while an incident about you is open. So there can be more than you see here."
+6. **My computers**, with the day of the enrolment and the last time they called.
+7. **Where my agents' data went:** one sentence and at most five places in words, and a link to the whole data map.
+8. **The notice of the company**, only when there is one.
+9. **Save a copy of my data:** what is in it, that it can hold private things, how often it can be saved, and one button.
+10. **Ask to delete my data:** what goes, what stays, that somebody else decides and that nobody can bring it back, all before the button. The note is optional. The form is a `details` element like "This was wrong".
+
+| State of the request | Words | Buttons |
+|---|---|---|
+| Waiting | "You asked for this on 24 December. Nobody has decided yet." | "Take it back" |
+| Refused | "Your data was not deleted.", with the answer as a quote | The form again |
+| Approved | "Your data is being deleted. It takes at least 10 minutes.", with the answer | |
+| Done | "Your data was deleted on 24 December.", with the answer. "What your agents did after that is recorded as new." | The form again |
+| Taken back | "You took your request back." | The form again |
+
+When somebody else asked for it, the sentence names that person. Who decided is not there.
+
+### Data map
+
+`/data-map`, for everybody. It is reached from the overview and from My activity, and belongs to the overview in the navigation. A quiet line says whose sessions it shows. **It never names a person and has no number of people.** From top to bottom:
+
+1. The title, and one large sentence: "Agents sent data to 4 places in the last 30 days. Something was stopped on the way to 2." An action that nobody agreed to counts as stopped too
+2. The period: 7, 30 or 90 days.
+3. **The picture:** three columns, from the kinds of data over the agents to the places.
+
+```
+ What they touched        Agents              Where data went
+
+ Confidential data ------ Claude Code ------- api.example.com
+ Personal data ----------/       \
+                                  \-----|     files.example.net
+ Text from outside ------ OpenAI Codex ------ A place that Pharos could not see
+```
+
+- A line is wider when there is more of it. Lines to a place are in `primary` when data was sent.
+- **A stopped line never arrives.** It is magenta and ends in a bar before the place, so nobody needs the colour to understand it. When some was sent and some was stopped, there are two lines.
+- The picture has at most six kinds, eight agents and eight places. The others are together in one entry at the end of their column, such as "12 more places".
+- It is an SVG and text made by the server, without a script and without a library. The picture is hidden from screen readers, because the lists below say everything that it shows. With very large text there is no room for three columns. Then only the lists are there.
+
+4. **What this cannot say**, in one line under the picture: "Pharos knows what a session had touched before it sent something. It does not know whether that was inside."
+5. **Agents**, as a list: how many sessions, and in how many it touched each kind.
+6. **Places**, as a list, in the order of the server: the place, the agent, what the session had touched before, how often something was sent, how often it was stopped, and when last. A place that Pharos could not see says so. When there are more than 200, the end says how many are not here.
+
+### Privacy
+
+`/privacy`, for `pharos-privacy`, in the navigation after Reports. One column of at most 760. `pharos-admin` has the same place, and sees only the part "What is kept".
+
+1. The title, a quiet line that says what this role can do and what it cannot, and a link to the access log.
+2. **Requests to delete data**, with the filters "Waiting", with its number, "Decided" and "All". Each one: whose data, who asked and when, the note as a quote, and how it stands. **Nothing is counted, sorted or filtered by person.**
+3. A waiting one has a box like the one of an approval: what goes and what stays, the answer (10 to 500 letters, "The person reads this."), the choice "This person left the company", and two buttons of the same look and width: "Refuse" first, then "Delete the data". The choice says what it does: "Then the name, the email, the groups and the login go too. It only counts together with Delete the data."
+4. When the reader asked for it or is the person, there is no box but a sentence: "You asked for this, so somebody else has to decide." or "This is about you, so somebody else has to decide."
+5. What happened stands above the list and gets the focus, because the request leaves the list.
+6. **One person:** a field for the name or the email, and up to 20 people below it, by name. Each one has "Save a copy of the data", which needs a reason, "Ask to delete the data", which needs a note, and the link "Who looked at it". The name that was searched is never in an address. For the reader the place says that My activity is the way.
+7. **What is kept:** one line for each kind, with its days, and when it was tidied up last. When something was never tidied up, or not for more than a day, it says so first, on `asked-bg`: "Old data may still be there." and what to do.
+
+**The access log**, `/privacy/log`, is a page of its own. First what it is, and that reading it is a line in it too. Then one form with the filters: what was done, from which day, to which day. The names in the lines lead to "only what this person looked at" and "only who looked at the data of this person", and such a filter stands above the list with a way to remove it. The lines are grouped by day, newest first: the time, who did what, about whom, the reason as a quote, and the ID of the thing. No line can be opened, because this role does not see the things themselves.
+
+### A copy of the data
+
+The button sends a normal form, and the browser saves the file while it arrives. Nothing of it is on a page or stays in the dashboard.
+
+- **A file that is not complete never looks complete.** The dashboard looks for the last line that says so. Without it, it breaks the connection, and the browser says that the download failed. The page says before: "If your browser says that the download failed, the file is not complete. Then start it again."
+- The name of the file ends in `.txt`, so that a double click opens it. It has one record on each line.
+- When no file can be made, the page comes back with one sentence at the button that says why. A reason has to be typed again then.
+
 ### Agents
 
 One block for each connector: its name, one sentence about what its level means, and a bar of its devices by level. The level is a word with a sign: a full shield, a half shield or an eye. A partly protected agent is never shown as safe.
@@ -366,7 +443,7 @@ Motion answers one question: where am I, and what changed?
 | Story opens | The strokes of the rhythm rise from left to right | 400 ms in total |
 | Scrolling a story | The beam follows the step that is being read | Tied to the scroll position |
 | Opening a step | Height and opacity | 180 ms |
-| Approvals, one request, Slack, incidents, stops | None. A decision is made in quiet | |
+| Approvals, one request, Slack, incidents, stops, My activity, data map, privacy | None. A decision is made in quiet, and a map is read in quiet | |
 | Overview | The strokes rise | 500 ms, once |
 
 Easing: `cubic-bezier(0.2, 0, 0, 1)`. Only `transform` and `opacity` are animated, except the height of an opening step.
@@ -391,7 +468,7 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 | Part | Source |
 |---|---|
 | Button, text input, text area, select, switch | Astryx, with our theme |
-| Page frame, navigation, messages, rhythm, story step, group of steps, reason, report of a wrong stop, sentence and decision of a request, code for Slack, severity, course and evidence of an incident, stop switch, protection level, sea chart with beam, bars of the overview | Our own. They are made on the server and need little or no script |
+| Page frame, navigation, messages, rhythm, story step, group of steps, reason, report of a wrong stop, sentence and decision of a request, code for Slack, severity, course and evidence of an incident, stop switch, data map, request to delete data, form for a copy, lines of the access log, protection level, sea chart with beam, bars of the overview | Our own. They are made on the server and need little or no script |
 
 ## 9. Experience
 
@@ -412,6 +489,16 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 | A change of an incident or a stop did not arrive | One sentence in the same box that says why. What was typed stays, and trying again is safe |
 | Somebody lifted the stop first | "This stop was already lifted." and the state as it is now |
 | The full text cannot be opened | One sentence at its form that says why. The reason stays in the field |
+| No numbers on My activity | "The numbers could not be loaded right now." The rest of the page is there |
+| Nobody looked | "Nothing is here yet." under the sentence that is always there |
+| Nothing went anywhere | "No agent sent something outside in this time.", without a picture |
+| The map of the own data could not be loaded | One line that says it, with the link to the data map |
+| A request to delete data did not arrive | One sentence in the same form that says why. The note stays |
+| No request to delete data | "No request is waiting." or "No request was decided." |
+| Data cannot be deleted now | "Nothing was deleted.", and that an incident or a stop is still open, or that somebody else has decided. Only the privacy officer reads that |
+| A copy cannot be made | One sentence at the button: a copy is being made already, or five were made in 24 hours |
+| Nobody has this name | "Nobody was found." |
+| Nothing was tidied up | "Old data may still be there.", since when, and which program has to run |
 | A preview is gone | "The text was not kept, or it is gone after 30 days." The server cannot tell the two apart |
 | No access, or no such session | "There is nothing here for you." The same page for both, because the difference would be information. A request for approval has the same page |
 | The server does not answer | What is wrong, a button to try again, and "Your agents are still protected. Each computer keeps its policies." |
@@ -420,15 +507,16 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 
 **Who sees what**
 
-| | Own sessions | All sessions | Agents of the company | Reports, incidents and stops | Requests for approval |
-|---|---|---|---|---|---|
-| Everybody | yes, and may report a stop | no | no, only of their own devices | no | the own ones, and those that their groups decide |
-| `pharos-security` | yes, and may report a stop | yes, each with a reason | yes | yes | the same, and those for the group `security` |
-| `pharos-admin` | yes, and may report a stop | no | yes | no | like everybody |
+| | Own sessions | All sessions | Agents of the company | Reports, incidents and stops | Requests for approval | Data map | Privacy |
+|---|---|---|---|---|---|---|---|
+| Everybody | yes, and may report a stop. Also My activity | no | no, only of their own devices | no | the own ones, and those that their groups decide | the own one | no |
+| `pharos-security` | the same | yes, each with a reason | yes | yes | the same, and those for the group `security` | the company | no |
+| `pharos-admin` | the same | no | yes | no | like everybody | the company | only what is kept |
+| `pharos-privacy` | the same | no | no, only of their own devices | no | like everybody | the company | yes, with the access log |
 
 A quiet line under the title always says what is shown: "Your own sessions" or "All sessions of Acme".
 
-**Text from an agent is hostile until it is shown.** Prompts, commands, paths, names, the notes of reports and incidents, evidence, and the targets and reasons of requests and stops are plain text everywhere. Signs that change the direction of text or cannot be seen are shown as a visible code, such as `U+202E`, so that an address cannot look like another one. Many in a row are one code with their number. Nothing in them becomes a link.
+**Text from an agent is hostile until it is shown.** Prompts, commands, paths, names, the notes of reports, incidents and requests to delete, evidence, places on the data map, names in the access log, and the targets and reasons of requests and stops are plain text everywhere. Signs that change the direction of text or cannot be seen are shown as a visible code, such as `U+202E`, so that an address cannot look like another one. Many in a row are one code with their number. Nothing in them becomes a link.
 
 ## 10. Quality bar
 

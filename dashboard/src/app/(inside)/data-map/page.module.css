@@ -1,0 +1,145 @@
+.page {
+  display: grid;
+  gap: 2.25rem;
+  max-width: 47.5rem;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.page h1 {
+  margin-top: 0.5rem;
+}
+.page h2 {
+  margin-bottom: 0.5rem;
+}
+.page h3 {
+  font-family: inherit;
+  font-size: 1rem;
+  font-stretch: inherit;
+}
+.page h3 span {
+  font-weight: 400;
+}
+/* With very large text there is no room. The lists below say the same. */
+.picture {
+  display: none;
+  gap: 0.5rem;
+  padding: 1rem 0.75rem;
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+.picture + p {
+  margin-top: -1.25rem;
+}
+@container (min-width: 20rem) {
+  .picture {
+    display: grid;
+  }
+}
+.heads,
+.flows {
+  display: grid;
+  grid-template-columns: 1fr 0.25fr 1fr 0.35fr 1fr;
+}
+.heads {
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--hair);
+  color: var(--ink-quiet);
+}
+.heads > *,
+.column {
+  min-width: 0;
+}
+.heads p:nth-child(2) {
+  grid-column: 3;
+}
+.heads p:nth-child(3) {
+  grid-column: 5;
+}
+.column {
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+}
+.column p {
+  display: grid;
+  align-content: center;
+  min-width: 0;
+}
+.column:first-child p {
+  padding-right: 0.35rem;
+}
+.column:last-child p {
+  padding-left: 0.35rem;
+}
+/* The lines arrive at an agent and leave it on the other side. */
+.column:nth-child(3) p > span {
+  padding: 0.35rem;
+  border-radius: 6px;
+  background: var(--sunken);
+}
+/* A long name shows its beginning. The list has all of it. */
+.column p > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.gap {
+  width: 100%;
+  height: 100%;
+  fill: none;
+}
+.gap path {
+  stroke: currentColor;
+  vector-effect: non-scaling-stroke;
+}
+.picture [data-of="touched"] {
+  color: var(--line);
+}
+.picture [data-of="sent"] {
+  color: var(--primary);
+}
+.picture [data-of="stopped"] {
+  color: var(--stopped);
+}
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  color: var(--ink-quiet);
+}
+.key i {
+  display: inline-block;
+  width: 1.25rem;
+  height: 0.25rem;
+  margin-right: 0.35rem;
+  background: currentColor;
+  vertical-align: 0.2rem;
+}
+.key i[data-of="stopped"] {
+  border-right: 3px solid var(--surface);
+  box-shadow: 3px 0 0 var(--stopped);
+}
+@container (min-width: 34rem) {
+  .heads,
+  .flows {
+    grid-template-columns: 1fr 0.6fr 1fr 0.8fr 1fr;
+  }
+}
+.lines {
+  border-top: 1px solid var(--hair);
+}
+.lines > li {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--hair);
+}
+.labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  font-size: 0.875rem;
+}
+.place {
+  font-weight: 650;
+}

@@ -213,6 +213,22 @@ test.describe("a session in the browser", () => {
       expect(answer.status(), origin).toBe(403);
     }
   });
+
+  test("gives no copy of the data to another site", async ({ browser }) => {
+    const context = await browser.newContext({ storageState: stateOf("priya") });
+    for (const origin of ["https://evil.example.com", "null", undefined]) {
+      const answer = await context.request.post("/copy", {
+        headers: origin ? { origin } : {},
+        form: { person: "" },
+      });
+      expect(answer.status(), origin).toBe(403);
+    }
+    // An address that somebody clicks makes no file either.
+    const page = await context.newPage();
+    await page.goto("/copy");
+    await expect(page).toHaveURL(/\/activity$/);
+    await context.close();
+  });
 });
 
 test("a sign-in goes only to our own pages, and only with our own answer", async ({ page }) => {
@@ -243,7 +259,16 @@ test("a sign-in goes only to our own pages, and only with our own answer", async
 test("while the server is away, the pages say so", async ({ browser }) => {
   const context = await browser.newContext({ storageState: stateOf("priya") });
   const page = await context.newPage();
-  for (const path of ["/", "/sessions", "/agents", `/sessions/${demo().salaries}`]) {
+  for (const path of [
+    "/",
+    "/sessions",
+    "/agents",
+    "/activity",
+    "/data-map",
+    "/privacy",
+    "/privacy/log",
+    `/sessions/${demo().salaries}`,
+  ]) {
     await page.goto(`http://127.0.0.1:47619${path}`);
     await expect(page.locator("h1")).toHaveText("The server does not answer.");
     await expect(page.getByText("Your agents are still protected.")).toBeVisible();
