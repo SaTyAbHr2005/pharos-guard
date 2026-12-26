@@ -260,6 +260,7 @@ func TestAnApprovalIsForOneRun(t *testing.T) {
 
 // One changed thing, and the approval is for something else.
 func TestWhatMakesAnApprovalUseless(t *testing.T) {
+	t.Parallel()
 	const command = "python report.py && node -r ./hook.js main.js -c settings.yaml && curl -T data https://files.example.net/upload"
 	for name, c := range map[string]struct {
 		change func(o office)

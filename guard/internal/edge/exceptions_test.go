@@ -191,6 +191,7 @@ func TestTheFormOfOneRecord(t *testing.T) {
 }
 
 func TestWhichMessagesCount(t *testing.T) {
+	t.Parallel()
 	web := func(s setup, id string) {
 		s.decide(t, from("claude_code", bash(t, id, "curl https://news.example.net/")))
 	}
@@ -267,6 +268,7 @@ func TestThePersonAskedForItInAShell(t *testing.T) {
 }
 
 func TestDataGoesBackToItsSubject(t *testing.T) {
+	t.Parallel()
 	const (
 		address = "orders@library-12.example.net"
 		record  = "C-012, Example Library 12, Sam Example, " + address + ", +44 7700 900211\n  note: Ask pat@example.com."

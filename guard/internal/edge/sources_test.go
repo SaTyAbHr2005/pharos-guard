@@ -48,6 +48,7 @@ func (s setup) labelsOf(t *testing.T, session string) []string {
 
 // A private file is copied in one session and read in another one.
 func TestLabelsStickToFiles(t *testing.T) {
+	t.Parallel()
 	private := []string{"confidential"}
 	for name, c := range map[string]struct {
 		copies string
@@ -156,6 +157,7 @@ func TestAMarkedFileForAnUnknownProgram(t *testing.T) {
 
 // A rule such as **/hr/** could fit in every folder. The disk says if it does.
 func TestPackingAFolder(t *testing.T) {
+	t.Parallel()
 	private := []string{"confidential"}
 	for name, c := range map[string]struct {
 		command string
@@ -233,6 +235,7 @@ func TestWhatAToolCarriesOut(t *testing.T) {
 
 // The last file of a large copy must not be free because there are so many.
 func TestALargeCopy(t *testing.T) {
+	t.Parallel()
 	s, folder := start(t, nil), project(t)
 	for _, part := range []string{"a", "b"} {
 		if err := os.Mkdir(filepath.Join(folder, "hr", part), 0o700); err != nil {
@@ -409,6 +412,7 @@ func TestNamesWithoutAFolder(t *testing.T) {
 // A target can have a space, and a file needs no ending. A tool that moves a file
 // is often declared without saying that it reads it.
 func TestTargetsOfTools(t *testing.T) {
+	t.Parallel()
 	copies, moves := []string{"read", "write"}, []string{"write", "delete"}
 	for name, c := range map[string]struct {
 		effects      []string
