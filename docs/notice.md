@@ -98,7 +98,8 @@ When Pharos stopped something that was right, open the task in the dashboard and
 **What stays after a deletion:**
 
 - closed security cases, with the texts that were collected for them, until their own time is over;
-- the list of who looked at what;
+- the list of who looked at what, and your request itself;
+- the numbers of the computers that you used;
 - orders of the security team to stop an agent, after they have ended;
 - what you decided about the requests of other people;
 - your name and work email, as long as you work with Pharos. When you leave, they can be deleted too.

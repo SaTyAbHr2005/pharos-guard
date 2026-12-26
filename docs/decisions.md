@@ -878,6 +878,8 @@ Both are only in the memory of the edge. When it starts again, there are more qu
 
 **Cost:** one more program and two more passwords. When it does not run, nothing old is deleted, so the page about privacy shows when it ran last.
 
+**What it does not solve:** the API writes down what people decide. Who controls the whole API can invent a decision about a person, and the cleaner believes it. Who controls the store worker can send an event again with other content.
+
 ## D-070: Deleting a person needs two people, and incidents stay
 
 **Date:** 26 December 2026
