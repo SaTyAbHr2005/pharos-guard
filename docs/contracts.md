@@ -1047,7 +1047,7 @@ A person sends `Authorization: Bearer <access token>` from the company's own log
 
 To open a session of somebody else, the request needs the header `Pharos-Reason` with 10 to 300 characters, written as percent-encoded UTF-8, because a header cannot hold every language. It is written to `access_log`, with whose session it is, before anything is returned. Without the role, the answer is the same 404 as for a session that does not exist.
 
-**Every answer that shows data of another person writes a line into `access_log`, in the same step and before it is sent.** For a single thing the line names whose it is. For a list it names everybody whose data was in the answer, in `people`. The caller is never in it. A list that shows only the caller's own data writes nothing. The names of those who worked on something, such as the owner of an incident or who decided about a request, are not listed as people.
+**Every answer that shows data of another person writes a line into `access_log`, in the same step and before it is sent.** For a single thing the line names whose it is. For a list it names everybody whose data was in the answer, in `people`. The caller is never in it. A list that shows only the caller's own data writes nothing. The names of those who worked on something, such as who owns an incident or who decided about a request, are not listed as people.
 
 ### Devices
 

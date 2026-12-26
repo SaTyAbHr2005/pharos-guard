@@ -64,7 +64,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M18 | [Coaching messages](#m18-coaching-messages) | M17 | In progress |
 | M19 | [Approvals](#m19-approvals) | M18 | Done 25 December 2026 |
 | M20 | [Incidents](#m20-incidents) | M19 | Done 25 December 2026 |
-| M21 | [Privacy controls and My activity](#m21-privacy-controls-and-my-activity) | M20 | In progress |
+| M21 | [Privacy controls and My activity](#m21-privacy-controls-and-my-activity) | M20 | Done 26 December 2026 |
 | M22 | [Policy editor, simulation and Stage 3 check](#m22-policy-editor-simulation-and-stage-3-check) | M21 | Not started |
 | **Stage 4** | **Enterprise reach** | | |
 | M23 | [Claude apps for Enterprise](#m23-claude-apps-for-enterprise) | M22 | Not started |
@@ -633,18 +633,22 @@ Some rules were written after seeing the open attacks, so only the held-out part
 
 **Tasks**
 
-- [ ] M21.1 Delete data automatically by type and age
-- [ ] M21.2 Ask for a reason before showing someone's session, and log every view
-- [ ] M21.3 Build My activity for every employee
-- [ ] M21.4 Export and delete one person's data on request
-- [ ] M21.5 Build the data map: which agents touched which kinds of data, and where it went
-- [ ] M21.6 Write a notice for employees that a company can adapt
+- [x] M21.1 Delete data automatically by type and age
+- [x] M21.2 Ask for a reason before showing someone's session, and log every view
+- [x] M21.3 Build My activity for every employee
+- [x] M21.4 Export and delete one person's data on request
+- [x] M21.5 Build the data map: which agents touched which kinds of data, and where it went
+- [x] M21.6 Write a notice for employees that a company can adapt
 
 **Done when**
 
 - Old data is gone from every store, including backups that the project controls. It makes none before M30, which has to follow the same times.
 - Every view of another person's data appears in the access log.
 - No screen, endpoint or report ranks or scores people.
+
+**Proven by:** `server/tests/live/test_live_cleaner.py` with the real databases: old texts, events, sessions, reports, requests, incidents and lines of the log are gone, newer ones and another company keep everything, and an approved request goes from the approval to its end, also with a batch that still waits in the queue. `test_every_view_is_in_the_log` in `server/tests/live/test_live_privacy.py` goes through each way to read data of somebody else, and `test_somebody_decided_about_every_route` fails when a later module adds one without a decision. `test_nothing_ranks_people` looks at the queries and fields. It cannot see a ranking that a program makes from single rows, so two reviews looked for that too.
+
+**Not tested here:** how the days pass by themselves, because the tests write old times into the databases. How long deleted rows stay on the disk. The notice for employees has not been read by a lawyer.
 
 ## M22: Policy editor, simulation and Stage 3 check
 
