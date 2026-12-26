@@ -12,6 +12,7 @@ from ..signin import Device, NotSignedIn, Person
 
 SECURITY = "pharos-security"
 ADMIN = "pharos-admin"
+PRIVACY = "pharos-privacy"
 _BODY_TIME = 20.0  # seconds
 
 

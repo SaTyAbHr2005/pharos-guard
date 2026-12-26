@@ -358,6 +358,7 @@ def attempts(company, device, session, action_id, report_id, wanted):
         "GET /api/v1/me": lambda p: p.get("/api/v1/me"),
         "GET /api/v1/overview": lambda p: p.get("/api/v1/overview"),
         "GET /api/v1/agents": lambda p: p.get("/api/v1/agents"),
+        "GET /api/v1/data-map": lambda p: p.get("/api/v1/data-map", days=90),
         "GET /api/v1/sessions": lambda p: p.get("/api/v1/sessions", user_id=device.user_id),
         "GET /api/v1/sessions/{session_id}": lambda p: p.get(f"/api/v1/sessions/{session}", REASON),
     }
@@ -398,7 +399,7 @@ def attempts_on_incidents(incident_id, stop_id, evidence_id, session, user_id):
 
 OWN = {"GET /api/v1/me", "GET /api/v1/overview", "GET /api/v1/agents", "GET /api/v1/files"}
 OWN |= {"GET /api/v1/reports", "GET /api/v1/approvals", "GET /api/v1/chat-account"}
-OWN |= {"GET /api/v1/incidents", "GET /api/v1/stops"}
+OWN |= {"GET /api/v1/incidents", "GET /api/v1/stops", "GET /api/v1/data-map"}
 
 
 def company_of(person):
@@ -560,6 +561,7 @@ def test_the_databases_separate_companies_by_themselves(server, people):
     tables += ["registered_files", "file_fingerprints", "reports"]
     tables += ["approvals", "approval_decisions", "approval_news", "chat_accounts", "chat_codes"]
     tables += ["incident_history", "incident_news", "stops", "evidence"]
+    tables += ["access_log", "retention", "erasures"]
 
     async def ask():
         connection = await asyncpg.connect(api["PHAROS_DATABASE_URL"])
@@ -573,7 +575,11 @@ def test_the_databases_separate_companies_by_themselves(server, people):
                     query = f"SELECT count(*) FROM {table} WHERE tenant_id <> $1"  # noqa: S608
                     assert await connection.fetchval(query, other) == 0
             for command in (
-                "SELECT * FROM access_log",
+                "DELETE FROM access_log",
+                "DELETE FROM sessions",
+                "UPDATE access_log SET reason = 'x'",
+                "UPDATE retention SET days = 1",
+                "SELECT all_tenants()",
                 "DELETE FROM users",
                 "DELETE FROM incident_history",
                 "UPDATE incident_history SET text = 'x'",

@@ -30,6 +30,7 @@ from ..signin import LoginServiceError, NotSignedIn, SignIn
 from . import (
     approvals,
     chat,
+    datamap,
     detect,
     devices,
     evidence,
@@ -117,6 +118,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(files.router, prefix="/api/v1")
     app.include_router(sessions.router, prefix="/api/v1")
     app.include_router(overview.router, prefix="/api/v1")
+    app.include_router(datamap.router, prefix="/api/v1")
     app.include_router(reports.router, prefix="/api/v1")
     app.include_router(approvals.router, prefix="/api/v1")
     app.include_router(chat.router, prefix="/api/v1")
