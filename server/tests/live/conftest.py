@@ -296,12 +296,18 @@ def people(server):
     }
 
 
-@pytest.fixture
-def decision_program(tmp_path):
-    """Run pharos-decision, which the operator commands ask."""
-    program = tmp_path / ("decision.exe" if sys.platform == "win32" else "decision")
+@pytest.fixture(scope="session")
+def built_decision(tmp_path_factory):
+    program = tmp_path_factory.mktemp("decision") / "decision.exe"  # any system runs this name
     command = ["go", "build", "-o", str(program), "./cmd/pharos-decision"]
     subprocess.run(command, cwd=ROOT / "guard", check=True, timeout=300)  # noqa: S603
+    return program
+
+
+@pytest.fixture
+def decision_program(built_decision):
+    """Run pharos-decision, which the operator commands ask."""
+    program = built_decision
     made = Program("decision", [str(program)], "http://127.0.0.1:47616/health/live")
     made.start()
     yield made

@@ -7,14 +7,12 @@ import argparse
 import asyncio
 import json
 import sys
-from datetime import UTC, datetime
 from pathlib import Path
 
 import asyncpg
-import httpx
 
-from . import retention
-from .contracts import Bundle, ContractError, decode, encode
+from . import bundles, retention
+from .contracts import ContractError
 from .contracts import Settings as PolicySettings
 from .database import migrate
 from .envelopes import EnvelopeError, make_keys, read_keys
@@ -45,6 +43,9 @@ WHERE tenant_id = $1 AND one.status = 'done' AND open.status = 'waiting'"""
 
 class AdminError(RuntimeError):
     """The command cannot be done. The text is for the person who typed it."""
+
+
+_REFUSED = (AdminError, bundles.DecisionError, bundles.PoliciesRefusedError)
 
 
 async def setup(settings: Settings) -> str:
@@ -109,49 +110,23 @@ async def publish(settings: Settings, tenant_id: str, folder: Path, rules: Path)
     except ValueError:
         raise AdminError(f"{rules.name} does not have the right form") from None
     connection = await _owner(settings)
+    engine = bundles.Engine(settings.decision_url, settings.decision_token)
     try:
         async with connection.transaction():
-            # Two people who publish at the same time get two numbers.
             known = await connection.fetchval(
-                "SELECT tenant_id FROM tenants WHERE tenant_id = $1 FOR UPDATE", tenant_id
+                "SELECT tenant_id FROM tenants WHERE tenant_id = $1", tenant_id
             )
             if known is None:
                 raise AdminError("there is no such company")
-            last = await connection.fetchval(
-                "SELECT max(bundle_version) FROM bundles WHERE tenant_id = $1", tenant_id
-            )
-            version = (last or 0) + 1
-            created = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
-            bundle = Bundle(
-                schema_version="1.1",
-                tenant_id=tenant_id,
-                bundle_version=version,
-                created_at=created,
-                signing_keys=keys.public(),
-                policies=policies,
-                settings=wanted,
-            )
-            payload = encode(bundle)
-            decode(Bundle, payload)
-            words = await check_bundle(settings, payload)
-            await connection.execute(
-                "INSERT INTO bundles (tenant_id, bundle_version, envelope) VALUES ($1, $2, $3)",
-                tenant_id,
-                version,
-                keys.sign_bundle(payload).decode("ascii"),
-            )
-            await connection.executemany(
-                """INSERT INTO policy_words (tenant_id, policy_id, title, what, why, next)
-                   VALUES ($1, $2, $3, $4, $5, $6)
-                   ON CONFLICT (tenant_id, policy_id) DO UPDATE SET title = excluded.title,
-                       what = excluded.what, why = excluded.why, next = excluded.next""",
-                [
-                    (tenant_id, one["id"], one["title"], one["what"], one["why"], one["next"])
-                    for one in words
-                ],
-            )
+            # Two people who publish at the same time get two numbers. The API takes it, too.
+            await connection.execute(bundles.WAIT_FOR_TURN, tenant_id)
+            version = (await bundles.newest_version(connection, tenant_id) or 0) + 1
+            payload = bundles.build(keys, tenant_id, version, policies, wanted)
+            words = await engine.check(payload)
+            await bundles.store(connection, keys, tenant_id, version, payload, words)
         return version
     finally:
+        await engine.close()
         await connection.close()
 
 
@@ -164,31 +139,6 @@ def read_policies(folder: Path) -> list[dict[str, str]]:
         {"id": one.name.removesuffix(".cedar"), "mode": "enforce", "cedar": one.read_text("utf-8")}
         for one in found
     ]
-
-
-async def check_bundle(settings: Settings, payload: bytes) -> list[dict[str, str | None]]:
-    """Ask pharos-decision, and return what the policies say to people.
-
-    Only the engine that uses a policy can say that it is right.
-    """
-    async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
-        try:
-            answer = await client.post(
-                settings.decision_url.rstrip("/") + "/v1/bundles/check",
-                content=payload,
-                headers={
-                    "Authorization": f"Bearer {settings.decision_token}",
-                    "Content-Type": "application/json",
-                },
-            )
-            found = answer.json()
-        except (httpx.HTTPError, ValueError) as problem:
-            raise AdminError(f"pharos-decision does not answer: {type(problem).__name__}") from None
-    if answer.status_code != httpx.codes.OK:
-        raise AdminError(f"pharos-decision answered {answer.status_code}")
-    if found["problems"]:
-        raise AdminError("these policies cannot be used:\n" + "\n".join(found["problems"]))
-    return found["policies"]
 
 
 async def revoke(settings: Settings, tenant_id: str, device_id: str) -> str:
@@ -346,7 +296,7 @@ def main(words: list[str] | None = None) -> int:
     }[given.command]
     try:
         answer = asyncio.run(work())
-    except (AdminError, SettingsError, EnvelopeError, ContractError) as problem:
+    except (*_REFUSED, SettingsError, EnvelopeError, ContractError) as problem:
         print(f"error: {problem}", file=sys.stderr)
         return 1
     except (HistoryError, QueueError, asyncpg.PostgresError, OSError) as problem:

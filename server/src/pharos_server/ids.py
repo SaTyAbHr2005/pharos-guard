@@ -25,6 +25,7 @@ PREFIXES = (
     "rep",
     "stp",
     "ers",
+    "chg",
 )
 
 # The fixed IDs of standalone mode.

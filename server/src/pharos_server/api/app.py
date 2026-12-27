@@ -15,6 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
+from ..bundles import BundleError, DecisionError, Engine, PoliciesRefusedError
 from ..chat.config import read_chat
 from ..chat.slack import Slack
 from ..chat.web import web_client
@@ -37,6 +38,7 @@ from . import (
     files,
     incidents,
     overview,
+    policies,
     privacy,
     reports,
     sessions,
@@ -64,6 +66,7 @@ class Services:
         self.history = History(
             settings.clickhouse_url, settings.clickhouse_user, settings.clickhouse_password
         )
+        self.engine = Engine(settings.decision_url, settings.decision_token)
         self._web = httpx.AsyncClient(timeout=5, follow_redirects=False)
         self.sign_in = SignIn(self.database, self._web)
         # Without this file, nobody can connect an account or decide in Slack.
@@ -84,6 +87,7 @@ class Services:
             await self.evidence.close()
         await self.queue.close()
         await self.history.close()
+        await self.engine.close()
         await self._web.aclose()
         await self._chat_web.aclose()
         await self.database.close()
@@ -98,6 +102,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         "keys_file",
         "fingerprint_secret",
         "dashboard_url",
+        "decision_token",
     )
     services = Services(settings, read_keys(Path(settings.keys_file)))
 
@@ -127,6 +132,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(stops.router, prefix="/api/v1")
     app.include_router(evidence.router, prefix="/api/v1")
     app.include_router(privacy.router, prefix="/api/v1")
+    app.include_router(policies.router, prefix="/api/v1")
 
     @app.get("/health/live")
     async def live() -> dict[str, str]:
@@ -149,10 +155,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
 def _add_errors(app: FastAPI) -> None:
-    def problem(status: int, title: str) -> JSONResponse:
+    def problem(status: int, title: str, **more: Any) -> JSONResponse:
         headers = {"WWW-Authenticate": "Bearer"} if status == HTTPStatus.UNAUTHORIZED else None
         return JSONResponse(
-            {"title": title, "status": status},
+            {"title": title, "status": status, **more},
             status,
             headers,
             media_type="application/problem+json",
@@ -176,6 +182,18 @@ def _add_errors(app: FastAPI) -> None:
     on(asyncpg.DataError, lambda _: (422, "The request does not have the right form."))
     for error in (QueueError, HistoryError, asyncpg.PostgresError, asyncpg.InterfaceError, OSError):
         on(error, lambda _: (503, away))  # TimeoutError is an OSError
+    on(DecisionError, lambda _: (503, away))
+
+    async def damaged(_: Request, found: BundleError) -> JSONResponse:
+        _log.error("the signature of a bundle: %s", found)  # it has only IDs and numbers
+        return problem(503, "The stored policies are damaged. An operator has to publish again.")
+
+    async def refused(_: Request, found: PoliciesRefusedError) -> JSONResponse:
+        # Only here an answer repeats a part of the input, for the person who wrote it.
+        return problem(422, "These policies cannot be used.", problems=found.problems)
+
+    app.add_exception_handler(BundleError, damaged)
+    app.add_exception_handler(PoliciesRefusedError, refused)
     on(HTTPException, _title)
     on(Exception, lambda _: (500, "Something went wrong."))
 

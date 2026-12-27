@@ -19,6 +19,7 @@ IDS = (
     "report_id",
     "file_id",
     "erasure_id",
+    "change_id",
 )
 COLUMNS = ("tenant_id", "user_id", "action", "owner_id", "people", "reason", *IDS)
 _INSERT = f"""INSERT INTO access_log ({", ".join(COLUMNS)})
@@ -56,6 +57,8 @@ ACTIONS = frozenset(LOOKS) | {
     "disconnect_chat",
     "export_own",
     "withdraw_erasure",
+    "test_policy",
+    "silent_results",
 }
 
 

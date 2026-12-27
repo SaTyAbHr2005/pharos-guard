@@ -33,13 +33,30 @@ FROM (
 )
 GROUP BY agent ORDER BY sessions DESC, agent LIMIT {most:UInt32}
 SETTINGS max_bytes_before_external_group_by = 300000000"""
+# The places in the effects of one event, as `goals`. A test of a policy uses this, too. Only a
+# domain, or the domain of an email address, is a place with a name. '' is one that nobody saw.
+PLACES = """    arrayFilter(
+        one -> JSONExtractString(one, 'type') IN ('send_external', 'spend'),
+        JSONExtractArrayRaw(body, 'effects')) AS sends,
+    arrayMap(
+        one -> (JSONExtractString(one, 'target', 'kind'),
+            lower(splitByChar('@', JSONExtractString(one, 'target', 'value'))[-1])),
+        sends) AS targets,
+    arrayDistinct(arrayMap(
+        one -> multiIf(
+            tupleElement(one, 1) = 'package', 'package',
+            tupleElement(one, 1) IN ('domain', 'email')
+                AND match(tupleElement(one, 2), '^[a-z0-9_.:-]{1,253}$'),
+            tupleElement(one, 2), ''),
+        targets)) AS goals
+"""
 # From the inside: each event, then each action, then each place.
-# - An event has the places of its effects. Only a domain, or the domain of an email address, is a
-#   place with a name. '' is a place that Pharos could not see, such as the target of a tool.
+# - An event has the places of its effects. '' is such as the target of a tool.
 # - An action that was decided and finished is one action. How it finished counts. Without that,
 #   the last decision counts. One that was allowed may have run, so it counts as sent.
 # - The labels are those before anything was sent. What the answer brought does not count.
-_PLACES = """
+_PLACES = (
+    """
 SELECT *, count() OVER () AS total
 FROM (
     SELECT agent, place, sum(ran) AS sent, sum(1 - ran) AS stopped,
@@ -65,21 +82,9 @@ FROM (
                     arrayDistinct(if(finished,
                         arrayFilter(one -> NOT has(added, one), labels),
                         arrayConcat(labels, added))))) AS touched,
-                arrayFilter(
-                    one -> JSONExtractString(one, 'type') IN ('send_external', 'spend'),
-                    JSONExtractArrayRaw(body, 'effects')) AS sends,
-                arrayMap(
-                    one -> (JSONExtractString(one, 'target', 'kind'),
-                        lower(splitByChar('@', JSONExtractString(one, 'target', 'value'))[-1])),
-                    sends) AS targets,
-                arrayDistinct(arrayMap(
-                    one -> multiIf(
-                        tupleElement(one, 1) = 'package', 'package',
-                        tupleElement(one, 1) IN ('domain', 'email')
-                            AND match(tupleElement(one, 2), '^[a-z0-9_.:-]{1,253}$'),
-                        tupleElement(one, 2), ''),
-                    targets)) AS goals
-            FROM pharos.events FINAL
+"""  # noqa: S608
+    + PLACES
+    + """            FROM pharos.events FINAL
             PREWHERE received_at >= fromUnixTimestamp64Milli({start:Int64}, 'UTC')
                 AND event_type IN ('action_decided', 'action_finished')
             WHERE tenant_id = {tenant_id:String}
@@ -92,6 +97,7 @@ FROM (
 )
 ORDER BY bitAnd(bits, 7) > 0 DESC, last_at DESC, agent, place LIMIT {most:UInt32}
 SETTINGS max_bytes_before_external_group_by = 300000000"""
+)
 MOST_PLACES = 200
 
 

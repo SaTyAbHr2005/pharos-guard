@@ -203,7 +203,7 @@ def test_versions_of_the_same_first_number_are_read():
     text = (ROOT / "contracts/examples/abilities").glob("valid-*.json")
     message = json.loads(next(iter(sorted(text))).read_text(encoding="utf-8"))
     assert message["schema_version"] == VERSION
-    for writer in ("sdk/python/src/pharos_guard/_edge.py", "server/src/pharos_server/admin.py"):
+    for writer in ("sdk/python/src/pharos_guard/_edge.py", "server/src/pharos_server/bundles.py"):
         assert f'"{VERSION}"' in (ROOT / writer).read_text(encoding="utf-8")
     for version in ("1.0", "1.1", "1.27"):
         contracts.from_value(contracts.Abilities, message | {"schema_version": version})

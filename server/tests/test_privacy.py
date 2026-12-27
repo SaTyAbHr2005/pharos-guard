@@ -222,7 +222,7 @@ class Tables:
                     and one.get("incident_id") not in self.about_mira))
             ]  # fmt: skip
             return sorted(found, key=place, reverse=True)[skip:][:limit]
-        if "FROM approval_decisions" in query or "FROM stops" in query:
+        if any(f"FROM {one}" in query for one in ("approval_decisions", "stops", "policy_changes")):
             return []
         if "SELECT user_id, name FROM users" in query:
             return [{"user_id": one, "name": NAMES[one]} for one in values[1] if one in NAMES]

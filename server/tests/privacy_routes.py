@@ -33,6 +33,12 @@ SHOWS_NOBODY = {
     "/api/v1/agents": "numbers of devices, without people",
     "/api/v1/retention": "days and numbers, without people",
     "/api/v1/data-map": "numbers of sessions and actions, without people",
+    "/api/v1/policies": "the policies of the company",
+    "/api/v1/policies/versions": "the older sets, without people",
+    "/api/v1/policies/silent": "numbers without people. It writes the line silent_results",
+    "/api/v1/policy-templates": "templates and names of agents and groups",
+    "/api/v1/policy-changes": "only who worked on a change",
+    "/api/v1/policy-changes/{change_id}": "only who worked on a change",
 }
 
 

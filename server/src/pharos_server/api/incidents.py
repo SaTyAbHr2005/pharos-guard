@@ -61,9 +61,9 @@ class Note(Form):
     text: Annotated[str, Field(max_length=incidents.MAX_TEXT)]
 
 
-async def read_form(kind: Any, request: Request) -> Any:
+async def read_form(kind: Any, request: Request, limit: int = _MAX_BODY) -> Any:
     """Read the body, and never repeat a part of it."""
-    body = await read_body(request, _MAX_BODY)
+    body = await read_body(request, limit)
     try:
         return from_value(kind, parse("request", body))
     except ContractError:

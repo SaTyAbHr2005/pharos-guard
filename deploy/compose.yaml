@@ -163,7 +163,7 @@ services:
       PHAROS_DECISION_TOKEN: ${PHAROS_DECISION_TOKEN:?run scripts/dev.py}
     read_only: true
     cap_drop: ["ALL"]
-    mem_limit: 256m
+    mem_limit: 512m # two tests of policies at a time, with 16 MB in each request
 
   worker:
     <<: *server
@@ -243,6 +243,9 @@ services:
       PHAROS_CHAT_FILE: ${PHAROS_CHAT_FILE:+/run/secrets/chat}
       <<: *store
       PHAROS_EVIDENCE_SECRET: ${PHAROS_EVIDENCE_SECRET:?run scripts/dev.py}
+      # Changes of policies need it. While it is away, everything else works.
+      PHAROS_DECISION_URL: http://decision:47616
+      PHAROS_DECISION_TOKEN: ${PHAROS_DECISION_TOKEN:?run scripts/dev.py}
     network_mode: "service:keycloak"
     # On Linux, only the person who made the key file can read it.
     user: ${PHAROS_USER:-10001}

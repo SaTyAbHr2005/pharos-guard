@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Any, Literal
 
-from . import retention
+from . import policies, retention
 from .accesslog import IDS, LOOKS, write_down, write_list
 from .api.callers import write_time
 from .ids import new_id
@@ -504,8 +504,8 @@ async def _names(connection: Any, tenant_id: str, people: Iterable[str]) -> dict
 async def own_work(
     connection: Any, tenant_id: str, user_id: str, full: bool
 ) -> list[dict[str, Any]]:
-    """Return small things for the export: what this person decided, the requests to delete their
-    data, and for the privacy officer the stops only for this person."""
+    """Return small things for the export: what this person decided, their work on policies, the
+    requests to delete their data, and for the privacy officer the stops only for this person."""
     who = (tenant_id, user_id)
     decided = await connection.fetch(
         """SELECT approval_id, approver, decision, reason, decided_at FROM approval_decisions
@@ -527,6 +527,7 @@ async def own_work(
             {"type": "decision", **row, "decided_at": write_time(row["decided_at"])}
             for row in map(dict, decided)
         ),
+        *await policies.own_changes(connection, tenant_id, user_id, full),
         *({"type": "erasure", **_own(row)} for row in asked),
         *(
             {
