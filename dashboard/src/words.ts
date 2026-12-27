@@ -128,6 +128,24 @@ export function titleOf(step: Step, who: string): string {
   }
 }
 
+/** The same kinds without a target, for a form and for a list. */
+export const EFFECT_NAMES: Record<string, string> = {
+  send_external: "Send data outside the company",
+  read: "Read a file or a record",
+  write: "Change a file or a record",
+  delete: "Delete something",
+  fetch_external: "Get something from outside",
+  execute: "Run a program that Pharos cannot see into",
+  install_package: "Install a package",
+  change_permissions: "Change who may use something",
+  change_persistence: "Make something start by itself",
+  spend: "Pay",
+  submit_prompt: "A message of a person",
+  receive_result: "The answer of a tool",
+};
+export const effectName = (type: string): string =>
+  (Object.hasOwn(EFFECT_NAMES, type) ? EFFECT_NAMES[type] : type) ?? type;
+
 const EFFECTS: Record<string, string> = {
   read: "Read",
   fetch_external: "Got something from",

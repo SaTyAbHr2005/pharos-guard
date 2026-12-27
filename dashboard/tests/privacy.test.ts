@@ -558,8 +558,15 @@ it("the navigation has the places of each role", () => {
   const everybody = ["Overview", "Sessions", "Approvals", "Agents", "My activity"];
   expect(names()).toEqual(everybody);
   expect(names("pharos-privacy")).toEqual([...everybody.slice(0, 4), "Privacy", "My activity"]);
-  expect(names("pharos-admin")).toEqual(names("pharos-privacy"));
+  expect(names("pharos-admin")).toEqual([
+    ...everybody.slice(0, 4),
+    "Policies",
+    "Privacy",
+    "My activity",
+  ]);
   expect(names("pharos-security")).toContain("Incidents");
   expect(names("pharos-security")).not.toContain("Privacy");
-  expect(names("pharos-security", "pharos-privacy")).toHaveLength(8);
+  expect(names("pharos-security")).toContain("Policies");
+  expect(names("pharos-privacy")).not.toContain("Policies");
+  expect(names("pharos-security", "pharos-privacy")).toHaveLength(9);
 });

@@ -402,6 +402,7 @@ export interface AccessLine {
   report_id: string | null;
   file_id: string | null;
   erasure_id: string | null;
+  change_id: string | null;
 }
 
 export interface AccessLog {
@@ -409,8 +410,177 @@ export interface AccessLog {
   next_cursor: string | null;
 }
 
-/** `status` is 0 when there was no answer at all. */
-export type Answer<T> = { ok: true; value: T } | { ok: false; status: number };
+export type PolicyMode = "enforce" | "silent";
+export type Match = "in" | "not_in";
+export type PolicyResult = "allow" | "notice" | "clean" | "ask" | "block";
+
+interface Names {
+  match: Match;
+  names: string[];
+}
+
+/** What a policy says, without Cedar. The server writes the text from it. */
+export interface PolicyForm {
+  about: "actions" | "messages" | "answers";
+  effects: string[];
+  /** It fits when one of them counts. Empty: always */
+  labels: string[];
+  targets: { match: Match; patterns: string[] } | null;
+  tools: Names | null;
+  agents: Names | null;
+  groups: Names | null;
+  more_than: number | null;
+  result: "block" | "ask" | "clean";
+  /** "self" or a group, only for "ask" */
+  approver: string | null;
+  title: string;
+  what: string;
+  why: string;
+  next: string;
+}
+
+export interface ShownPolicy {
+  id: string;
+  title: string;
+  mode: PolicyMode;
+  result: PolicyResult;
+  approver: string | null;
+  message: { what: string; why: string; next: string } | null;
+  cedar: string;
+}
+
+export interface Policy extends ShownPolicy {
+  /** It is exactly the one that comes with Pharos */
+  built_in: boolean;
+  /** The form that made this text, or null when somebody wrote the text */
+  form: PolicyForm | null;
+}
+
+export interface Policies {
+  /** Null while there is no set at all */
+  bundle_version: number | null;
+  published_at: string | null;
+  policies: Policy[];
+  /** How many changes the reader can decide now */
+  waiting: number;
+}
+
+export type ChangeKind = "set" | "remove" | "restore";
+export type ChangeStatus = "draft" | "waiting" | "withdrawn" | "refused" | "published";
+
+export interface PolicyVersion {
+  bundle_version: number;
+  published_at: string;
+  policies: number;
+  /** Null when an operator published a folder */
+  change: {
+    change_id: string;
+    kind: ChangeKind;
+    policy_id: string | null;
+    title: string | null;
+  } | null;
+}
+
+interface Counted {
+  name: string;
+  count: number;
+}
+
+/** What a silent policy would have done. It names no person. */
+export interface SilentPolicy {
+  id: string;
+  title: string;
+  result: PolicyResult;
+  since: string | null;
+  changed: number;
+  sessions: number;
+  /** Then there are only totals */
+  few_people: boolean;
+  agents: Counted[];
+  effects: Counted[];
+  by_day: { day: string; count: number }[];
+}
+
+export interface PolicyTemplates {
+  templates: {
+    id: string;
+    title: string;
+    about: string;
+    /** The fields that the company has to fill in */
+    blanks: string[];
+    form: PolicyForm;
+  }[];
+  /** Policies that come with Pharos and are not in the newest set */
+  built_in: { id: string; title: string; cedar: string }[];
+  agents: string[];
+  groups: string[];
+}
+
+/** A test of a change on past events. It names no person. */
+export interface PolicyTest {
+  at: string;
+  days: number;
+  bundle_version: number | null;
+  asked: number;
+  fixed: number;
+  unknown: number;
+  complete: boolean;
+  changed: number;
+  sessions: number;
+  few_people: boolean;
+  outcomes: { before: string; after: string; count: number }[];
+  agents: Counted[];
+  effects: Counted[];
+  places: { name: string | null; count: number }[];
+  by_day: { day: string; count: number }[];
+}
+
+export interface ChangeSummary {
+  change_id: string;
+  kind: ChangeKind;
+  policy_id: string | null;
+  title: string | null;
+  mode: PolicyMode | null;
+  restore_version: number | null;
+  note: string;
+  status: ChangeStatus;
+  made_by: Person;
+  made_at: string;
+  sent_at: string | null;
+  /** A policy in it was changed after it was made */
+  stale: boolean;
+  decided_by: Person | null;
+  decided_at: string | null;
+  answer: string | null;
+  /** The set that it is in */
+  bundle_version: number | null;
+  may_decide: boolean;
+}
+
+export interface PolicyChange extends ChangeSummary {
+  cedar: string | null;
+  form: PolicyForm | null;
+  before: ShownPolicy[];
+  after: ShownPolicy[];
+  test: PolicyTest | null;
+}
+
+/** What does not belong to the kind is null. */
+export interface NewChange {
+  kind: ChangeKind;
+  policy_id: string | null;
+  mode: PolicyMode | null;
+  form: PolicyForm | null;
+  cedar: string | null;
+  restore_version: number | null;
+  note: string;
+}
+
+/**
+ * `status` is 0 when there was no answer at all. `problems` says what is wrong with a
+ * policy, and is only there for the person who wrote it.
+ */
+export type Answer<T> = { ok: true; value: T } | { ok: false; status: number; problems?: string[] };
 
 type Query = Record<string, string | number | boolean | undefined>;
 
@@ -426,7 +596,7 @@ interface Asked {
 
 /** What is sent to the API, in the name of the person who is signed in. */
 async function prepare(
-  method: "GET" | "POST" | "PATCH" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   { query = {}, reason, body }: Asked,
 ): Promise<[URL, RequestInit]> {
@@ -445,7 +615,7 @@ async function prepare(
 }
 
 async function call<T>(
-  method: "GET" | "POST" | "PATCH" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   given: Asked,
 ): Promise<Answer<T>> {
@@ -457,6 +627,7 @@ async function call<T>(
     status = answer.status;
     if (status === 204) return { ok: true, value: undefined as T }; // it has no body
     if (answer.ok) return { ok: true, value: (await answer.json()) as T };
+    if (status === 422) return { ok: false, status, problems: await problemsOf(answer) };
   } catch {
     // The reason can hold the address, and the address says what somebody looks at.
     console.error("the API did not answer");
@@ -470,6 +641,14 @@ async function call<T>(
     redirect(`/sign-in?${new URLSearchParams({ again: "1", next })}`);
   }
   return { ok: false, status };
+}
+
+/** The reasons of the policy check. Other answers have none. */
+async function problemsOf(answer: Response): Promise<string[]> {
+  const body: unknown = await answer.json().catch(() => null);
+  const found = body && typeof body === "object" && "problems" in body ? body.problems : null;
+  if (!Array.isArray(found)) return [];
+  return found.filter((one) => typeof one === "string").slice(0, 20);
 }
 
 export const getMe = cache(() => get<Me>("/me"));
@@ -587,6 +766,43 @@ export const decideErasure = (
 export const findPeople = (q: string) => get<{ people: FoundPerson[] }>("/people", { q });
 export const getRetention = () => get<{ kept: Kept[] }>("/retention");
 export const getAccessLog = (query: Query) => get<AccessLog>("/access-log", query);
+
+export const getPolicies = () => get<Policies>("/policies");
+export const getVersions = (query: Query) =>
+  get<{ versions: PolicyVersion[]; next_before: number | null }>("/policies/versions", query);
+export const getSilent = () =>
+  get<{ from: string; policies: SilentPolicy[] }>("/policies/silent", { days: 30 });
+export const getTemplates = () => get<PolicyTemplates>("/policy-templates");
+export const getChanges = (query: Query) =>
+  get<{ changes: ChangeSummary[]; next_cursor: string | null }>("/policy-changes", query);
+export const getChange = (id: string) =>
+  get<PolicyChange>(`/policy-changes/${encodeURIComponent(id)}`);
+export const makeChange = (body: NewChange) =>
+  call<PolicyChange>("POST", "/policy-changes", { body });
+export const editChange = (id: string, body: NewChange) =>
+  call<PolicyChange>("PUT", `/policy-changes/${encodeURIComponent(id)}`, { body });
+/** The server takes up to 45 seconds for it. */
+export const testChange = (id: string, days: number) =>
+  call<unknown>("POST", `/policy-changes/${encodeURIComponent(id)}/test`, {
+    body: { days },
+    time: 60_000,
+  });
+export const moveChange = (id: string, to: "send" | "withdraw") =>
+  call<unknown>("POST", `/policy-changes/${encodeURIComponent(id)}/${to}`, {});
+export const decideChange = (
+  id: string,
+  body: { decision: "published" | "refused"; answer: string | null; seen_version: number | null },
+) => call<unknown>("POST", `/policy-changes/${encodeURIComponent(id)}/decision`, { body });
+
+/** How many changes of policies wait for the reader. 0 also when nobody can say it. */
+export async function countChanges(): Promise<number> {
+  try {
+    const found = await call<Policies>("GET", "/policies", { time: SHORT });
+    return found.ok ? (found.value.waiting ?? 0) : 0;
+  } catch {
+    return 0; // the way to the sign-in, as above
+  }
+}
 
 /**
  * Everything about the reader, or with a reason about one person. The answer comes piece

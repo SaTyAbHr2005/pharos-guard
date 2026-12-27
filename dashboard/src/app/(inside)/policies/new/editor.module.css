@@ -1,0 +1,198 @@
+.form,
+.short {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2rem;
+  overflow-wrap: anywhere;
+}
+.short {
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+.part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--hair);
+}
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  scroll-margin-top: 1rem;
+}
+.field legend {
+  margin-bottom: 0.35rem;
+  padding: 0;
+  font-weight: 650;
+}
+.field[data-blank] {
+  padding: 0.75rem 0.9rem;
+  border-radius: 6px;
+  background: var(--asked-bg);
+}
+/* The quiet ink is a little too light on this background. */
+.field[data-blank] :global(.quiet) {
+  color: var(--ink);
+}
+.field[data-blank] legend {
+  float: left;
+  width: 100%;
+}
+.fill {
+  color: var(--asked);
+}
+.options {
+  display: grid;
+  gap: 0.15rem;
+}
+.options[data-many] {
+  max-height: 22rem;
+  overflow-y: auto;
+}
+.options label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.6rem;
+  padding: 0.35rem 0;
+  cursor: pointer;
+}
+.options input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0.15rem 0 0;
+  accent-color: var(--primary);
+}
+.options span span {
+  display: block;
+}
+.names {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  padding-left: 1.85rem;
+}
+.number {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.number input,
+.field select {
+  max-width: 100%;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  box-sizing: border-box;
+}
+.number input {
+  width: 6rem;
+}
+.field select {
+  justify-self: start;
+}
+.text {
+  scroll-margin-top: 1rem;
+}
+.problems:empty {
+  display: none;
+}
+.problems {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--error);
+  border-radius: 6px;
+  background: var(--surface);
+  scroll-margin-top: 1rem;
+}
+.problems li + li {
+  margin-top: 0.35rem;
+}
+.wrong {
+  color: var(--error);
+}
+.preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  padding: 1rem;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.preview h3 {
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-stretch: inherit;
+}
+.preview > p {
+  margin-bottom: 0.25rem;
+}
+.message {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 0.5rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 6px;
+  background: var(--stopped-bg);
+}
+.message[data-state="asked"] {
+  background: var(--asked-bg);
+}
+.message :global(.quiet) {
+  color: var(--ink);
+}
+.message > :first-child {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--stopped);
+}
+.message[data-state="asked"] > :first-child {
+  color: var(--asked);
+}
+.cedar summary {
+  cursor: pointer;
+}
+.cedar pre {
+  max-height: 24rem;
+  margin: 0.5rem 0 0;
+  padding: 0.75rem 0.9rem;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--sunken);
+  font-family: var(--font-code), monospace;
+  font-size: 0.875rem;
+  line-height: 1.57;
+  white-space: pre-wrap;
+}
+.code textarea {
+  font-family: var(--font-code), monospace;
+  font-size: 0.875rem;
+}
+.save {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+.save button {
+  max-width: 100%;
+  height: auto;
+  min-height: 2.75rem;
+  white-space: normal;
+}
+.form[aria-busy="true"] .save button,
+.short[aria-busy="true"] .save button {
+  opacity: 0.6;
+}

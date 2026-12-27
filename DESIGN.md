@@ -109,6 +109,7 @@ All three have the SIL Open Font License 1.1. They are served by the dashboard i
 |---|---|
 | Sign-in | Three short lines that the beam lights up one after the other |
 | Story, request for approval, incident | Oversized sentence, with the part that matters marked as if by a highlighter |
+| One change of a policy | Oversized sentence without a mark. It says what would be different |
 | My activity, data map | Oversized sentence without a mark. On My activity nothing is an alarm |
 | Command | A line that opens to the full text |
 
@@ -118,7 +119,7 @@ Spacing: 4, 8, 12, 16, 24, 32, 48, 64. Corners: 6 for controls, 10 for surfaces.
 
 | Width | Layout |
 |---|---|
-| under 640 | One column. The navigation is a bar at the bottom, within reach of the thumb, with names in `small`. Everybody has five places in one row, or in two when they do not fit. Who has more than five gets rows of four. With large text there are more rows. The page leaves so much room at its end, and nothing that has the focus is behind the bar |
+| under 640 | One column. The navigation is a bar at the bottom, within reach of the thumb, with names in `small`. Everybody has five places in one row, or in two when they do not fit. Who has more than five gets rows of four, so nine places need three rows. With large text there are more rows. The page leaves so much room at its end, and nothing that has the focus is behind the bar |
 | 640 to 1023 | One column of at most 720, navigation at the top |
 | 1024 and more | Navigation on the left (216), reading column of at most 760, facts on the right (280) |
 
@@ -431,6 +432,63 @@ The button sends a normal form, and the browser saves the file while it arrives.
 - The name of the file ends in `.txt`, so that a double click opens it. It has one record on each line.
 - When no file can be made, the page comes back with one sentence at the button that says why. A reason has to be typed again then.
 
+### Policies
+
+`/policies`, for `pharos-security` and `pharos-admin`, in the navigation after Agents. A quiet number says how many changes wait for the reader, made and loaded like the number of approvals. One column of at most 760, from top to bottom:
+
+1. The title, a quiet line with the number of the set and its day, and for `pharos-admin` the button "Make a change".
+2. **Changes.** The ones that wait for the reader come first, on `asked-bg` and with the words "Waits for you". Then the own drafts and what waits for others. The filter "Open" and "Decided" stands above them.
+3. **What counts now.** Each policy is one line: its title, and what happens in plain words: "Stops it", "Asks the person", "Asks the security team", "Cleans it" or "Allows it". It opens to the words that the person sees, the ID, the Cedar text, and "Change this policy" for `pharos-admin`.
+4. **Silent policies** have a part of their own, because they stop nothing yet. Each one says what it would have done: "It would have changed 14 actions in 30 days, in 9 sessions." with the agents and the kinds of action. Below 5 people only the numbers are there, and a line says why. A link at the top leads to this part.
+5. **Older sets**, newest first: the number, the day, how many policies, and the change that made it. "Go back to this version" is a link to a page that asks for the reason. It never happens with one press.
+
+### Make a change
+
+`/policies/new`, only for `pharos-admin`. First a choice: the starter templates, each with one sentence that says what it is for, an empty form, a policy that comes with Pharos and is not in use, or Cedar text. The text is last, because few people need it.
+
+**The form has the order of a sentence**, and says that sentence back while somebody types:
+
+```
+ 1  Who and which agent      Everybody / only these groups / everybody except these
+ 2  Does what                An agent does something: [ ] Send data to a place outside ...
+ 3  With which data          [ ] Confidential data  [ ] Personal data ...
+ 4  To where                 Anywhere / only these places / everywhere except these
+ 5  Then what happens        Stop it / Ask somebody / Clean it
+ 6  What the person sees     Title, what happened, why, what to do next
+ 7  How it starts            Silent (suggested) / Enforced
+ 8  Why you want this        The second person reads it
+
+ +- This is what the person sees ---------------------+
+ | (-) Stopped                                        |
+ | Pharos stopped data from being sent ...            |
+ +----------------------------------------------------+
+```
+
+- Parts that do not fit the choice in part 2 are not there. What was typed in them stays until the form is sent.
+- **Blanks of a template** have the words "Fill this in" on `asked-bg`. Saving with an empty one says which one is missing, and changes nothing.
+- **What is wrong stands in one box at the top of the form**, gets the focus, and leads to the field. The reasons of the policy check stand there word for word.
+- Silent is chosen for something new. One sentence says why: "Silent stops nobody. It writes down what it would have done, so you see a mistake before it hits somebody."
+- The Cedar text is closed behind "Show the Cedar text". The server writes it, so a new form has none before it is saved.
+- The empty form also works without a script, but shows only the parts for actions, and the message is not repeated while typing.
+- A policy without a form can be switched between silent and enforced, removed, or its text can be changed. Each of these needs a reason.
+
+### One change
+
+`/policies/changes/...`. **Somebody who never saw Cedar decides here.** One column of at most 760:
+
+1. Where it stands, and one large sentence: "Add the policy “Customer data stays inside”, silent at first."
+2. **The four steps:** Draft, Tested, Waiting, Published. The current one is in bold with a line under it, and people who only hear the page get the words too. A change that was refused or taken back ends with that word instead.
+3. Who made it, when, and why, as a quote.
+4. **What changes:** for each policy what is different, once under "Now" and once under "With this change". What stays the same is not there. When there is a form, its sentence is there. The text difference is closed below it. A line that goes has a minus, a line that comes has a plus, so nobody needs the colours.
+5. **Test on past events:** 7, 14 or 30 days, and one button. The result starts with the number in `heading`: "This would have changed 23 of 4,310 actions in 14 days." Then from what to what, the agents, the kinds of action, the places and the days, as plain lists.
+6. **What the test cannot say** is part of the result, never a footnote somewhere else: actions from before this version of Pharos, actions that no policy can change, a test that stopped early, fewer than 5 people, and that each action is decided by itself.
+7. When nothing at all changed, a line on `asked-bg` says that the policy may hold a misspelling, because Pharos cannot notice that. It is not there when a policy goes away or an older set comes back.
+8. **What to do now**, in a box like the one of an approval. The person who made it can send it, change it or take it back, and reads that somebody else has to decide. The second person has an answer and two buttons of the same look and width: "Refuse" first, then "Publish". Publishing counts for everybody, and the box says that.
+
+- The page sends the number of the set that is on the screen. When the policies have changed since then, nothing is published. The box says so, and the page shows the new state.
+- A change that is too old says: "A policy in it was changed after this was made, so it cannot be published any more." and has "Make a new change from this". A refused one and one that was taken back have that too.
+- No list and no number is about people. The only names are who made a change and who decided.
+
 ### Agents
 
 One block for each connector: its name, one sentence about what its level means, and a bar of its devices by level. The level is a word with a sign: a full shield, a half shield or an eye. A partly protected agent is never shown as safe.
@@ -445,7 +503,7 @@ Motion answers one question: where am I, and what changed?
 | Story opens | The strokes of the rhythm rise from left to right | 400 ms in total |
 | Scrolling a story | The beam follows the step that is being read | Tied to the scroll position |
 | Opening a step | Height and opacity | 180 ms |
-| Approvals, one request, Slack, incidents, stops, My activity, data map, privacy | None. A decision is made in quiet, and a map is read in quiet | |
+| Approvals, one request, Slack, incidents, stops, My activity, data map, privacy, policies | None. A decision is made in quiet, and a map is read in quiet | |
 | Overview | The strokes rise | 500 ms, once |
 
 Easing: `cubic-bezier(0.2, 0, 0, 1)`. Only `transform` and `opacity` are animated, except the height of an opening step.
@@ -470,7 +528,7 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 | Part | Source |
 |---|---|
 | Button, text input, text area, select, switch | Astryx, with our theme |
-| Page frame, navigation, messages, rhythm, story step, group of steps, reason, report of a wrong stop, sentence and decision of a request, code for Slack, severity, course and evidence of an incident, stop switch, data map, request to delete data, form for a copy, lines of the access log, protection level, sea chart with beam, bars of the overview | Our own. They are made on the server and need little or no script |
+| Page frame, navigation, messages, rhythm, story step, group of steps, reason, report of a wrong stop, sentence and decision of a request, code for Slack, severity, course and evidence of an incident, stop switch, data map, request to delete data, steps and test of a change, form and preview of a policy, form for a copy, lines of the access log, protection level, sea chart with beam, bars of the overview | Our own. They are made on the server and need little or no script |
 
 ## 9. Experience
 
@@ -500,6 +558,13 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 | Data cannot be deleted now | "Nothing was deleted.", and that an incident or a stop is still open, or that somebody else has decided. Only the privacy officer reads that |
 | A copy cannot be made | One sentence at the button: a copy is being made already, or five were made in 24 hours |
 | Nobody has this name | "Nobody was found." |
+| No policies yet | "There is no set of policies yet. The first one comes from the operator of the server." |
+| No change waits | "No change is open." or "No change was decided." |
+| Nothing is recorded for a silent policy | "It would have changed nothing in 30 days." |
+| The numbers of the silent policies did not come | One line that says so. They never become 0 |
+| A test is running already | "Another test is running. Try again in a minute." |
+| The policies changed while somebody read a change | "The policies have changed since you opened this page. Nothing was published." with the new state |
+| Somebody else decided about a change first | "Somebody else has already decided, so your answer did not count." with the answer |
 | Nothing was tidied up | "Old data may still be there.", since when, and which program has to run |
 | A preview is gone | "The text was not kept, or it is gone after 30 days." The server cannot tell the two apart |
 | No access, or no such session | "There is nothing here for you." The same page for both, because the difference would be information. A request for approval has the same page |
@@ -509,16 +574,16 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 
 **Who sees what**
 
-| | Own sessions | All sessions | Agents of the company | Reports, incidents and stops | Requests for approval | Data map | Privacy |
-|---|---|---|---|---|---|---|---|
-| Everybody | yes, and may report a stop. Also My activity | no | no, only of their own devices | no | the own ones, and those that their groups decide | the own one | no |
-| `pharos-security` | the same | yes, each with a reason | yes | yes | the same, and those for the group `security` | the company | no |
-| `pharos-admin` | the same | no | yes | no | like everybody | the company | only what is kept |
-| `pharos-privacy` | the same | no | no, only of their own devices | no | like everybody | the company | yes, with the access log |
+| | Own sessions | All sessions | Agents of the company | Reports, incidents and stops | Requests for approval | Data map | Privacy | Policies |
+|---|---|---|---|---|---|---|---|---|
+| Everybody | yes, and may report a stop. Also My activity | no | no, only of their own devices | no | the own ones, and those that their groups decide | the own one | no | no |
+| `pharos-security` | the same | yes, each with a reason | yes | yes | the same, and those for the group `security` | the company | no | yes, tests and decides, but makes no change |
+| `pharos-admin` | the same | no | yes | no | like everybody | the company | only what is kept | yes, makes changes, and decides about those of others |
+| `pharos-privacy` | the same | no | no, only of their own devices | no | like everybody | the company | yes, with the access log | no |
 
 A quiet line under the title always says what is shown: "Your own sessions" or "All sessions of Acme".
 
-**Text from an agent is hostile until it is shown.** Prompts, commands, paths, names, the notes of reports, incidents and requests to delete, evidence, places on the data map, names in the access log, and the targets and reasons of requests and stops are plain text everywhere. Signs that change the direction of text or cannot be seen are shown as a visible code, such as `U+202E`, so that an address cannot look like another one. Many in a row are one code with their number. Nothing in them becomes a link.
+**Text from an agent is hostile until it is shown.** Prompts, commands, paths, names, the notes of reports, incidents and requests to delete, evidence, places on the data map, names in the access log, and the targets and reasons of requests and stops, and the titles, words, texts, notes and answers of policies and their changes are plain text everywhere. Signs that change the direction of text or cannot be seen are shown as a visible code, such as `U+202E`, so that an address cannot look like another one. Many in a row are one code with their number. Nothing in them becomes a link.
 
 ## 10. Quality bar
 

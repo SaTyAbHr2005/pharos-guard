@@ -1,0 +1,174 @@
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2.5rem;
+  max-width: 47.5rem;
+  overflow-wrap: anywhere;
+}
+.page h2 {
+  margin-bottom: 0.35rem;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}
+.more {
+  margin-top: 1rem;
+}
+.state,
+.does {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.875rem;
+}
+.state {
+  color: var(--ink-quiet);
+  font-weight: 650;
+}
+.state svg,
+.does svg {
+  flex: none;
+}
+.state[data-state="asked"] {
+  color: var(--asked);
+}
+.state[data-state="confirmed"] {
+  color: var(--good);
+}
+.state[data-state="stopped"] {
+  color: var(--stopped);
+}
+.changes li {
+  position: relative;
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--hair);
+}
+/* The whole entry is the link. */
+.changes a {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.changes a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.changes li:hover a {
+  color: var(--primary);
+  text-decoration: underline;
+}
+.changes li[data-mine] {
+  margin: 0.5rem 0;
+  padding: 0.85rem 1rem;
+  border: 0;
+  border-radius: 6px;
+  background: var(--asked-bg);
+}
+/* The quiet ink is a little too light on this background. */
+.changes li[data-mine] :global(.quiet) {
+  color: var(--ink);
+}
+.policies > li {
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--hair);
+}
+.policies > li > details > summary {
+  display: grid;
+  gap: 0 1rem;
+  padding: 0.4rem 0;
+  list-style: none;
+  cursor: pointer;
+}
+.policies > li > details > summary::-webkit-details-marker {
+  display: none;
+}
+.policies > li > details > summary:hover .title {
+  color: var(--primary);
+  text-decoration: underline;
+}
+.title {
+  font-weight: 600;
+}
+.does {
+  color: var(--ink-quiet);
+}
+.inside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  margin: 0.35rem 0 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 6px;
+  background: var(--surface);
+}
+.inside summary {
+  cursor: pointer;
+}
+.silent {
+  display: grid;
+  gap: 0.25rem;
+  padding-bottom: 0.5rem;
+}
+.id,
+.cedar {
+  font-family: var(--font-code), monospace;
+}
+.cedar {
+  max-height: 24rem;
+  margin: 0.5rem 0 0;
+  padding: 0.75rem 0.9rem;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--sunken);
+  font-size: 0.875rem;
+  line-height: 1.57;
+  white-space: pre-wrap;
+}
+.versions li {
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--hair);
+}
+.ways {
+  display: grid;
+  gap: 0;
+}
+.ways li {
+  position: relative;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--hair);
+}
+.ways a {
+  font-weight: 600;
+}
+.ways a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+@media (min-width: 640px) {
+  .policies > li > details > summary {
+    grid-template-columns: minmax(0, 1fr) 14rem;
+  }
+  .changes li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .changes li > * {
+    grid-column: 1;
+  }
+  .changes li > .state {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+}
+/* Two links on two lines, each large enough for a finger. */
+.versions a {
+  display: inline-block;
+  padding: 0.25rem 0;
+}

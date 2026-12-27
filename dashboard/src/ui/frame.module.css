@@ -62,7 +62,7 @@
   line-height: 1.25rem;
   text-align: center;
 }
-/* Who has a role has six to eight places, in rows of four. With large text there are more rows. */
+/* Who has a role has six to nine places, in rows of four. With large text there are more rows. */
 .bar[data-many] .place {
   flex: 1 1 22%;
 }
@@ -152,12 +152,17 @@
 .frame:has(.bar[data-many]) .main {
   padding-bottom: 12.5rem;
 }
+/* Nine places are three rows. */
+.frame:has(.place:nth-of-type(9)) .main {
+  padding-bottom: 15.5rem;
+}
 
 @media (min-width: 640px) {
   .bar[data-many] .place {
     flex: none;
   }
-  .frame:has(.bar[data-many]) .main {
+  .frame:has(.bar[data-many]) .main,
+  .frame:has(.place:nth-of-type(9)) .main {
     padding-bottom: 5rem;
   }
   .frame {

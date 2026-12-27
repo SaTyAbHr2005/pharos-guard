@@ -92,6 +92,9 @@ html {
   html:has(nav[data-many]) {
     scroll-padding-bottom: 12.5rem;
   }
+  html:has(nav[data-many] > a:nth-of-type(9)) {
+    scroll-padding-bottom: 15.5rem;
+  }
 }
 
 body {

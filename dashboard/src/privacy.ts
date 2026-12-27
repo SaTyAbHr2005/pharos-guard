@@ -260,6 +260,8 @@ export const ACTIONS: Record<string, string> = {
   ask_erasure: "Asked to delete data",
   withdraw_erasure: "Took a request to delete data back",
   decide_erasure: "Decided about a request to delete data",
+  test_policy: "Tested a change of a policy on past events",
+  silent_results: "Saw what silent policies would have done",
 };
 export const actionName = (action: string): string => known(ACTIONS, action);
 
@@ -274,4 +276,5 @@ export const thingsOf = (line: AccessLine): string[] =>
     line.report_id,
     line.file_id,
     line.erasure_id,
+    line.change_id,
   ].filter((id) => id !== null && id !== undefined);

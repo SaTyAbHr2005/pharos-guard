@@ -13,6 +13,7 @@ const PLACES: { to: string; name: string; also?: string; roles?: string[] }[] = 
   { to: "/sessions", name: "Sessions" },
   { to: "/approvals", name: "Approvals" },
   { to: "/agents", name: "Agents" },
+  { to: "/policies", name: "Policies", roles: ["pharos-security", "pharos-admin"] },
   { to: "/reports", name: "Reports", roles: ["pharos-security"] },
   { to: "/privacy", name: "Privacy", roles: ["pharos-privacy", "pharos-admin"] },
   { to: "/activity", name: "My activity" },
@@ -57,7 +58,7 @@ export function Places({
       }
     >
       {name}
-      {/* The pages of the approvals and of the incidents say it themselves. */}
+      {/* The pages of the approvals, the incidents and the policies say it themselves. */}
       {!path.startsWith(to) && numbers[to]}
       <Busy />
     </Link>

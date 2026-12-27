@@ -1,5 +1,5 @@
 import { type ReactNode, Suspense } from "react";
-import { countIncidents, countWaiting, type Me } from "@/server/api";
+import { countChanges, countIncidents, countWaiting, type Me } from "@/server/api";
 import css from "./frame.module.css";
 import { Hostile } from "./hostile";
 import { Places } from "./places";
@@ -19,9 +19,9 @@ const Logo = () => (
   </a>
 );
 
-/** The number of requests that wait for this person. The page does not wait for it. */
-async function Waiting() {
-  const number = await countWaiting();
+/** What waits for this person, such as requests. The page does not wait for the number. */
+async function Waiting({ ask }: { ask: () => Promise<number> }) {
+  const number = await ask();
   return <Count number={number} words={`${number === 1 ? "waits" : "wait"} for you`} />;
 }
 
@@ -67,12 +67,17 @@ export function Frame({ me, children }: { me: Me | null; children: ReactNode }) 
             numbers={{
               "/approvals": me && (
                 <Suspense fallback={null}>
-                  <Waiting />
+                  <Waiting ask={countWaiting} />
                 </Suspense>
               ),
               "/incidents": security && (
                 <Suspense fallback={null}>
                   <Incidents />
+                </Suspense>
+              ),
+              "/policies": (security || roles.includes("pharos-admin")) && (
+                <Suspense fallback={null}>
+                  <Waiting ask={countChanges} />
                 </Suspense>
               ),
             }}
