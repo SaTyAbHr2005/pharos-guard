@@ -117,6 +117,7 @@ func (s setup) decide(t *testing.T, action contracts.Action) contracts.Verdict {
 	if _, err := contracts.Encode(verdict); err != nil {
 		t.Fatal(err)
 	}
+	s.decideAgain(t, action.ActionID)
 	return verdict
 }
 

@@ -387,6 +387,17 @@ class EdgeHealth(_Model):
     events_dropped: Count
 
 
+class Basis(_Model):
+    """What a verdict depended on, and what the rest of the event does not say."""
+
+    labels: Labels
+    recent: dict[EffectType, Count]
+    asked: Annotated[list[bool], Field(max_length=1000)]
+    to_its_subject: bool
+    degraded: bool
+    removable: Annotated[int, Field(ge=0, le=1000)] | None
+
+
 _ACTION_EVENTS = {  # event type: its checkpoint, and the parts that must be present
     "session_started": ("agent_startup", ()),
     "prompt_submitted": ("input", ("action_id", "content", "verdict")),
@@ -430,6 +441,8 @@ class Event(Contract):
     enforcement: Literal["enforced", "downgraded", "not_enforceable"] | None
     outcome: Outcome | None
     details: ApprovalUpdated | ConnectorChanged | EdgeHealth | None
+    # Optional, so it may be missing, but it may not be null.
+    basis: Basis = Field(default=None)
 
     @model_validator(mode="after")
     def _parts_match_type(self) -> Self:

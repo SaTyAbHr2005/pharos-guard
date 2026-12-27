@@ -151,6 +151,32 @@ func (e *Engine) recent(q Question) cedar.Record {
 	return cedar.NewRecord(all)
 }
 
+// LabelsOf returns the labels that findings bring.
+func LabelsOf(findings []contracts.Finding) []string {
+	var labels []string
+	for _, finding := range findings {
+		switch finding.Category {
+		case "secret", "personal_data":
+			labels = append(labels, finding.Category)
+		case "confidential_data":
+			labels = append(labels, "confidential")
+		}
+	}
+	return unique(labels)
+}
+
+// Categories returns what the policies can ask about. A finding of low severity
+// is only for the record, because a policy cannot see how severe one is.
+func Categories(findings []contracts.Finding) []string {
+	var names []string
+	for _, finding := range findings {
+		if finding.Severity != "low" {
+			names = append(names, finding.Category)
+		}
+	}
+	return unique(names)
+}
+
 // request is one question for Cedar, with the entities it is about.
 type request struct {
 	cedar.Request

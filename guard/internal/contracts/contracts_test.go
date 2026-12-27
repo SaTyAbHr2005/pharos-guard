@@ -88,7 +88,7 @@ func TestEveryRequiredFieldIsNeeded(t *testing.T) {
 				t.Fatal(err)
 			}
 			for field, value := range fields {
-				if field == "extensions" {
+				if field == "extensions" || field == "basis" { // optional
 					continue
 				}
 				delete(fields, field)

@@ -207,6 +207,17 @@ type Outcome struct {
 	DurationMS *int64 `json:"duration_ms"`
 }
 
+// Basis is what a verdict depended on and what the rest of the event does not say.
+type Basis struct {
+	Labels       []string         `json:"labels"`
+	Recent       map[string]int64 `json:"recent"` // by effect type, without this action
+	Asked        []bool           `json:"asked"`  // for each effect, or empty when none was
+	ToItsSubject bool             `json:"to_its_subject"`
+	Degraded     bool             `json:"degraded"`
+	// So many findings, from the first one, go away with cleaning. Nil when it cannot be cleaned.
+	Removable *int64 `json:"removable"`
+}
+
 // Event is the permanent record of something that happened.
 type Event struct {
 	SchemaVersion  string         `json:"schema_version"`
@@ -231,6 +242,7 @@ type Event struct {
 	Enforcement    *string        `json:"enforcement"`
 	Outcome        *Outcome       `json:"outcome"`
 	Details        jsontext.Value `json:"details"` // its shape depends on EventType
+	Basis          *Basis         `json:"basis,omitzero"`
 }
 
 // ApprovalDecision is one approver's answer.

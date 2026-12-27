@@ -142,6 +142,9 @@ func TestRedactAnyCase(t *testing.T) {
 		"/x/" + strings.ToLower("GOC"+"SPX-"+letters[:28]): "/x/[SECRET]",
 		"C:/Work/notes.txt":                                "C:/Work/notes.txt",
 		"":                                                 "",
+		// This letter has another length in lower case.
+		"/home/sam/HR/\u0130.csv":                         "/home/sam/HR/\u0130.csv",
+		"/home/\u0130/" + strings.ToLower(key) + "/a.txt": "/home/i/[SECRET]/a.txt",
 	} {
 		if got := RedactAnyCase(text); got != want {
 			t.Errorf("got %q, want %q", got, want)

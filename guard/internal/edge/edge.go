@@ -223,7 +223,7 @@ func (e *Edge) Decide(ctx context.Context, action contracts.Action) (contracts.V
 func forPerson(language string, action contracts.Action, verdict contracts.Verdict) *contracts.Message {
 	var found []string
 	if action.Checkpoint != "post_tool_call" { // there the findings are about the answer
-		found = categories(verdict.Findings)
+		found = decision.Categories(verdict.Findings)
 	}
 	return words.Final(language, verdict.Message, verdict.ReasonCode == "approval_unavailable", found)
 }
@@ -311,13 +311,16 @@ func (e *Edge) settle(ctx context.Context, now *rules, action contracts.Action, 
 	known, sure, guessed, err := e.labels(ctx, action)
 	recent, recentErr := e.store.RecentEffects(ctx, action.Session.ID, e.clock())
 	degraded = degraded || err != nil || recentErr != nil || e.standing.Load().lost
-	answer, transform, mustClean := e.answer(now, action, effects, findings, situation{
+	with := situation{
 		union(known, guessed), recent, seen.Findings, more, degraded,
-		e.asked(now, action, effects), len(more) == 0 && e.toItsSubject(ctx, now, action, effects, union(union(known, guessed), labelsOf(slices.Concat(findings, seen.Findings)))),
+		e.asked(now, action, effects), len(more) == 0 && e.toItsSubject(ctx, now, action, effects, union(union(known, guessed), decision.LabelsOf(slices.Concat(findings, seen.Findings)))),
 		e.isStopped(ctx, action),
-	})
+	}
+	answer, transform, mustClean := e.answer(now, action, effects, findings, with)
+	policies := !with.stopped && answer.ReasonCode != "self_protection" // they were asked
+	own := len(findings)
 	findings = append(findings, seen.Findings...)
-	inInput := labelsOf(findings)
+	inInput := decision.LabelsOf(findings)
 	e.reportPolicyError(action, answer)
 	enforcement := "enforced"
 	if answer.Decision == "transform" && connectors[action.Agent.Connector].abilities.CanRewriteToolCall != "yes" {
@@ -370,6 +373,21 @@ func (e *Edge) settle(ctx context.Context, now *rules, action contracts.Action, 
 	}
 	event.Effects, event.Findings, event.Labels = verdict.Effects, findings, verdict.Labels
 	event.LabelsAdded = without(union(labels, unread), known)
+	cleans := removable("/tool/input", action.Tool.Input, cleaned, own)
+	if policies && cleans != nil {
+		// The event holds only the effects of the first version. When the cleaned one
+		// does something else, nobody can ask the same questions again.
+		tool := *action.Tool
+		tool.Input = cleaned
+		again := e.withSources(now, action.Agent, tool, append(effectsOf(now.analyser, action.Agent.Connector, tool), more...))
+		policies = slices.EqualFunc(effects, again, sameEffect)
+	}
+	if policies {
+		event.Basis = &contracts.Basis{
+			Labels: with.known, Recent: recent, Asked: anyAsked(with.asked), ToItsSubject: with.toItsSubject, Degraded: degraded,
+			Removable: cleans,
+		}
+	}
 	event.Verdict, event.Enforcement = eventVerdict(verdict, now), &enforcement
 	event.Verdict.ApprovalID = approvalID
 	if !mayRun {
@@ -445,7 +463,7 @@ func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.E
 	degraded := with.degraded
 	ask := func(tool contracts.Tool, effects []contracts.Effect, findings []contracts.Finding) decision.Answer {
 		findings = slices.Concat(findings, with.findings)
-		labels := union(with.known, labelsOf(findings))
+		labels := union(with.known, decision.LabelsOf(findings))
 		if e.own.touched(tool, effects) {
 			return decision.SelfProtection(labels)
 		}
@@ -458,7 +476,7 @@ func (e *Edge) answer(now *rules, action contracts.Action, effects []contracts.E
 		}
 		answer := now.engine.Decide(decision.Question{
 			UserID: e.who.Load().UserID, Groups: e.who.Load().Groups, Connector: action.Agent.Connector, AgentProduct: action.Agent.Product,
-			Labels: labels, FindingCategories: categories(findings), Degraded: degraded, Recent: with.recent,
+			Labels: labels, FindingCategories: decision.Categories(findings), Degraded: degraded, Recent: with.recent,
 			Tool: eventTool(tool), Effects: effects, Asked: with.asked, ToItsSubject: with.toItsSubject,
 		})
 		if degraded {
@@ -538,7 +556,7 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 		}
 	}
 	if !holds {
-		labels = union(labels, labelsOf(findings))
+		labels = union(labels, decision.LabelsOf(findings))
 	}
 	var shown strings.Builder
 	if showsFiles(*action.Tool) {
@@ -568,6 +586,7 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 	}
 	// The tool has already run. Only a gateway still has something to stop.
 	answer, transform := decision.Answer{Decision: "allow", ReasonCode: "policy"}, (*contracts.Transform)(nil)
+	counted := union(union(known, guessed), union(labels, unchecked))
 	if holds && e.isStopped(ctx, action) {
 		answer = decision.Stopped(nil)
 	} else if holds {
@@ -575,17 +594,20 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 			found = slices.Concat(found, seen.Findings) // cleaning removes only secrets
 			return now.engine.Decide(decision.Question{
 				UserID: e.who.Load().UserID, Groups: e.who.Load().Groups, Connector: action.Agent.Connector, AgentProduct: action.Agent.Product,
-				Labels: union(union(known, guessed), union(labels, unchecked)), FindingCategories: categories(found), Degraded: degraded,
-				Tool: eventTool(*action.Tool), Result: &decision.Result{Labels: labelsOf(found)},
+				Labels: counted, FindingCategories: decision.Categories(found), Degraded: degraded,
+				Tool: eventTool(*action.Tool), Result: &decision.Result{Labels: decision.LabelsOf(found)},
 			})
 		})
 		e.reportPolicyError(action, answer)
+		if checked { // otherwise nobody asked the policies
+			event.Basis = &contracts.Basis{Labels: counted, Degraded: degraded, Removable: removable("/result/value", content, cleaned, len(findings))}
+		}
 		if answer.Decision == "allow" { // otherwise the agent never gets what was found
-			labels = union(labels, labelsOf(findings))
+			labels = union(labels, decision.LabelsOf(findings))
 		}
 	}
 	if !holds || answer.Decision != "deny" {
-		labels = union(labels, labelsOf(seen.Findings))
+		labels = union(labels, decision.LabelsOf(seen.Findings))
 	}
 	findings = append(findings, seen.Findings...)
 	event.Effects, event.Findings, event.Outcome = redacted(effects), findings, &outcome
@@ -602,7 +624,8 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 	if err != nil {
 		return contracts.Verdict{}, err
 	}
-	if verdict.Decision != "allow" {
+	// An answer that went through needs a verdict only for the silent policies.
+	if verdict.Decision != "allow" || len(verdict.SilentPolicyIDs) > 0 {
 		enforcement := "enforced"
 		event.Verdict, event.Enforcement = eventVerdict(verdict, now), &enforcement
 	}
@@ -618,6 +641,28 @@ func (e *Edge) after(ctx context.Context, now *rules, action contracts.Action) (
 		e.lookForOrders(now, action, effects)
 	}
 	return verdict, nil
+}
+
+// anyAsked returns the list only when something in it is true.
+func anyAsked(asked []bool) []bool {
+	if slices.Contains(asked, true) {
+		return asked
+	}
+	return nil
+}
+
+// removable says how many findings of the edge itself go away when the content is
+// cleaned. Nil means that cleaning changes nothing or does not help. cleaned is nil
+// when it failed.
+func removable(field string, content, cleaned jsontext.Value, own int) *int64 {
+	if own == 0 || cleaned == nil || bytes.Equal(cleaned, content) {
+		return nil
+	}
+	if left, err := leaks.InJSON(field, cleaned); err != nil || len(left) > 0 {
+		return nil
+	}
+	count := int64(own)
+	return &count
 }
 
 // resultFor decides what an agent gets of the answer of a tool.
@@ -915,31 +960,6 @@ func readLabels(effects []contracts.Effect) []string {
 		}
 	}
 	return union(labels, nil)
-}
-
-func labelsOf(findings []contracts.Finding) []string {
-	var labels []string
-	for _, finding := range findings {
-		switch finding.Category {
-		case "secret", "personal_data":
-			labels = append(labels, finding.Category)
-		case "confidential_data":
-			labels = append(labels, "confidential")
-		}
-	}
-	return union(labels, nil)
-}
-
-// categories returns what the policies can ask about. A finding of low severity
-// is only for the record, because a policy cannot see how severe one is.
-func categories(findings []contracts.Finding) []string {
-	var names []string
-	for _, finding := range findings {
-		if finding.Severity != "low" {
-			names = append(names, finding.Category)
-		}
-	}
-	return union(names, nil)
 }
 
 // union returns the values of both lists, sorted and without repeats.

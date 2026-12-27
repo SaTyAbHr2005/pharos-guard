@@ -166,8 +166,12 @@ func sharedWith(now *rules, tool contracts.Tool, effects []contracts.Effect) []c
 		if text = strings.TrimSpace(text); len(text) > maxInputPath || !isMail.MatchString(text) || len(found) == maxNamed {
 			return
 		}
-		_, host, _ := strings.Cut(text, "@")
-		if domain, err := paths.Domain(host); err != nil || !paths.Trusted(now.files.TrustedDomains, domain) {
+		name, host, _ := strings.Cut(text, "@")
+		domain, err := paths.Domain(host)
+		if err == nil {
+			text = name + "@" + domain // the one spelling that policies compare with
+		}
+		if err != nil || !paths.Trusted(now.files.TrustedDomains, domain) {
 			found = append(found, contracts.Effect{
 				Type: "send_external", Target: contracts.Target{Kind: "email", Value: text, Labels: []string{}}, Certainty: "partial",
 			})

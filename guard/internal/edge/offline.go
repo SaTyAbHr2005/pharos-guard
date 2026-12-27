@@ -47,8 +47,8 @@ func Offline(files local.Files, program string, action contracts.Action) (contra
 			return contracts.Verdict{}, err
 		}
 		findings, err = leaks.InJSON("/content/text", text)
-		secret := slices.Contains(labelsOf(findings), "secret")
-		answer = decision.NotRunning(decision.PromptRiskRule(err == nil, labelsOf(findings)), secret)
+		secret := slices.Contains(decision.LabelsOf(findings), "secret")
+		answer = decision.NotRunning(decision.PromptRiskRule(err == nil, decision.LabelsOf(findings)), secret)
 		if secret {
 			if transform, err = cleanedContent(*action.Content); err != nil {
 				return contracts.Verdict{}, err
@@ -68,7 +68,7 @@ func Offline(files local.Files, program string, action contracts.Action) (contra
 			checked = err == nil
 		}
 		answer, transform = resultFor(content, checked, findings, func(found []contracts.Finding) decision.Answer {
-			return decision.ResultRiskRule(labelsOf(found))
+			return decision.ResultRiskRule(decision.LabelsOf(found))
 		})
 	case "agent_startup":
 		answer = decision.NotRunning(silent, false)

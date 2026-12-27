@@ -123,7 +123,7 @@ async def publish(settings: Settings, tenant_id: str, folder: Path, rules: Path)
             version = (last or 0) + 1
             created = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
             bundle = Bundle(
-                schema_version="1.0",
+                schema_version="1.1",
                 tenant_id=tenant_id,
                 bundle_version=version,
                 created_at=created,

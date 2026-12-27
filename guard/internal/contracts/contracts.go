@@ -22,7 +22,7 @@ import (
 )
 
 // Version is the version that all messages share. Readers accept every 1.x.
-const Version = "1.0"
+const Version = "1.1"
 
 const (
 	maxDepth       = 64

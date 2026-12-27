@@ -240,3 +240,63 @@ forbid (principal, action == Pharos::Action::"delete", resource) when { !context
 		t.Errorf("got %+v", got)
 	}
 }
+
+func TestWords(t *testing.T) {
+	ours, err := BuiltIn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := func(p contracts.Policy) Words {
+		t.Helper()
+		engine, err := New([]contracts.Policy{p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		found, err := engine.Words()
+		if err != nil || len(found) != 1 {
+			t.Fatal(found, err)
+		}
+		return found[0]
+	}
+	for _, p := range ours {
+		windows, changed := p, p
+		windows.Cedar = strings.ReplaceAll(strings.ReplaceAll(p.Cedar, "\r\n", "\n"), "\n", "\r\n")
+		changed.Cedar += " "
+		if one := words(p); !one.BuiltIn || one.NamesPerson || !words(windows).BuiltIn || words(changed).BuiltIn || !words(silent(p)).BuiltIn {
+			t.Errorf("%s: %+v", p.ID, one)
+		}
+	}
+	const notice = `@what("a") @why("b") @next("c") `
+	for notes, want := range map[string]string{
+		"permit": "allow", notice + "permit": "notice", notice + "forbid": "block", notice + `@on_deny("redact") forbid`: "clean",
+		notice + `@on_deny("ask_approval") forbid`: "ask security", notice + `@on_deny("ask_approval") @approver("finance") forbid`: "ask finance",
+	} {
+		one := words(policy("a", notes, "(principal, action, resource);"))
+		got := one.Result
+		if one.Approver != nil {
+			got += " " + *one.Approver
+		}
+		if got != want || one.BuiltIn {
+			t.Errorf("%s: got %s, %+v", notes, got, one)
+		}
+	}
+	for rule, want := range map[string]bool{
+		`forbid (principal == Pharos::User::"usr_a", action, resource);`:                                          true,
+		"forbid (principal == Pharos :: User // a\n :: \"usr_a\", action, resource);":                             true,
+		`forbid (principal is Pharos::User in Pharos::User::"usr_a", action, resource);`:                          true,
+		`forbid (principal in Pharos::User::"usr_a", action, resource);`:                                          true,
+		`forbid (principal, action, resource) when { principal == Pharos::User::"usr_a" };`:                       true,
+		`forbid (principal, action, resource) when { principal in [Pharos::User::"usr_a"] };`:                     true,
+		`forbid (principal, action, resource) unless { {a: [Pharos::User::"usr_a"]}.a.contains(principal) };`:     true,
+		`forbid (principal, action, resource) when { if principal != Pharos::User::"" then true else false };`:    true,
+		`forbid (principal, action, resource) when { principal is Pharos::User };`:                                false,
+		`forbid (principal is Pharos::User in Pharos::Group::"Pharos::User::", action, resource);`:                false,
+		`forbid (principal, action, resource) when { resource.value == "Pharos::User::\"usr_a\"" };`:              false,
+		"forbid (principal, action, resource); // Pharos::User::\"usr_a\"":                                        false,
+		`forbid (principal, action, resource) when { {type: "Pharos::User", id: "usr_a"}.id == resource.value };`: false,
+	} {
+		if got := words(policy("a", notice, rule)).NamesPerson; got != want {
+			t.Errorf("%s: got %v", rule, got)
+		}
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"cmp"
 	"embed"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"iter"
@@ -73,6 +74,7 @@ type policyList []loaded
 type loaded struct {
 	id     cedar.PolicyID
 	policy *cedar.Policy
+	text   string
 }
 
 // All lets Cedar go through the policies.
@@ -115,9 +117,9 @@ func New(policies []contracts.Policy) (*Engine, error) {
 		}
 		engine.rules[id] = notes
 		if source.Mode == "silent" {
-			engine.silent = append(engine.silent, loaded{id, policy})
+			engine.silent = append(engine.silent, loaded{id, policy, source.Cedar})
 		} else {
-			engine.enforce = append(engine.enforce, loaded{id, policy})
+			engine.enforce = append(engine.enforce, loaded{id, policy, source.Cedar})
 		}
 	}
 	if len(problems) > 0 {
@@ -126,26 +128,97 @@ func New(policies []contracts.Policy) (*Engine, error) {
 	return engine, nil
 }
 
-// Words is what a policy says to people. The last three are nil without a message.
+// Words is what a policy says to people, and what it does. What, Why and Next are
+// nil without a message, and Approver when nobody is asked.
 type Words struct {
-	ID    string  `json:"id"`
-	Title string  `json:"title"`
-	What  *string `json:"what"`
-	Why   *string `json:"why"`
-	Next  *string `json:"next"`
+	ID          string  `json:"id"`
+	Title       string  `json:"title"`
+	What        *string `json:"what"`
+	Why         *string `json:"why"`
+	Next        *string `json:"next"`
+	Result      string  `json:"result"` // allow, notice, clean, ask or block
+	Approver    *string `json:"approver"`
+	BuiltIn     bool    `json:"built_in"`     // the text is the one that comes with Pharos
+	NamesPerson bool    `json:"names_person"` // it is about a single person
 }
 
 // Words returns the words of every policy, sorted by ID.
-func (e *Engine) Words() []Words {
+func (e *Engine) Words() ([]Words, error) {
+	ours, err := BuiltIn()
+	if err != nil {
+		return nil, err
+	}
+	texts := map[string]string{}
+	for _, policy := range ours {
+		texts[policy.ID] = sameLines(policy.Cedar)
+	}
 	found := make([]Words, 0, len(e.rules))
-	for _, id := range slices.Sorted(maps.Keys(e.rules)) {
-		one := Words{ID: e.rules[id].id, Title: e.rules[id].title}
-		if message := e.rules[id].message; message != nil {
+	for _, item := range slices.Concat(e.enforce, e.silent) {
+		rule := e.rules[item.id]
+		text, known := texts[rule.id]
+		one := Words{ID: rule.id, Title: rule.title, Result: rule.strictness.word(), BuiltIn: known && text == sameLines(item.text)}
+		if message := rule.message; message != nil {
 			one.What, one.Why, one.Next = &message.What, &message.Why, &message.Next
+		}
+		if rule.approver != "" {
+			one.Approver = &rule.approver
+		}
+		if one.NamesPerson, err = namesPerson(item.policy); err != nil {
+			return nil, err
 		}
 		found = append(found, one)
 	}
-	return found
+	slices.SortFunc(found, func(a, b Words) int { return cmp.Compare(a.ID, b.ID) })
+	return found, nil
+}
+
+// sameLines makes the line ends of Windows and Linux equal.
+func sameLines(text string) string { return strings.ReplaceAll(text, "\r\n", "\n") }
+
+func (s strictness) word() string {
+	switch s {
+	case allowed:
+		return "allow"
+	case allowedWithNotice:
+		return "notice"
+	case needsCleaning:
+		return "clean"
+	case needsApproval:
+		return "ask"
+	}
+	return "block"
+}
+
+// namesPerson says whether a policy holds the ID of a user. In Cedar's JSON form,
+// only an entity has a type and an ID that are plain texts, so no way to write it
+// is missed, and a text or a comment that looks like one does not count.
+func namesPerson(policy *cedar.Policy) (bool, error) {
+	data, err := policy.MarshalJSON()
+	if err != nil {
+		return false, errors.New("a policy cannot be written as JSON")
+	}
+	var root any
+	if err := json.Unmarshal(data, &root); err != nil {
+		return false, errors.New("the JSON form of a policy cannot be read")
+	}
+	var find func(any) bool
+	find = func(value any) bool {
+		switch value := value.(type) {
+		case []any:
+			return slices.ContainsFunc(value, find)
+		case map[string]any:
+			if _, named := value["id"].(string); named && value["type"] == string(userType) {
+				return true
+			}
+			for _, child := range value {
+				if find(child) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return find(root), nil
 }
 
 func byID(a, b contracts.Policy) int { return cmp.Compare(a.ID, b.ID) }

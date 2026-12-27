@@ -52,7 +52,7 @@ func (e *Edge) prompt(ctx context.Context, now *rules, action contracts.Action) 
 		e.log.Error("the secret detector failed", "action_id", action.ActionID, "error", err)
 	}
 	seen := Seen{Complete: true}
-	if !slices.Contains(labelsOf(findings), "secret") { // otherwise it stops here anyway
+	if !slices.Contains(decision.LabelsOf(findings), "secret") { // otherwise it stops here anyway
 		seen = e.ask(ctx, now, action, []Part{partFrom("/content/text", "text", action.Content.Text)})
 	}
 	effects, named, own := mentioned(now.analyser, e.own, action.Content.Mentions, start)
@@ -63,18 +63,18 @@ func (e *Edge) prompt(ctx context.Context, now *rules, action contracts.Action) 
 	named = union(named, readLabels(effects))
 	known, sure, guessed, err := e.labels(ctx, action)
 	degraded, stopped := err != nil || !checked || !seen.Complete || e.standing.Load().lost, e.isStopped(ctx, action)
+	all := union(union(known, guessed), named)
 	ask := func(findings []contracts.Finding) decision.Answer {
 		findings = slices.Concat(findings, seen.Findings)
-		all := union(union(known, guessed), named)
 		if own {
-			return decision.SelfProtection(union(all, labelsOf(findings)))
+			return decision.SelfProtection(union(all, decision.LabelsOf(findings)))
 		}
 		if stopped {
-			return decision.Stopped(union(all, labelsOf(findings)))
+			return decision.Stopped(union(all, decision.LabelsOf(findings)))
 		}
 		answer := now.engine.Decide(decision.Question{
 			UserID: e.who.Load().UserID, Groups: e.who.Load().Groups, Connector: action.Agent.Connector, AgentProduct: action.Agent.Product, Labels: all,
-			FindingCategories: categories(findings), Degraded: degraded, Prompt: &decision.Prompt{Labels: labelsOf(findings)},
+			FindingCategories: decision.Categories(findings), Degraded: degraded, Prompt: &decision.Prompt{Labels: decision.LabelsOf(findings)},
 		})
 		if degraded {
 			answer = decision.Stricter(answer, decision.PromptRiskRule(checked, answer.Labels))
@@ -95,6 +95,14 @@ func (e *Edge) prompt(ctx context.Context, now *rules, action contracts.Action) 
 			transform, answer.Approvers = nil, []string{"security"} // cleaning does not help
 		}
 	}
+	var basis *contracts.Basis
+	if !own && !stopped && checked { // a message that nobody could check is stopped, whatever the policies say
+		basis = &contracts.Basis{Labels: all, Degraded: degraded}
+		if len(findings) > 0 && leaks.Redact(action.Content.Text) != action.Content.Text {
+			count := int64(len(findings))
+			basis.Removable = &count
+		}
+	}
 	findings = append(findings, seen.Findings...)
 	verdict, err := newVerdict(action, answer, effects, findings, transform, degraded, start)
 	if err != nil {
@@ -106,10 +114,10 @@ func (e *Edge) prompt(ctx context.Context, now *rules, action contracts.Action) 
 	}
 	var labels []string
 	if verdict.Decision != "deny" {
-		labels = union(labelsOf(findings), named)
+		labels = union(decision.LabelsOf(findings), named)
 	}
 	event.Effects, event.Findings, event.Labels = verdict.Effects, findings, verdict.Labels
-	event.LabelsAdded = without(labels, known)
+	event.LabelsAdded, event.Basis = without(labels, known), basis
 	if verdict.Decision != "deny" {
 		e.remember(action, union(event.Labels, labels))
 		e.reads(now, action, nil, labels, false)

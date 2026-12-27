@@ -26,7 +26,7 @@ import (
 
 const (
 	defaultAddress = "127.0.0.1:47616"
-	maxBundle      = 16 << 20
+	maxBody        = 16 << 20
 	shortestToken  = 32
 	shutdownTime   = 5 * time.Second
 )
@@ -71,13 +71,8 @@ func run(ctx context.Context, setting func(string) string, out io.Writer) error 
 func handler(token string, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/bundles/check", func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBundle))
-		if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
-			answer(w, http.StatusRequestEntityTooLarge, problem{"The bundle is too large.", http.StatusRequestEntityTooLarge})
-			return
-		}
-		if err != nil {
-			answer(w, http.StatusBadRequest, problem{"The bundle could not be read.", http.StatusBadRequest})
+		body, ok := read(w, r)
+		if !ok {
 			return
 		}
 		problems, words := check(body)
@@ -87,6 +82,37 @@ func handler(token string, log *slog.Logger) http.Handler {
 			Problems []string         `json:"problems"`
 			Policies []decision.Words `json:"policies"`
 		}{problems, words})
+	})
+	mux.HandleFunc("GET /v1/policies/built-in", func(w http.ResponseWriter, _ *http.Request) {
+		policies, err := builtIn()
+		if err != nil {
+			log.Error("the built-in policies cannot be read")
+			answer(w, http.StatusInternalServerError, problem{"Something went wrong.", http.StatusInternalServerError})
+			return
+		}
+		answer(w, http.StatusOK, struct {
+			Policies []ourPolicy `json:"policies"`
+		}{policies})
+	})
+	mux.HandleFunc("POST /v1/decide-again", func(w http.ResponseWriter, r *http.Request) {
+		body, ok := read(w, r)
+		if !ok {
+			return
+		}
+		start := time.Now()
+		result, err := decideAgain(r.Context(), body)
+		if refused := (*refusal)(nil); errors.As(err, &refused) {
+			log.Info("refused to decide again", "bytes", len(body))
+			answer(w, http.StatusUnprocessableEntity, problem{refused.Error(), http.StatusUnprocessableEntity})
+			return
+		}
+		if err != nil {
+			log.Error("events cannot be decided again")
+			answer(w, http.StatusInternalServerError, problem{"Something went wrong.", http.StatusInternalServerError})
+			return
+		}
+		log.Info("decided again", "asked", result.Asked, "changed", len(result.Changed), "ms", time.Since(start).Milliseconds())
+		answer(w, http.StatusOK, result)
 	})
 	want := sha256.Sum256([]byte("Bearer " + token))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -111,6 +137,51 @@ func handler(token string, log *slog.Logger) http.Handler {
 	})
 }
 
+// read returns the body of a request, or answers that it cannot be used.
+func read(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
+		answer(w, http.StatusRequestEntityTooLarge, problem{"The request is too large.", http.StatusRequestEntityTooLarge})
+		return nil, false
+	}
+	if err != nil {
+		answer(w, http.StatusBadRequest, problem{"The request could not be read.", http.StatusBadRequest})
+		return nil, false
+	}
+	return body, true
+}
+
+// ourPolicy is a policy that comes with Pharos.
+type ourPolicy struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Cedar string `json:"cedar"`
+}
+
+func builtIn() ([]ourPolicy, error) {
+	policies, err := decision.BuiltIn()
+	if err != nil {
+		return nil, err
+	}
+	engine, err := decision.New(policies)
+	if err != nil {
+		return nil, err
+	}
+	words, err := engine.Words()
+	if err != nil {
+		return nil, err
+	}
+	titles := map[string]string{}
+	for _, one := range words {
+		titles[one.ID] = one.Title
+	}
+	var found []ourPolicy
+	for _, policy := range policies {
+		found = append(found, ourPolicy{policy.ID, titles[policy.ID], policy.Cedar})
+	}
+	return found, nil
+}
+
 // check says why an edge would refuse this bundle. When it would not, there is no
 // reason, and check returns what the policies say to people.
 func check(data []byte) ([]string, []decision.Words) {
@@ -125,7 +196,11 @@ func check(data []byte) ([]string, []decision.Words) {
 	if err != nil {
 		return strings.Split(err.Error(), "\n"), []decision.Words{}
 	}
-	return []string{}, engine.Words()
+	words, err := engine.Words()
+	if err != nil {
+		return []string{err.Error()}, []decision.Words{}
+	}
+	return []string{}, words
 }
 
 type problem struct {

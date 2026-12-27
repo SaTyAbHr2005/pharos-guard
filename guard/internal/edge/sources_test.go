@@ -494,6 +494,26 @@ func TestSharingWithSomebodyOutside(t *testing.T) {
 	}
 }
 
+// A policy compares text letter by letter, so a domain has one spelling. The part
+// before the @ stays, because it belongs to the other company.
+func TestSharingHasOneSpelling(t *testing.T) {
+	s := start(t, func(files *local.Files) {
+		files.Policies = append(files.Policies, contracts.Policy{ID: "x.site", Mode: "enforce", Cedar: `@id("x.site") @title("x") @what("a") @why("b") @next("c")
+			forbid (principal, action == Pharos::Action::"send_external", resource) when { resource.value like "*@example.net" };`})
+	})
+	for person, want := range map[string]string{
+		"Bob@example.net": "Bob@example.net", "Bob@EXAMPLE.NET": "Bob@example.net", "Bob@Example.net.": "Bob@example.net",
+	} {
+		action := call(t, newID(t, "ses"), "function", "share", map[string]string{"folder": "news", "person": person})
+		action.Tool.Cwd, action.Tool.Declared = nil, &contracts.Declared{Effects: []string{"change_permissions"}, Labels: []string{}}
+		verdict := s.decide(t, action)
+		expect(t, person, verdict, "deny", "policy", "x.site")
+		if !slices.ContainsFunc(verdict.Effects, func(effect contracts.Effect) bool { return effect.Target.Value == want }) {
+			t.Errorf("%s: %+v", person, verdict.Effects)
+		}
+	}
+}
+
 // An agent that starts another one passes its labels on, and gets them back.
 func TestAnAgentStartsAnother(t *testing.T) {
 	s := start(t, nil)

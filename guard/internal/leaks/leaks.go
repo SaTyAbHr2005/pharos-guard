@@ -64,15 +64,15 @@ func Redact(text string) string {
 func RedactAnyCase(text string) string {
 	text = Redact(text)
 	lower := strings.ToLower(text)
-	if len(lower) != len(text) { // some letters have another length in lower case
-		text = lower
-	}
 	var found []span
 	for _, f := range formats {
 		f.prefix = strings.ToLower(f.prefix)
 		inside := f.inside
 		f.inside = func(c byte) bool { return inside(c) || c >= 'a' && c <= 'z' && inside(c-'a'+'A') }
 		found = f.find(lower, found)
+	}
+	if len(found) > 0 && len(lower) != len(text) { // some letters have another length in lower case
+		text = lower
 	}
 	return replace(text, merge(found))
 }

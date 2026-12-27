@@ -232,7 +232,8 @@ func describe(event contracts.Event) []string {
 	if event.Content != nil && event.Content.Preview != nil {
 		what = *event.Content.Preview
 	}
-	if event.Verdict != nil {
+	// The verdict of an answer that went through is only there for the silent policies.
+	if event.Verdict != nil && (event.EventType != "action_finished" || event.Verdict.Decision != "allow") {
 		result = event.Verdict.Decision
 		if result == "deny" && event.Tool != nil && event.Outcome == nil {
 			result = "asked you" // whether it ran is in the event after it

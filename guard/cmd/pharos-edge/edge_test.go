@@ -384,3 +384,17 @@ func pretendEdge(t *testing.T, port int, answer string) *http.Server {
 	go server.Serve(listener)
 	return server
 }
+
+// An answer that went through can have a verdict, but the tool simply ran.
+func TestDescribeAnAnswer(t *testing.T) {
+	event := contracts.Event{
+		EventType: "action_finished", Outcome: &contracts.Outcome{Status: "succeeded"},
+		Verdict: &contracts.EventVerdict{Decision: "allow", ReasonCode: "policy", SilentPolicyIDs: []string{"x"}},
+	}
+	if columns := describe(event); columns[1] != "ran: succeeded" {
+		t.Errorf("got %q", columns)
+	}
+	if event.Verdict.Decision = "deny"; describe(event)[1] != "deny" {
+		t.Errorf("got %q", describe(event))
+	}
+}

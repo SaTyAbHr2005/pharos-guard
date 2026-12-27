@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/decision"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/leaks"
 )
@@ -92,7 +93,7 @@ func (e *Edge) lookForOrders(now *rules, action contracts.Action, effects []cont
 		if !seen.Complete {
 			e.log.Info("a result was only partly checked for orders", "action_id", action.ActionID)
 		}
-		if slices.Contains(categories(seen.Findings), ordersCategory) {
+		if slices.Contains(decision.Categories(seen.Findings), ordersCategory) {
 			if err := e.store.SuspectOrders(ctx, session); err != nil {
 				e.log.Error("a warning cannot be stored", "action_id", action.ActionID, "error", err)
 			}

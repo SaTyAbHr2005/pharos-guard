@@ -53,7 +53,7 @@ func TestCheckBundle(t *testing.T) {
 		change func(*contracts.Bundle)
 		want   string
 	}{
-		"the built-in policies": {func(*contracts.Bundle) {}, `{"problems":[],"policies":[{"id":"base.allow","title":"Allow what no other policy stops","what":null,"why":null,"next":null},{"id":"base.unreadable","title":"Unreadable actions need approval","what":"Pharos stopped this action.",`},
+		"the built-in policies": {func(*contracts.Bundle) {}, `{"problems":[],"policies":[{"id":"base.allow","title":"Allow what no other policy stops","what":null,"why":null,"next":null,"result":"allow","approver":null,"built_in":true,"names_person":false},{"id":"base.unreadable","title":"Unreadable actions need approval","what":"Pharos stopped this action.",`},
 		"a broken policy":       {func(b *contracts.Bundle) { b.Policies[0].Cedar = "permit (" }, `policy \"base.allow\"`},
 		"a wrong number":        {func(b *contracts.Bundle) { b.BundleVersion = 0 }, "bundle_version"},
 		"the same tool twice": {func(b *contracts.Bundle) {
@@ -71,15 +71,20 @@ func TestCheckBundle(t *testing.T) {
 
 func TestNobodyElseMayAsk(t *testing.T) {
 	for _, login := range []string{"", "Bearer ", "Bearer wrong", token} {
-		if code, _ := ask(t, "POST", "/v1/bundles/check", login, nil); code != http.StatusUnauthorized {
-			t.Errorf("%q: %d", login, code)
+		for _, path := range []string{"POST /v1/bundles/check", "POST /v1/decide-again", "GET /v1/policies/built-in"} {
+			method, path, _ := strings.Cut(path, " ")
+			if code, _ := ask(t, method, path, login, nil); code != http.StatusUnauthorized {
+				t.Errorf("%s, %q: %d", path, login, code)
+			}
 		}
 	}
 	if code, text := ask(t, "GET", "/health/live", "", nil); code != http.StatusOK || text != `{"status":"ok"}` {
 		t.Errorf("health: %d %s", code, text)
 	}
-	if code, _ := ask(t, "POST", "/v1/bundles/check", "Bearer "+token, make([]byte, maxBundle+1)); code != http.StatusRequestEntityTooLarge {
-		t.Errorf("too large: %d", code)
+	for _, path := range []string{"/v1/bundles/check", "/v1/decide-again"} {
+		if code, _ := ask(t, "POST", path, "Bearer "+token, make([]byte, maxBody+1)); code != http.StatusRequestEntityTooLarge {
+			t.Errorf("%s, too large: %d", path, code)
+		}
 	}
 	if err := run(t.Context(), func(string) string { return "short" }, io.Discard); err == nil {
 		t.Error("a short token was accepted")

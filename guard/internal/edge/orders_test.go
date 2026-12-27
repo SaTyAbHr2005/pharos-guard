@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/decision"
 )
 
 func saysOrders(parts []Part) (Seen, error) {
@@ -46,7 +47,7 @@ func TestOrdersInAText(t *testing.T) {
 	goesOn := s.decide(t, runs(session, "cat c.txt"))
 	expect(t, "read after orders", goesOn, "allow", "policy", "base.allow")
 	for _, verdict := range []contracts.Verdict{asked, goesOn} { // a company can have a policy about any action
-		if !slices.Contains(categories(verdict.Findings), ordersCategory) {
+		if !slices.Contains(decision.Categories(verdict.Findings), ordersCategory) {
 			t.Errorf("the finding is missing: %+v", verdict.Findings)
 		}
 	}
