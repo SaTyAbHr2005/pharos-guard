@@ -22,7 +22,7 @@ The exact names, fields and rules that every part of Pharos shares. For the big 
 |---|---|
 | Format | JSON, UTF-8, `snake_case` names |
 | Time | RFC 3339, UTC, with milliseconds: `2026-12-23T09:15:30.120Z` |
-| Version | Every top-level message has `schema_version`. All messages share one version. It started at `"0.1"` and is `"1.0"` since M11 |
+| Version | Every top-level message has `schema_version`. All messages share one version. It started at `"0.1"`, was `"1.0"` from M11 on and is `"1.1"` since M22 |
 | Checking the version | `contracts/versions.json` holds a hash of all schemas for each version. A test fails when a schema changes and the version does not. Add a line there, and never edit an old one |
 | Changing a message | Before 1.0, every change raises the second number, and readers accept only their own version. From 1.0 on, a new optional field raises the second number and anything else raises the first. Readers accept every version with their own first number, and writers use the newest one that they know |
 | Fields | Every field is required unless this document says optional. A field without a value is `null`, never left out |
@@ -49,6 +49,7 @@ A prefix, an underscore and a [ULID](https://github.com/ulid/spec).
 | `act_` | Action | `evd_` | Stored evidence |
 | `ver_` | Verdict | `rep_` | Report that a stop was wrong |
 | `stp_` | Stop | `ers_` | Request to delete the data of a person |
+| `chg_` | Change of a policy | | |
 
 - The IDs of a session and an action follow from the vendor's own IDs, when it has them. So every message about one session gives the same `session.id`, and the messages before and after one tool call share their `action_id`. All other IDs are new each time.
 - Standalone mode uses two fixed values: `ten_local` and `usr_local`.
@@ -479,6 +480,17 @@ The permanent record. This is what the server stores and the dashboard shows.
 | `approval_updated` | `{ "approval_id", "status" }` |
 | `connector_changed` | `{ "connector", "change", "protection_level" }`. Change is `installed`, `removed` or `level_changed` |
 | `edge_health` | `{ "kind", "events_dropped" }`. Kind is `heartbeat`, `buffer_full`, `bundle_rejected` or `local_error` |
+
+`basis` is optional. It holds what the verdict depended on and what the rest of the event does not say, so that the server can decide the same question again with other policies (section 14, "Testing a change"). An event has it when the policies were asked. Without it, nobody was asked, or the edge is older than version 1.1 of the messages.
+
+| Field of `basis` | Holds |
+|---|---|
+| `labels` | The labels that counted, without the ones from `findings` and from what this action itself reads |
+| `recent` | The effects of the session just now, without this action: `{ "<effect type>": <number> }`. A type that is missing counts as 0. Empty for a message and an answer |
+| `asked` | For each effect `true` or `false`: the person asked for exactly this. Empty when none was |
+| `to_its_subject` | Private data only goes back to the one that it is about |
+| `degraded` | The policies were asked with `context.degraded` |
+| `removable` | So many findings, counted from the first one, disappear when the content is cleaned. Null when it cannot be cleaned |
 
 `outcome` is null while the result is not known. Its `status` is `not_run`, `succeeded`, `failed` or `unknown`.
 
@@ -1010,9 +1022,14 @@ All paths start with `/api/v1`. Errors use `application/problem+json` (RFC 9457)
 | `GET /access-log` | Lists who looked at what | `pharos-privacy`, in the dashboard | M21 |
 | `GET /retention` | Says what is kept for how long, and when it was tidied up last | `pharos-privacy` and `pharos-admin` | M21 |
 | `GET /data-map` | Shows which agents used which kinds of data, and where data went | A signed-in person | M21 |
-| `GET /policies`, `POST /policies` | Lists and drafts policies | Dashboard | M22 |
-| `POST /policies/{id}/simulate` | Tests a policy on past events | Dashboard | M22 |
-| `POST /policies/{id}/publish` | Publishes after a second person agrees | Dashboard | M22 |
+| `GET /policies`, `GET /policies/versions` | Shows the policies that count now, and the older sets | `pharos-admin` and `pharos-security` | M22 |
+| `GET /policies/silent` | Says what the silent policies would have changed | `pharos-admin` and `pharos-security` | M22 |
+| `GET /policy-templates` | Lists the starter templates and what a form can say | `pharos-admin` | M22 |
+| `GET /policy-changes`, `GET /policy-changes/{id}` | Lists changes, and shows one | `pharos-admin` and `pharos-security` | M22 |
+| `POST /policy-changes`, `PUT /policy-changes/{id}` | Drafts a change, and changes the own draft | `pharos-admin`, in the dashboard | M22 |
+| `POST /policy-changes/{id}/test` | Tests a change on past events | `pharos-admin` and `pharos-security`, in the dashboard | M22 |
+| `POST /policy-changes/{id}/send`, `POST /policy-changes/{id}/withdraw` | Asks a second person, and takes the change back | Who made it, in the dashboard | M22 |
+| `POST /policy-changes/{id}/decision` | Publishes or refuses | Another person with `pharos-admin` or `pharos-security`, in the dashboard | M22 |
 
 `GET /health/live` and `GET /health/ready` are outside of `/api/v1`. They answer `{ "status" }` and need no sign-in. `ready` is 503 while PostgreSQL, NATS or ClickHouse does not answer, and does not say which one.
 
@@ -1041,8 +1058,8 @@ A person sends `Authorization: Bearer <access token>` from the company's own log
 | Role | May |
 |---|---|
 | Everybody | See their own sessions, enrol their own device |
-| `pharos-security` | Also list all sessions of the company, and open one with a reason. Register confidential files |
-| `pharos-admin` | See the protection levels of all devices. Manage policies and devices, from M22. **Not** see the sessions of others |
+| `pharos-security` | Also list all sessions of the company, and open one with a reason. Register confidential files. Decide about changes of policies, from M22 |
+| `pharos-admin` | See the protection levels of all devices. Draft and publish policies, from M22. **Not** see the sessions of others |
 | `pharos-privacy` | Read the access log. Decide about requests to delete data. Export the data of one person, with a reason. **Not** open sessions, incidents or evidence |
 
 To open a session of somebody else, the request needs the header `Pharos-Reason` with 10 to 300 characters, written as percent-encoded UTF-8, because a header cannot hold every language. It is written to `access_log`, with whose session it is, before anything is returned. Without the role, the answer is the same 404 as for a session that does not exist.
@@ -1298,7 +1315,7 @@ A request is `{ "erasure_id", "user": { "id", "name" }, "asked_by": { "id", "nam
 
 ### The access log
 
-`GET /access-log` has the filters `by` (who looked), `about` (whose data it was), `action`, `from`, `to`, `limit` (1 to 200, 50 when left out) and `cursor`. It answers `{ "lines", "next_cursor" }`, newest first. A line is `{ "at", "by": { "id", "name" }, "action", "about": [{ "id", "name" }], "about_more", "reason", "session_id", "incident_id", "evidence_id", "stop_id", "approval_id", "report_id", "file_id", "erasure_id" }`. `about` has at most 20 people, and `about_more` is the number of the others. What does not apply is null. **Nothing is counted for each person**, neither for those who look nor for the others. Reading the log is a line in the log. What others did with the data of the caller is left out, and `about` with the own ID gives 403. Otherwise a privacy officer could see an open incident about themself. Another one can see it.
+`GET /access-log` has the filters `by` (who looked), `about` (whose data it was), `action`, `from`, `to`, `limit` (1 to 200, 50 when left out) and `cursor`. It answers `{ "lines", "next_cursor" }`, newest first. A line is `{ "at", "by": { "id", "name" }, "action", "about": [{ "id", "name" }], "about_more", "reason", "session_id", "incident_id", "evidence_id", "stop_id", "approval_id", "report_id", "file_id", "erasure_id", "change_id" }`. `about` has at most 20 people, and `about_more` is the number of the others. What does not apply is null. **Nothing is counted for each person**, neither for those who look nor for the others. Reading the log is a line in the log. What others did with the data of the caller is left out, and `about` with the own ID gives 403. Otherwise a privacy officer could see an open incident about themself. Another one can see it.
 
 `GET /people?q=` needs 2 to 100 characters and answers `{ "people": [{ "id", "name", "email", "last_seen_at" }] }`, at most 20, by name.
 
@@ -1310,6 +1327,113 @@ A request is `{ "erasure_id", "user": { "id", "name" }, "asked_by": { "id", "nam
 - `agents` has at most 50 and is `[{ "agent", "sessions", "labels": [{ "label", "sessions" }] }]`: how many sessions each agent had, and in how many of them it touched each kind of data.
 - `places` is `[{ "agent", "place", "labels", "sent", "stopped", "last_at" }]`: where data went, or would have gone. It is made from the effects `send_external` and `spend`. `place` is a domain, `package` for something that is not a domain, or null when Pharos could not see where, such as for a tool. An email address is only counted with its domain. `labels` is what the session had touched before. `sent` and `stopped` are numbers of actions. An action that was asked about and never ran counts as `stopped`.
 - At most 200 places, the ones with private labels first, then the newest. `more_places` is the number of the others.
+
+### Policies
+
+**The newest bundle is the truth.** What counts now is read from it, and never from another table. The server first checks its signature with its own keys, so that a changed row of the database never gets a new signature.
+
+`GET /policies` answers `{ "bundle_version", "published_at", "policies", "waiting" }`. Without a bundle the first two are null. `waiting` is the number of changes that the caller can decide now. A policy is `{ "id", "title", "mode", "result", "approver", "message", "built_in", "cedar", "form" }`:
+
+| Field | Holds |
+|---|---|
+| `result` | What happens when it fits: `allow`, `notice`, `clean`, `ask` or `block` |
+| `approver` | `self` or the name of a group, and null without `ask` |
+| `message` | `{ "what", "why", "next" }` or null |
+| `built_in` | True when the text is exactly the one that comes with Pharos |
+| `form` | The form that made exactly this text, or null. Such a policy can be switched, removed or replaced, and its text can be changed |
+
+`GET /policies/versions` has `limit` (1 to 100, 20 when left out) and `before` (a number). It answers `{ "versions", "next_before" }`, newest first. A version is `{ "bundle_version", "published_at", "policies", "change" }`: the number of policies, and the change `{ "change_id", "kind", "policy_id", "title" }` that made it, or null when an operator published a folder.
+
+### The form of a policy
+
+A form becomes one `forbid` policy. **The Cedar text is what counts**, and the dashboard always shows it. The server writes the text, the same form always gives the same text, and `pharos-decision` checks it like every other.
+
+| Field | Holds |
+|---|---|
+| `about` | `actions`, `messages` (what a person writes) or `answers` (what a tool sends back) |
+| `effects` | Only for `actions`: 1 to 10 effect types. Otherwise empty |
+| `labels` | It fits when one of these labels counts. Empty: always |
+| `targets` | `{ "match", "patterns" }` or null, only for `actions`. `match` is `in` or `not_in`. A pattern is a domain, a path or another target, and `*` stands for any letters. With `not_in`, a target that nobody could see fits as well |
+| `tools`, `agents`, `groups` | `{ "match", "names" }` or null. A tool is `<server>/<tool>`, `<server>/*` or the name of a tool without a server. An agent is a product such as `claude_code`. `tools` is null for `messages` |
+| `more_than` | 1 to 1000 or null, only for `actions`: the session had more than so many effects of the same type in 10 minutes, with this one |
+| `result` | `block`, `ask` or `clean`. `clean` only for `messages` and `answers` |
+| `approver` | `self` or the name of a group for `ask`, otherwise null |
+| `title`, `what`, `why`, `next` | The words, with the limits in sections 7 and 11 |
+
+All conditions must fit. A list has at most 50 entries of 1 to 200 characters, without control characters. A domain is written in lower case. A path is compared as it was typed and in lower case, because of the one spelling in section 11.
+
+`GET /policy-templates` answers `{ "templates", "built_in", "agents", "groups" }`. A template is `{ "id", "title", "about", "blanks", "form" }`: `about` says in one or two sentences what it is for, and `blanks` names the fields that the company has to fill in, such as `targets`. There is one for each of: `production_changes`, `customer_data`, `secrets`, `unknown_websites`, `new_packages`, `payments`, `bulk_deletes` and `unapproved_agents`. `built_in` is `[{ "id", "title", "cedar" }]`, the policies that come with Pharos and are not in the newest bundle. `agents` and `groups` are the names that the company has seen, at most 200 each.
+
+### Changes of policies
+
+A change is about one policy, or it brings back an older set:
+
+`{ "change_id", "kind", "policy_id", "title", "mode", "cedar", "form", "restore_version", "note", "status", "made_by", "made_at", "sent_at", "before", "after", "stale", "test", "decided_by", "decided_at", "answer", "bundle_version", "may_decide" }`
+
+| Field | Holds |
+|---|---|
+| `kind` | `set` (new text, new mode or both), `remove` or `restore` |
+| `policy_id` | Null for `restore`. A new policy from a form gets `company.` and its title in small letters. When that ID exists, a number is added |
+| `mode` | `enforce` or `silent` for `set` |
+| `restore_version` | The number of the older set for `restore` |
+| `note` | Why, 10 to 500 characters. Passwords in it are replaced |
+| `made_by`, `decided_by` | `{ "id", "name" }`, or null for the second one |
+| `before`, `after` | The policies that differ, as `[{ "id", "title", "mode", "result", "approver", "message", "cedar" }]`. What is only in `before` goes away. For a change that was decided, both are as they were then |
+| `stale` | True when a policy in it was changed after the draft was made. It cannot be sent or published any more |
+| `test` | The newest test of this content, or null |
+
+| `status` | Meaning |
+|---|---|
+| `draft` | Only the person who made it can see it |
+| `waiting` | It waits for a second person. Nobody can change it any more |
+| `withdrawn` | The person who made it took it back |
+| `refused` | The answer says why |
+| `published` | It is in the bundle with `bundle_version` |
+
+- `POST /policy-changes` takes `{ "kind", "policy_id", "mode", "form", "cedar", "restore_version", "note" }`. What does not belong to the kind is null. `set` has a `form`, a `cedar`, or none of them to change only the mode. It answers 201. `PUT` takes the same, only for an own draft, and removes the test. When `pharos-decision` refuses the text, the answer is 422 with its reasons in `problems`, a list of texts. Only here an error repeats a part of the input, for the person who wrote it.
+- At most 20 drafts for each person, then 429.
+- `POST /policy-changes/{id}/send` needs a test of this content, otherwise 409. `restore` needs none, because it can be urgent.
+- `POST /policy-changes/{id}/decision` takes `{ "decision", "answer", "seen_version" }`. `decision` is `published` or `refused`. `answer` may be null for `published` and has 10 to 500 characters for `refused`. **`seen_version` is the number of the newest bundle that the person saw**, or null when there was none. When it is not the newest any more, the answer is 409 and the person has to look again.
+- **Two people are needed, also to go back.** The person who made the change gets 403. The database checks this a second time.
+- Publishing makes a new bundle with the next number. The settings of the newest one stay. An older set comes back under a new number too, because numbers only go up. Without any bundle there is nothing to change yet, then the answer is 409. The first one comes from an operator.
+- Everybody without one of the two roles gets 403. A draft of somebody else is a 404.
+- Lists have `status` (`open`, which is the default and means own drafts and everything that waits, `decided` or `all`), `limit` (1 to 200, 50 when left out) and `cursor`. They answer `{ "changes", "next_cursor" }`, newest first, without `cedar`, `form`, `before`, `after` and `test`.
+
+An operator with the keys can still publish a folder alone (`admin publish`). That is needed for the first bundle and after a disaster.
+
+### Testing a change
+
+`POST /policy-changes/{id}/test` takes `{ "days" }` (1 to 30). The server asks `pharos-decision` about every recorded question of that time again, once with the policies that count now and once with the change. **A change in silent mode is tested as if it was enforced.** It answers
+
+`{ "at", "days", "bundle_version", "asked", "fixed", "unknown", "complete", "changed", "sessions", "few_people", "outcomes", "agents", "effects", "places", "by_day" }`
+
+| Field | Holds |
+|---|---|
+| `asked` | Questions that were decided again |
+| `fixed` | Actions that no policy can change, because self-protection or a stop came first |
+| `unknown` | Events without `basis`. Nobody can say what would have happened, so they count nowhere else |
+| `complete` | False when only the newest 50,000 events were taken, or when the time of 45 seconds was over |
+| `changed`, `sessions` | How many questions get another outcome, and in how many sessions |
+| `outcomes` | `[{ "before", "after", "count" }]`. An outcome is `allow`, `clean`, `ask_person`, `ask_others` or `block` |
+| `agents`, `effects`, `places` | `[{ "name", "count" }]` about what changed, at most 20 each. A place is a domain, as in the data map. A message counts as the effect `submit_prompt` and an answer as `receive_result` |
+| `by_day` | `[{ "day", "count" }]` |
+
+- **No people and no number of people.** When the changed questions belong to fewer than 5 people, `few_people` is true, and `agents`, `effects`, `places` and `by_day` are empty. A policy that names a person (`Pharos::User`) cannot be tested, 422. Otherwise an admin could use tests to find out what one person did.
+- Each test is a line in the access log, with `change_id`.
+- **Each question is decided by itself, with what the session had done and touched at that time.** With the new policy, the session could have gone on in another way. Pharos does not guess that.
+- One test at a time for each company and two in one server process, then 429.
+
+`GET /policies/silent` has `days` (1 to 90, 30 when left out) and answers `{ "from", "policies" }`. A policy is `{ "id", "title", "result", "since", "changed", "sessions", "few_people", "agents", "effects", "by_day" }` for each silent policy in the newest bundle. `since` is when it became silent. The edges wrote this down while they decided (`silent_policy_ids`), so nothing is decided again here.
+
+### Requests to `pharos-decision`
+
+Only the server calls it, with a token of its own.
+
+| Endpoint | Takes | Answers |
+|---|---|---|
+| `POST /v1/bundles/check` | A bundle | `{ "problems", "policies" }`. A policy is `{ "id", "title", "what", "why", "next", "result", "approver", "built_in", "names_person" }` |
+| `GET /v1/policies/built-in` | | `{ "policies": [{ "id", "title", "cedar" }] }` |
+| `POST /v1/decide-again` | `{ "before", "after", "events" }`: two lists of policies as in a bundle, and at most 2,000 events. Of an event it needs `event_type`, `actor`, `agent`, `tool`, `effects`, `findings`, `verdict` and `basis` | `{ "asked", "fixed", "unknown", "changed": [{ "index", "before", "after" }] }`. The last two are `{ "outcome", "approvers", "policy_ids" }` |
 
 ### Approvals
 
@@ -1562,7 +1686,7 @@ The full tables are in `server/src/pharos_server/migrations`.
 | PostgreSQL | `registered_files`, `file_fingerprints` | M14 |
 | PostgreSQL | `reports` | M18 |
 | PostgreSQL | `approvals`, `approval_decisions`, `approval_news`, `chat_accounts`, `chat_codes` | M19 |
-| PostgreSQL | `policies`, `policy_versions` | M22 |
+| PostgreSQL | `policy_changes` | M22 |
 | ClickHouse | `events` | M9 |
 | NATS subjects | `pharos.events.<tenant_id>` in the stream `PHAROS_EVENTS`. One message holds one accepted batch | M9 |
 | Object store | `evidence/<tenant_id>/<evidence_id>` | M20 |

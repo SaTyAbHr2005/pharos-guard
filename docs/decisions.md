@@ -84,6 +84,10 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-069](#d-069-only-one-small-program-can-delete-history) | Only one small program can delete history | Default |
 | [D-070](#d-070-deleting-a-person-needs-two-people-and-incidents-stay) | Deleting a person needs two people, and incidents stay | Default |
 | [D-071](#d-071-people-see-that-somebody-looked-but-later-and-without-a-name) | People see that somebody looked, but later and without a name | Default |
+| [D-072](#d-072-an-event-says-what-its-verdict-depended-on) | An event says what its verdict depended on | Default |
+| [D-073](#d-073-a-change-is-about-one-policy-and-needs-two-people) | A change is about one policy and needs two people | Default |
+| [D-074](#d-074-a-form-writes-the-cedar-text-and-the-text-counts) | A form writes the Cedar text, and the text counts | Default |
+| [D-075](#d-075-a-test-of-a-policy-tells-nothing-about-single-people) | A test of a policy tells nothing about single people | Default |
 
 ---
 
@@ -899,6 +903,46 @@ Both are only in the memory of the edge. When it starts again, there are more qu
 **Why:** a look at once would warn an attacker inside of the company. A name could lead to pressure on somebody who does their work. Never showing it would make the log a secret.
 
 **Cost:** for 7 days, and longer during an incident, the page shows less than there is. It says so all the time, for everybody, so that this gives nothing away.
+
+## D-072: An event says what its verdict depended on
+
+**Date:** 27 December 2026
+
+**Meaning:** the edge adds the optional part `basis` to an event. The server can then ask the same engine the same question with other policies. An event without it counts as unknown.
+
+**Why:** a test on past events is only worth something when it gives the same verdicts as the edge. What the session had touched, how much it had deleted just now and what the person had asked for are not in the older events. The server could guess them, and would then be wrong without knowing it.
+
+**Cost:** events are a little larger, and events from before this version cannot be tested.
+
+## D-073: A change is about one policy and needs two people
+
+**Date:** 27 December 2026
+
+**Meaning:** an admin drafts a change of one policy, tests it, and sends it to a second person. Only that person can publish it. Going back to an older set works the same way. The API makes and signs the new bundle, and the database refuses one without a decision of two people.
+
+**Why:** a small change can be read and tested. One person who is wrong, or whose account was stolen, cannot switch the protection off. With a separate program for publishing there would be one more thing to run, and the API holds the keys already.
+
+**Cost:** a company needs two people with these roles. When something is urgent, an operator can publish a folder alone.
+
+## D-074: A form writes the Cedar text, and the text counts
+
+**Date:** 27 December 2026
+
+**Meaning:** the starter templates are forms that are filled in already. The server turns a form into Cedar. The dashboard shows the text, and whoever knows Cedar can write it directly. A form is never read back from a text.
+
+**Why:** a non-technical admin needs no Cedar, and there is still only one language that decides (D-004). Reading a form out of any text could show something else than what the policy does.
+
+**Cost:** a policy that was written by hand has no form.
+
+## D-075: A test of a policy tells nothing about single people
+
+**Date:** 27 December 2026
+
+**Meaning:** a test gives numbers for the company. Below 5 people it gives only totals. A policy that names a person cannot be tested, and each test is in the access log.
+
+**Why:** an admin may not see the sessions of others. A policy such as "everything that this person sends to this website" would otherwise answer exactly that.
+
+**Cost:** a small company sees less. A group with few people shows totals only.
 
 ---
 

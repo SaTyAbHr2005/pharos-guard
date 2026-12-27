@@ -65,7 +65,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M19 | [Approvals](#m19-approvals) | M18 | Done 25 December 2026 |
 | M20 | [Incidents](#m20-incidents) | M19 | Done 25 December 2026 |
 | M21 | [Privacy controls and My activity](#m21-privacy-controls-and-my-activity) | M20 | Done 26 December 2026 |
-| M22 | [Policy editor, simulation and Stage 3 check](#m22-policy-editor-simulation-and-stage-3-check) | M21 | Not started |
+| M22 | [Policy editor, simulation and Stage 3 check](#m22-policy-editor-simulation-and-stage-3-check) | M21 | In progress |
 | **Stage 4** | **Enterprise reach** | | |
 | M23 | [Claude apps for Enterprise](#m23-claude-apps-for-enterprise) | M22 | Not started |
 | M24 | [Copilot Studio](#m24-copilot-studio) | M23 | Not started |
