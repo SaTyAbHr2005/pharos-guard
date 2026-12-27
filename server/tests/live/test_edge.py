@@ -478,7 +478,8 @@ def test_an_incident_from_the_edge_to_the_edge(
         mine = [one for one in found if one["person"]["name"] == "Leo Test"]
         ready = mine and len(mine[0]["steps"]) >= 7
         stored = ready and [one for one in mine[0]["evidence"] if one["status"] == "stored"]
-        return mine if stored and len(stored) >= 6 else None
+        # One for each try, and one for the step that packed the file
+        return mine if stored and len(stored) >= 7 else None
 
     mine = wait_for(one_incident, 90)
     assert len(mine) == 1  # six tries, one incident
