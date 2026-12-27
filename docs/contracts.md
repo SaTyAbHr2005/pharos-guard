@@ -460,7 +460,7 @@ The permanent record. This is what the server stores and the dashboard shows.
 | `session_started` | A session starts |
 | `prompt_submitted` | The person sends a message |
 | `action_decided` | A verdict was given before a tool ran |
-| `action_finished` | A tool ended. Carries the outcome and `labels_added` |
+| `action_finished` | A tool ended. Carries the outcome and `labels_added`. It has a verdict only when its answer was changed or held back, or when a silent policy would have done that. In the last case the verdict says `allow` |
 | `output_sent` | The final answer was given |
 | `session_ended` | A session ends |
 | `approval_updated` | An approval changed status |
@@ -481,7 +481,7 @@ The permanent record. This is what the server stores and the dashboard shows.
 | `connector_changed` | `{ "connector", "change", "protection_level" }`. Change is `installed`, `removed` or `level_changed` |
 | `edge_health` | `{ "kind", "events_dropped" }`. Kind is `heartbeat`, `buffer_full`, `bundle_rejected` or `local_error` |
 
-`basis` is optional. It holds what the verdict depended on and what the rest of the event does not say, so that the server can decide the same question again with other policies (section 14, "Testing a change"). An event has it when the policies were asked. Without it, nobody was asked, or the edge is older than version 1.1 of the messages.
+`basis` is optional. It holds what the verdict depended on and what the rest of the event does not say, so that the server can decide the same question again with other policies (section 14, "Testing a change"). An event has it when the policies were asked. Without it, nobody was asked, or the edge is older than version 1.1 of the messages. It is also left out when a cleaned version of an action would do something else than the first one, because the event holds only the effects of one of them.
 
 | Field of `basis` | Holds |
 |---|---|
@@ -1352,15 +1352,15 @@ A form becomes one `forbid` policy. **The Cedar text is what counts**, and the d
 |---|---|
 | `about` | `actions`, `messages` (what a person writes) or `answers` (what a tool sends back) |
 | `effects` | Only for `actions`: 1 to 10 effect types. Otherwise empty |
-| `labels` | It fits when one of these labels counts. Empty: always |
+| `labels` | It fits when one of these labels counts. For `actions`, that is everything the session has touched. A message or an answer is judged only by what it holds itself. Empty: always |
 | `targets` | `{ "match", "patterns" }` or null, only for `actions`. `match` is `in` or `not_in`. A pattern is a domain, a path or another target, and `*` stands for any letters. With `not_in`, a target that nobody could see fits as well |
 | `tools`, `agents`, `groups` | `{ "match", "names" }` or null. A tool is `<server>/<tool>`, `<server>/*` or the name of a tool without a server. An agent is a product such as `claude_code`. `tools` is null for `messages` |
 | `more_than` | 1 to 1000 or null, only for `actions`: the session had more than so many effects of the same type in 10 minutes, with this one |
-| `result` | `block`, `ask` or `clean`. `clean` only for `messages` and `answers` |
+| `result` | `block`, `ask` or `clean`. `clean` only for `messages` and `answers`, and only when `labels` is exactly `["secret"]`, because Pharos takes nothing else out |
 | `approver` | `self` or the name of a group for `ask`, otherwise null |
 | `title`, `what`, `why`, `next` | The words, with the limits in sections 7 and 11 |
 
-All conditions must fit. A list has at most 50 entries of 1 to 200 characters, without control characters. A domain is written in lower case. A path is compared as it was typed and in lower case, because of the one spelling in section 11. A Windows path has only one spelling: the drive letter in upper case and the rest in lower case. `C:/hr/*` means what is in the folder. To cover the folder itself, for example when it is deleted, list `C:/hr` as well. An entry that could never fit, such as one with `https://` or a port, is refused. So is a form that gets too long for the engine, or one with the words `orders_suspected` or `injected_instructions` in it (D-007).
+All conditions must fit. A list has at most 50 entries of 1 to 200 characters, without control characters. A domain is written in lower case. A path is compared as it was typed and in lower case, because of the one spelling in section 11. A Windows path has only one spelling: the drive letter in upper case and the rest in lower case. `C:/hr/*` means what is in the folder. To cover the folder itself, for example when it is deleted, list `C:/hr` as well. An entry that could never fit is refused: one with `https://`, a port, a variable such as `%USERPROFILE%`, a path that starts in the middle such as `production/*`, or a domain with a sign that nobody can see or with other letters than its `xn--` spelling. With `in`, a domain also fits a mail to somebody there. With `not_in` it does not, and `*@example.com` is an entry of its own. Otherwise a website such as `gmail.com` on the list would open the way to every mailbox there. So is a form that gets too long for the engine, or one with the words `orders_suspected` or `injected_instructions` in it (D-007).
 
 `GET /policy-templates` answers `{ "templates", "built_in", "agents", "groups" }`. A template is `{ "id", "title", "about", "blanks", "form" }`: `about` says in one or two sentences what it is for, and `blanks` names the fields that the company has to fill in, such as `targets`. There is one for each of: `production_changes`, `customer_data`, `secrets`, `unknown_websites`, `new_packages`, `payments`, `bulk_deletes` and `unapproved_agents`. `built_in` is `[{ "id", "title", "cedar" }]`, the policies that come with Pharos and are not in the newest bundle. `agents` and `groups` are the names that the company has seen, at most 200 each.
 
@@ -1403,7 +1403,7 @@ An operator with the keys can still publish a folder alone (`admin publish`). Th
 
 ### Testing a change
 
-`POST /policy-changes/{id}/test` takes `{ "days" }` (1 to 30). The server asks `pharos-decision` about every recorded question of that time again, once with the policies that count now and once with the change. **A change in silent mode is tested as if it was enforced.** One case is different: when the same policy is enforced now, the change is tested as it is, so the answer shows what would no longer be stopped. It answers
+`POST /policy-changes/{id}/test` takes `{ "days" }` (7, 14 or 30). While a change waits, only somebody else than the person who made it can test it again, otherwise 409. The server asks `pharos-decision` about every recorded question of that time again, once with the policies that count now and once with the change. **A change in silent mode is tested as if it was enforced.** One case is different: when the same policy is enforced now, the change is tested as it is, so the answer shows what would no longer be stopped. It answers
 
 `{ "at", "days", "bundle_version", "asked", "fixed", "unknown", "complete", "changed", "sessions", "few_people", "outcomes", "agents", "effects", "places", "by_day" }`
 
@@ -1411,19 +1411,19 @@ An operator with the keys can still publish a folder alone (`admin publish`). Th
 |---|---|
 | `asked` | Questions that were decided again |
 | `fixed` | Actions that no policy can change, because self-protection or a stop came first |
-| `unknown` | Events without `basis`. Nobody can say what would have happened, so they count nowhere else |
+| `unknown` | Events without `basis`, or with one that does not fit. Nobody can say what would have happened, so they count nowhere else. An answer of a tool that went through before version 1.1 left no trace of its check, so it is not even in this number |
 | `complete` | False when only the newest 50,000 events were taken, or when the time of 45 seconds was over |
 | `changed`, `sessions` | How many questions get another outcome, and in how many sessions |
 | `outcomes` | `[{ "before", "after", "count" }]`. An outcome is `allow`, `clean`, `ask_person`, `ask_others` or `block` |
 | `agents`, `effects`, `places` | `[{ "name", "count" }]` about what changed, at most 20 each. A place is a domain, as in the data map. A message counts as the effect `submit_prompt` and an answer as `receive_result` |
 | `by_day` | `[{ "day", "count" }]` |
 
-- **No people and no number of people.** When the changed questions belong to fewer than 5 people, `few_people` is true, and `agents`, `effects`, `places` and `by_day` are empty. A policy that names a person (`Pharos::User`) cannot be tested, 422. Otherwise an admin could use tests to find out what one person did.
+- **No people and no number of people.** When the changed questions belong to fewer than 5 people, `few_people` is true, and `agents`, `effects`, `places` and `by_day` are empty. A policy that names a person (`Pharos::User`) cannot be tested, 422. Otherwise an admin could use tests to find out what one person did. So such a policy cannot be made, switched or removed in the dashboard. An operator can do that, or two people go back to an older version.
 - Each test is a line in the access log, with `change_id`.
 - **Each question is decided by itself, with what the session had done and touched at that time.** With the new policy, the session could have gone on in another way. Pharos does not guess that.
 - One test at a time for each company and two in one server process, then 429.
 
-`GET /policies/silent` has `days` (1 to 90, 30 when left out) and answers `{ "from", "policies" }`. A policy is `{ "id", "title", "result", "since", "changed", "sessions", "few_people", "agents", "effects", "by_day" }` for each silent policy in the newest bundle. `since` is when it became silent. The edges wrote this down while they decided (`silent_policy_ids`), so nothing is decided again here.
+`GET /policies/silent` has `days` (7, 30 or 90, 30 when left out) and answers `{ "from", "policies" }`. A policy is `{ "id", "title", "result", "since", "changed", "sessions", "few_people", "agents", "effects", "by_day" }` for each silent policy in the newest bundle. `since` is when it became silent. The edges wrote this down while they decided (`silent_policy_ids`), so nothing is decided again here.
 
 ### Requests to `pharos-decision`
 

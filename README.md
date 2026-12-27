@@ -230,6 +230,7 @@ Good to know before you start:
 - Codex cannot ask you from a hook. With a server, you say yes on the approval page. Without one, such an action is blocked. It also starts PowerShell for each hook, which costs about 0.6 seconds for each tool call.
 - Without a server, nobody but you can be asked. An action that needs somebody else's approval is blocked.
 - With a server, a stopped action comes with a link to a page. There, somebody who may decide sees what would happen and says yes or no. A yes counts for exactly this action, once. The agent then has to run it again.
+- An admin changes the policies in the dashboard, with a form or as Cedar text. A test on past events shows what the change would have done, and a second person has to publish it. A new policy can be silent at first: it stops nobody and writes down what it would have done.
 - An approver can get a message in Slack or Microsoft Teams ([how to set it up](docs/chat.md)). It was tested with a simulator only.
 - The security team of your company can stop a session or an agent. It reaches a computer in up to 15 seconds while an agent works, and later when the computer is offline. A command that already runs goes on.
 - It keeps its settings, policies and events in the folder `.pharos` in your home folder.

@@ -24,6 +24,7 @@ How to prove that something works. **"It should work" is not a result. Run it, r
 | Marker test | A blocked action never ran | A real agent | M5 |
 | Separation | One company never sees another | A running server | M9 |
 | Scenario | All connectors give the same result | Section 5 | M11 |
+| Forms | The Cedar text of a form does what the form says, and the engine says so | Files in `server/tests/policyforms/` | M22 |
 | Failure | Each part fails the safe way | Stopping services on purpose | M4, M9, M30 |
 | Benchmark | How good detection is, in numbers | The pretend company | M17 |
 

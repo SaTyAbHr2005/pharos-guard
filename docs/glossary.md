@@ -47,6 +47,7 @@ One word for one thing. Use these words in code, documents and screens.
 | **Silent mode** | A policy that records what it would have done and stops nothing |
 | **Standalone mode** | The edge working alone, without a server |
 | **Sub-agent** | An agent started by another agent |
+| **Template** | A form of a policy that is filled in already, for a new policy |
 | **Tenant** | One company on a Pharos server |
 | **Trusted list** | Domains the company counts as inside |
 | **Verdict** | The decision about one action: `allow`, `transform` or `deny` |

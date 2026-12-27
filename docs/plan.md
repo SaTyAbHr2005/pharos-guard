@@ -658,11 +658,11 @@ Some rules were written after seeing the open attacks, so only the held-out part
 
 **Tasks**
 
-- [ ] M22.1 Build the starter templates from blueprint section 7 in plain language
-- [ ] M22.2 Build the policy editor
-- [ ] M22.3 Test a policy on past events with `pharos-decision`, and show what it would have stopped
-- [ ] M22.4 Show silent mode results
-- [ ] M22.5 Require a second person before publishing, and add roll back
+- [x] M22.1 Build the starter templates from blueprint section 7 in plain language
+- [x] M22.2 Build the policy editor
+- [x] M22.3 Test a policy on past events with `pharos-decision`, and show what it would have stopped
+- [x] M22.4 Show silent mode results
+- [x] M22.5 Require a second person before publishing, and add roll back
 - [ ] M22.6 Run the Stage 3 test with non-technical people
 
 **Done when**
@@ -670,6 +670,18 @@ Some rules were written after seeing the open attacks, so only the held-out part
 - The simulation gives the same verdicts as the edge for the same events.
 - One person alone cannot publish a policy.
 - Stage 3 exit: in a test with at least 5 non-technical people, most fix a stopped task without help. The real number is written down.
+
+**Still open:** nobody has done the [Stage 3 test](stage3-test.md) yet. It needs people. It can be done on the same day as the reading test of M18.
+
+**The first two lines are proven.** `TestDecidingAgainIsWhatTheEdgeDoes` in `guard/internal/edge` lets real edges with different policies decide the same made-up questions, and then decides each recorded one again with the policies of the others. The answer is what the other edge really did, or the question is counted as unknown. `server/tests/live/test_live_policies.py` goes the whole way with the real databases, from a draft to the computer of an employee and back. There, the person who made a change gets 403, and the database refuses a bundle without a second person, also when the API is not asked.
+
+**Good to know**
+
+- An operator with the keys of the server can still publish alone. That is needed for the first policies.
+- The test on past events says what would have changed, one action at a time. It cannot know what an agent would have done after a stop.
+- Events from before message version 1.1 cannot be decided again, so a test only counts them.
+- A policy that names one person cannot be tested, made, switched or removed in the dashboard.
+- Older sets are listed for ever. A company that publishes very often gets a long list.
 
 ---
 
