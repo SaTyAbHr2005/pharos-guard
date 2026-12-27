@@ -1360,7 +1360,7 @@ A form becomes one `forbid` policy. **The Cedar text is what counts**, and the d
 | `approver` | `self` or the name of a group for `ask`, otherwise null |
 | `title`, `what`, `why`, `next` | The words, with the limits in sections 7 and 11 |
 
-All conditions must fit. A list has at most 50 entries of 1 to 200 characters, without control characters. A domain is written in lower case. A path is compared as it was typed and in lower case, because of the one spelling in section 11.
+All conditions must fit. A list has at most 50 entries of 1 to 200 characters, without control characters. A domain is written in lower case. A path is compared as it was typed and in lower case, because of the one spelling in section 11. A Windows path has only one spelling: the drive letter in upper case and the rest in lower case. `C:/hr/*` means what is in the folder. To cover the folder itself, for example when it is deleted, list `C:/hr` as well. An entry that could never fit, such as one with `https://` or a port, is refused. So is a form that gets too long for the engine, or one with the words `orders_suspected` or `injected_instructions` in it (D-007).
 
 `GET /policy-templates` answers `{ "templates", "built_in", "agents", "groups" }`. A template is `{ "id", "title", "about", "blanks", "form" }`: `about` says in one or two sentences what it is for, and `blanks` names the fields that the company has to fill in, such as `targets`. There is one for each of: `production_changes`, `customer_data`, `secrets`, `unknown_websites`, `new_packages`, `payments`, `bulk_deletes` and `unapproved_agents`. `built_in` is `[{ "id", "title", "cedar" }]`, the policies that come with Pharos and are not in the newest bundle. `agents` and `groups` are the names that the company has seen, at most 200 each.
 
@@ -1403,7 +1403,7 @@ An operator with the keys can still publish a folder alone (`admin publish`). Th
 
 ### Testing a change
 
-`POST /policy-changes/{id}/test` takes `{ "days" }` (1 to 30). The server asks `pharos-decision` about every recorded question of that time again, once with the policies that count now and once with the change. **A change in silent mode is tested as if it was enforced.** It answers
+`POST /policy-changes/{id}/test` takes `{ "days" }` (1 to 30). The server asks `pharos-decision` about every recorded question of that time again, once with the policies that count now and once with the change. **A change in silent mode is tested as if it was enforced.** One case is different: when the same policy is enforced now, the change is tested as it is, so the answer shows what would no longer be stopped. It answers
 
 `{ "at", "days", "bundle_version", "asked", "fixed", "unknown", "complete", "changed", "sessions", "few_people", "outcomes", "agents", "effects", "places", "by_day" }`
 
