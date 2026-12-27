@@ -1,7 +1,7 @@
 {
   "id": "customer_data",
   "title": "Customer data in messages",
-  "about": "Takes phone numbers, card numbers and other personal data out of a message before an agent gets it. A policy that comes with Pharos already asks for approval before such data leaves the company.",
+  "about": "Stops a message to an agent when it holds a phone number, a card number or other personal data. The server of Pharos has to be there to find them. A policy that comes with Pharos already asks for approval before such data leaves the company.",
   "blanks": [],
   "form": {
     "about": "messages",
@@ -14,11 +14,11 @@
     "agents": null,
     "groups": null,
     "more_than": null,
-    "result": "clean",
+    "result": "block",
     "approver": null,
     "title": "Do not send customer data to an agent",
     "what": "Pharos stopped this message.",
     "why": "It contains personal data, such as a phone number or a card number.",
-    "next": "Send the cleaned version, or describe the case without the data of a person."
+    "next": "Take the data of the person out, and send the message again."
   }
 }

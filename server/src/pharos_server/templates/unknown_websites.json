@@ -1,7 +1,7 @@
 {
   "id": "unknown_websites",
   "title": "Websites that are not on your list",
-  "about": "Asks the person before an agent opens a website that is not on your list or sends something there, and when Pharos cannot see where data goes, such as with a mail program or a tool. A web search in Claude Code is left out.",
+  "about": "Asks the person before an agent opens a website that is not on your list or sends something there, and when Pharos cannot see where data goes, such as with a mail program or a tool. A mail needs an entry of its own, such as *@example.com. A web search in Claude Code is left out.",
   "blanks": [
     "targets"
   ],

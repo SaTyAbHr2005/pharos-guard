@@ -4,7 +4,7 @@
     "about": "answers",
     "effects": [],
     "labels": [
-      "personal_data"
+      "secret"
     ],
     "tools": {
       "match": "in",
@@ -30,7 +30,7 @@
     "@next(\"What to do now.\")",
     "forbid (principal, action == Pharos::Action::\"receive_result\", resource)",
     "when {",
-    "  resource.labels.containsAny([\"personal_data\"])",
+    "  resource.labels.containsAny([\"secret\"])",
     "}",
     "when {",
     "  !(context has mcp_server) && [\"lookup\"].contains(context.tool_name) ||",
@@ -42,7 +42,7 @@
   ],
   "tests": [
     {
-      "name": "An answer with personal data",
+      "name": "An answer with a password",
       "given": {
         "tool": {
           "kind": "mcp_tool",
@@ -51,7 +51,7 @@
         },
         "result": {
           "labels": [
-            "personal_data"
+            "secret"
           ]
         }
       },
@@ -72,7 +72,7 @@
         },
         "result": {
           "labels": [
-            "personal_data"
+            "secret"
           ]
         }
       },
@@ -87,7 +87,7 @@
       "name": "Only the session has it",
       "given": {
         "labels": [
-          "personal_data"
+          "secret"
         ],
         "tool": {
           "kind": "mcp_tool",
@@ -115,7 +115,7 @@
         },
         "result": {
           "labels": [
-            "personal_data"
+            "secret"
           ]
         }
       },
@@ -137,7 +137,7 @@
         },
         "result": {
           "labels": [
-            "personal_data"
+            "secret"
           ]
         }
       },
@@ -153,7 +153,7 @@
       "given": {
         "prompt": {
           "labels": [
-            "personal_data"
+            "secret"
           ]
         }
       },

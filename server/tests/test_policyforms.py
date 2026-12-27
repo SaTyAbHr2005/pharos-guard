@@ -2,8 +2,7 @@
 
 The files in policyforms/ hold a form, the exact text, and questions in the format of
 a policy test file. These tests compare the texts. The questions are for the policy
-engine: write each text into a folder with base.allow.cedar, the questions into
-another one, and run "pharos-edge policy test --policies <folder> <folder>".
+engine, see guard/cmd/pharos-edge/policyforms_test.go.
 """
 
 import json
@@ -192,6 +191,22 @@ def test_refused_letters(bad):
         {"title": None},
         {"extra": 1},
         # They could never fit
+        {"targets": {"match": "in", "patterns": ["b\u00fccher.example"]}},
+        {"targets": {"match": "in", "patterns": ["evil.example\u200b"]}},
+        {"targets": {"match": "in", "patterns": ["production/*"]}},
+        {"targets": {"match": "in", "patterns": ["hr\\pay\\*"]}},
+        {"targets": {"match": "in", "patterns": ["example.com/upload"]}},
+        {"targets": {"match": "in", "patterns": ["%USERPROFILE%/secret/*"]}},
+        {"targets": {"match": "in", "patterns": ["$HOME/secret/*"]}},
+        # Only passwords and keys can be taken out
+        {"about": "messages", "effects": [], "result": "clean"},
+        {"about": "messages", "effects": [], "result": "clean", "labels": ["personal_data"]},
+        {
+            "about": "answers",
+            "effects": [],
+            "result": "clean",
+            "labels": ["secret", "confidential"],
+        },
         {"targets": {"match": "in", "patterns": ["https://example.com"]}},
         {"targets": {"match": "in", "patterns": ["example.com:8080"]}},
         {"targets": {"match": "in", "patterns": ["C:\\hr\\"]}},
@@ -210,6 +225,14 @@ def test_refused_forms(fields):
     del missing["groups"]
     with pytest.raises(ValidationError):
         Form.model_validate(missing)
+
+
+def test_names_with_a_slash():
+    def patterns(*all_of_them, effects=("install_package",)):
+        return form(effects=list(effects), targets={"match": "in", "patterns": list(all_of_them)})
+
+    patterns("@scope/name", "github.com/some/module")
+    patterns("*/production/*", "C:/$Recycle.Bin/*", "/srv/*", "//share/*", effects=["write"])
 
 
 def test_longest_form():

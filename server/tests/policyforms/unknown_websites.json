@@ -22,7 +22,6 @@
     "  ![\"tool\", \"unknown\"].contains(resource.kind) && resource.value != \"\" &&",
     "  !(resource.value like \"//*\") && (",
     "    resource.value like \"example.com\" ||",
-    "    resource.value like \"*@example.com\" ||",
     "    resource.value like \"*.example.com\"",
     "  )",
     "}",
@@ -231,7 +230,7 @@
       }
     },
     {
-      "name": "A mail to somebody there",
+      "name": "A mail to somebody there needs an entry of its own",
       "given": {
         "effects": [
           {
@@ -246,9 +245,12 @@
         ]
       },
       "expect": {
-        "decision": "allow",
+        "decision": "deny",
         "policy_ids": [
-          "base.allow"
+          "company.unknown_websites"
+        ],
+        "approvers": [
+          "self"
         ]
       }
     },

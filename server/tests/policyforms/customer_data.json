@@ -4,10 +4,10 @@
   "cedar": [
     "@id(\"company.customer_data\")",
     "@title(\"Do not send customer data to an agent\")",
-    "@on_deny(\"redact\")",
+    "@on_deny(\"block\")",
     "@what(\"Pharos stopped this message.\")",
     "@why(\"It contains personal data, such as a phone number or a card number.\")",
-    "@next(\"Send the cleaned version, or describe the case without the data of a person.\")",
+    "@next(\"Take the data of the person out, and send the message again.\")",
     "forbid (principal, action == Pharos::Action::\"submit_prompt\", resource)",
     "when {",
     "  resource.labels.containsAny([\"personal_data\"])",
@@ -24,7 +24,7 @@
         }
       },
       "expect": {
-        "decision": "transform",
+        "decision": "deny",
         "policy_ids": [
           "company.customer_data"
         ]

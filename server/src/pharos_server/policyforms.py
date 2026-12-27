@@ -39,6 +39,7 @@ _TEMPLATES = (
 _ID = TypeAdapter(PolicyId)
 _DRIVE = re.compile(r"[A-Za-z]:(?:[/*]|$)")
 _HOST = re.compile(r"[\w*-]{1,63}(?:\.[\w*-]{1,63})*\.?")
+_PART = re.compile(r"(?![A-Za-z]:)[^*/\\][^/\\]*[/\\]")  # a path that starts in the middle
 _PORT = re.compile(r"[\w*.-]+\.[\w*-]+:[0-9]+")
 
 
@@ -59,6 +60,14 @@ def _entry(text: str) -> str:
 def _pattern(text: str) -> str:
     """Refuse what could never fit, because nobody would notice it."""
     path = text.replace("\\", "/")
+    if "/" not in path:
+        # A domain reaches the policies without these letters, and in the spelling of its record.
+        if any(unicodedata.category(one) == "Cf" for one in path):
+            raise ValueError("it has a sign that nobody can see")
+        if "." in path and not path.isascii() and _HOST.fullmatch(path):
+            raise ValueError("write a domain with other letters in its xn-- spelling")
+    if path[0] in "%$":
+        raise ValueError("write the whole path, without a variable")
     if "://" in path:
         raise ValueError("write only the domain, such as example.com, without https://")
     if _PORT.fullmatch(path):
@@ -131,12 +140,22 @@ class Form(_Part):
                 raise ValueError("a policy about actions needs 1 to 10 different effects")
             if self.result == "clean":
                 raise ValueError("only a message or an answer can be cleaned")
+            # A path is always whole in an event. Only the name of a package can look like this.
+            if self.targets and "install_package" not in self.effects:
+                if any(_PART.match(one) for one in self.targets.patterns):
+                    raise ValueError(
+                        "write the whole path, or */ before it for a folder in any place. "
+                        "A tool goes into tools, and a website has no path"
+                    )
         elif self.effects or self.targets or self.more_than is not None:
             raise ValueError("effects, targets and more_than are only for actions")
         if self.about == "messages" and self.tools:
             raise ValueError("a message has no tool")
         if (self.result == "ask") != (self.approver is not None):
             raise ValueError("an approver is needed for ask, and only there")
+        if self.result == "clean" and self.labels != ["secret"]:
+            # Nothing else is ever taken out, so the person would wait for a cleaned version.
+            raise ValueError("only passwords and keys can be cleaned out")
         text = to_cedar("x" * 128, self)
         if any(word in text for word in _NOT_ALLOWED):
             raise ValueError(f"a form cannot use the words {' and '.join(_NOT_ALLOWED)}")
@@ -209,7 +228,8 @@ def _targets(targets: Targets, effects: list[EffectType]) -> str:
     for pattern in dict.fromkeys(targets.patterns):
         # A pattern without a slash is a name such as *.example.com, and not a path.
         group = places if re.search(r"[/\\]|^\*+$", pattern) else names
-        group += [f"resource.value like {_text(one)}" for one in _spellings(pattern, effects)]
+        mails = targets.match == "in" and "send_external" in effects
+        group += [f"resource.value like {_text(one)}" for one in _spellings(pattern, mails)]
     if targets.match == "in":
         return _when(_any(places + names))
     # A target that nobody could see is never on the list. Its value is then empty or
@@ -222,7 +242,7 @@ def _targets(targets: Targets, effects: list[EffectType]) -> str:
     return _when(f"{seen} &&\n{_group(places)}", "not_in")
 
 
-def _spellings(pattern: str, effects: list[EffectType]) -> list[str]:
+def _spellings(pattern: str, mails: bool) -> list[str]:
     """Return every way in which the engine can see what was typed.
 
     See "One spelling for paths and domains" in docs/contracts.md.
@@ -240,8 +260,10 @@ def _spellings(pattern: str, effects: list[EffectType]) -> list[str]:
         found.append(f"{name}@{domain.lower()}")
     elif _HOST.fullmatch(text):
         found = [one.rstrip(".") for one in found]
-        if "send_external" in effects and not text.startswith("*"):
-            found.append("*@" + found[1])  # a mail to somebody there goes there as well
+        # A mail to somebody there goes there as well. But a website on a list of exceptions
+        # must not open the way to everybody who has a mailbox there, such as at gmail.com.
+        if mails and not text.startswith("*"):
+            found.append("*@" + found[1])
     return list(dict.fromkeys(found))
 
 
