@@ -578,6 +578,7 @@ export function testLimits(test: PolicyTest, now: number | null): string[] {
     test.bundle_version !== now &&
       now !== null &&
       "The policies have changed since this test. Test it again to be sure.",
+    "A change of who is asked, from one group to another, is not in this number.",
     "Each action is decided by itself. After a stop, the agent could have gone on in another way. Pharos does not guess that.",
   ].filter((one): one is string => typeof one === "string");
 }

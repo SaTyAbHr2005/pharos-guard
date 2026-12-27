@@ -526,6 +526,7 @@ describe("a test", () => {
 
   it("says what it cannot say", () => {
     expect(testLimits(result(), 7)).toEqual([
+      "A change of who is asked, from one group to another, is not in this number.",
       "Each action is decided by itself. After a stop, the agent could have gone on in another way. Pharos does not guess that.",
     ]);
     const all = testLimits(

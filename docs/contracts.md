@@ -481,7 +481,7 @@ The permanent record. This is what the server stores and the dashboard shows.
 | `connector_changed` | `{ "connector", "change", "protection_level" }`. Change is `installed`, `removed` or `level_changed` |
 | `edge_health` | `{ "kind", "events_dropped" }`. Kind is `heartbeat`, `buffer_full`, `bundle_rejected` or `local_error` |
 
-`basis` is optional. It holds what the verdict depended on and what the rest of the event does not say, so that the server can decide the same question again with other policies (section 14, "Testing a change"). An event has it when the policies were asked. Without it, nobody was asked, or the edge is older than version 1.1 of the messages. It is also left out when a cleaned version of an action would do something else than the first one, because the event holds only the effects of one of them.
+`basis` is optional. It holds what the verdict depended on and what the rest of the event does not say, so that the server can decide the same question again with other policies (section 14, "Testing a change"). An event has it when the policies were asked. Without it, nobody was asked, or the edge is older than version 1.1 of the messages. It is also left out when a cleaned version of an action would do something else than the first one, because the event holds only the effects of one of them, and for a message that nobody could check.
 
 | Field of `basis` | Holds |
 |---|---|
@@ -1413,7 +1413,7 @@ An operator with the keys can still publish a folder alone (`admin publish`). Th
 | `fixed` | Actions that no policy can change, because self-protection or a stop came first |
 | `unknown` | Events without `basis`, or with one that does not fit. Nobody can say what would have happened, so they count nowhere else. An answer of a tool that went through before version 1.1 left no trace of its check, so it is not even in this number |
 | `complete` | False when only the newest 50,000 events were taken, or when the time of 45 seconds was over |
-| `changed`, `sessions` | How many questions get another outcome, and in how many sessions |
+| `changed`, `sessions` | How many questions get another outcome, and in how many sessions. Another group that is asked is not another outcome |
 | `outcomes` | `[{ "before", "after", "count" }]`. An outcome is `allow`, `clean`, `ask_person`, `ask_others` or `block` |
 | `agents`, `effects`, `places` | `[{ "name", "count" }]` about what changed, at most 20 each. A place is a domain, as in the data map. A message counts as the effect `submit_prompt` and an answer as `receive_result` |
 | `by_day` | `[{ "day", "count" }]` |
