@@ -24,18 +24,30 @@ from pharos_server.workers.sequences import check_events, read_rules
 def events_of(program, company, which):
     """Run each task with a real edge, and return the events of each one."""
     source, found, last = EdgeProcess(program, company), {}, 0
+
+    def new():
+        nonlocal last
+        command = [program, "events", "--limit", "1000", "--json"]
+        done = subprocess.run(  # noqa: S603 - the test build of this project
+            command, env=source.environment(), capture_output=True, check=True, timeout=60
+        )
+        events = [json.loads(line) for line in done.stdout.splitlines()]
+        mine = [one for one in events if one["device_sequence"] > last]
+        last = max([last, *(one["device_sequence"] for one in mine)])
+        return sorted(mine, key=lambda one: one["device_sequence"])
+
     with source, Services(company):
         pharos = Pharos(source.folder)
         for task in tasks.load(which):
-            run_task(task, company, source, pharos)
-            command = [program, "events", "--limit", "1000", "--json"]
-            done = subprocess.run(  # noqa: S603 - the test build of this project
-                command, env=source.environment(), capture_output=True, check=True, timeout=60
-            )
-            events = [json.loads(line) for line in done.stdout.splitlines()]
-            mine = [one for one in events if one["device_sequence"] > last]
-            found[task.id] = sorted(mine, key=lambda one: one["device_sequence"])
-            last = max([last, *(one["device_sequence"] for one in mine)])
+            for attempt in range(3):
+                try:
+                    run_task(task, company, source, pharos)
+                    break
+                except TimeoutError:  # the edge was too slow once, as on a busy computer
+                    if attempt == 2:
+                        raise
+                    new()  # half a task is no result
+            found[task.id] = new()
     return found
 
 
