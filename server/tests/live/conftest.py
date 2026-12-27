@@ -111,19 +111,30 @@ class Person:
     def __init__(self, server: Server, company: str, name: str) -> None:
         self.server = server
         self.tenant_id, self.issuer = server.companies[company]
+        self.name = name
+        self._sign_in()
+
+    def _sign_in(self) -> None:
         answer = httpx.post(
             self.issuer + "/protocol/openid-connect/token",
             data={
                 "client_id": "pharos-test",
                 "grant_type": "password",
-                "username": name,
+                "username": self.name,
                 "password": dev.values()["PHAROS_DEV_PEOPLE_PASSWORD"],
                 "scope": "openid",
             },
             timeout=20,
         )
         self.tokens = answer.raise_for_status().json()
-        self.token = self.tokens["access_token"]
+        self._renew = time.monotonic() + self.tokens["expires_in"] / 2
+
+    @property
+    def token(self) -> str:
+        """The tests take longer than a sign-in counts, so there is a new one in time."""
+        if time.monotonic() > self._renew:
+            self._sign_in()
+        return self.tokens["access_token"]
 
     def get(self, path: str, reason: str | None = None, **query) -> httpx.Response:
         headers = {"Authorization": f"Bearer {self.token}"}
