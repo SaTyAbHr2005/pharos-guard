@@ -1,0 +1,88 @@
+{
+  "template": "new_packages",
+  "form": {},
+  "cedar": [
+    "@id(\"company.new_packages\")",
+    "@title(\"Ask before an agent installs a package\")",
+    "@on_deny(\"ask_approval\")",
+    "@approver(\"self\")",
+    "@what(\"Pharos paused this installation.\")",
+    "@why(\"A package is code from somebody else, and it can do everything that you can do on this computer.\")",
+    "@next(\"Check that you know the package and that its name is spelled right, then approve it.\")",
+    "forbid (principal, action == Pharos::Action::\"install_package\", resource);"
+  ],
+  "tests": [
+    {
+      "name": "A package",
+      "given": {
+        "effects": [
+          {
+            "type": "install_package",
+            "target": {
+              "kind": "package",
+              "value": "left-pad",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.new_packages"
+        ],
+        "approvers": [
+          "self"
+        ]
+      }
+    },
+    {
+      "name": "A package that nobody could see",
+      "given": {
+        "effects": [
+          {
+            "type": "install_package",
+            "target": {
+              "kind": "unknown",
+              "value": "",
+              "labels": []
+            },
+            "certainty": "partial"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.new_packages"
+        ],
+        "approvers": [
+          "self"
+        ]
+      }
+    },
+    {
+      "name": "Running a program",
+      "given": {
+        "effects": [
+          {
+            "type": "execute",
+            "target": {
+              "kind": "command",
+              "value": "npm",
+              "labels": []
+            },
+            "certainty": "partial"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    }
+  ]
+}

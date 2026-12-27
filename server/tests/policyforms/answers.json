@@ -1,0 +1,168 @@
+{
+  "template": null,
+  "form": {
+    "about": "answers",
+    "effects": [],
+    "labels": [
+      "personal_data"
+    ],
+    "tools": {
+      "match": "in",
+      "names": [
+        "crm/*",
+        "lookup"
+      ]
+    },
+    "agents": {
+      "match": "not_in",
+      "names": [
+        "codex"
+      ]
+    },
+    "result": "clean"
+  },
+  "cedar": [
+    "@id(\"company.answers\")",
+    "@title(\"A title\")",
+    "@on_deny(\"redact\")",
+    "@what(\"What happened.\")",
+    "@why(\"Why it happened.\")",
+    "@next(\"What to do now.\")",
+    "forbid (principal, action == Pharos::Action::\"receive_result\", resource)",
+    "when {",
+    "  resource.labels.containsAny([\"personal_data\"])",
+    "}",
+    "when {",
+    "  !(context has mcp_server) && [\"lookup\"].contains(context.tool_name) ||",
+    "  context has mcp_server && [\"crm\"].contains(context.mcp_server)",
+    "}",
+    "unless {",
+    "  [\"codex\"].contains(context.agent_product)",
+    "};"
+  ],
+  "tests": [
+    {
+      "name": "An answer with personal data",
+      "given": {
+        "tool": {
+          "kind": "mcp_tool",
+          "name": "find",
+          "mcp_server": "crm"
+        },
+        "result": {
+          "labels": [
+            "personal_data"
+          ]
+        }
+      },
+      "expect": {
+        "decision": "transform",
+        "policy_ids": [
+          "company.answers"
+        ]
+      }
+    },
+    {
+      "name": "An answer of a function",
+      "given": {
+        "tool": {
+          "kind": "function",
+          "name": "lookup",
+          "mcp_server": null
+        },
+        "result": {
+          "labels": [
+            "personal_data"
+          ]
+        }
+      },
+      "expect": {
+        "decision": "transform",
+        "policy_ids": [
+          "company.answers"
+        ]
+      }
+    },
+    {
+      "name": "Only the session has it",
+      "given": {
+        "labels": [
+          "personal_data"
+        ],
+        "tool": {
+          "kind": "mcp_tool",
+          "name": "find",
+          "mcp_server": "crm"
+        },
+        "result": {
+          "labels": []
+        }
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "Another server",
+      "given": {
+        "tool": {
+          "kind": "mcp_tool",
+          "name": "find",
+          "mcp_server": "docs"
+        },
+        "result": {
+          "labels": [
+            "personal_data"
+          ]
+        }
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "An agent on the list",
+      "given": {
+        "agent_product": "codex",
+        "tool": {
+          "kind": "mcp_tool",
+          "name": "find",
+          "mcp_server": "crm"
+        },
+        "result": {
+          "labels": [
+            "personal_data"
+          ]
+        }
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "A message",
+      "given": {
+        "prompt": {
+          "labels": [
+            "personal_data"
+          ]
+        }
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    }
+  ]
+}

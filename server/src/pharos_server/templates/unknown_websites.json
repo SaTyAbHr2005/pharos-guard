@@ -1,0 +1,35 @@
+{
+  "id": "unknown_websites",
+  "title": "Websites that are not on your list",
+  "about": "Asks the person before an agent opens a website that is not on your list or sends something there, and when Pharos cannot see where data goes, such as with a mail program or a tool. A web search in Claude Code is left out.",
+  "blanks": [
+    "targets"
+  ],
+  "form": {
+    "about": "actions",
+    "effects": [
+      "fetch_external",
+      "send_external"
+    ],
+    "labels": [],
+    "targets": {
+      "match": "not_in",
+      "patterns": []
+    },
+    "tools": {
+      "match": "not_in",
+      "names": [
+        "WebSearch"
+      ]
+    },
+    "agents": null,
+    "groups": null,
+    "more_than": null,
+    "result": "ask",
+    "approver": "self",
+    "title": "Ask before an agent uses an unknown website",
+    "what": "Pharos paused a connection to a place outside the company.",
+    "why": "It is not on the list of websites that your company knows, or Pharos cannot see where it goes.",
+    "next": "Check that you know this place and want to use it, then approve it. If not, stop the agent."
+  }
+}

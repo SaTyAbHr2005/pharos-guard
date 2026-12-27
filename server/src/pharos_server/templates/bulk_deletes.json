@@ -1,0 +1,24 @@
+{
+  "id": "bulk_deletes",
+  "title": "Deleting many things",
+  "about": "The security team has to agree when an agent deletes more than 50 things in 10 minutes, where a whole folder counts as one. The policies that come with Pharos already ask the person after 20 files, or after 5 things with a tool.",
+  "blanks": [],
+  "form": {
+    "about": "actions",
+    "effects": [
+      "delete"
+    ],
+    "labels": [],
+    "targets": null,
+    "tools": null,
+    "agents": null,
+    "groups": null,
+    "more_than": 50,
+    "result": "ask",
+    "approver": "security",
+    "title": "Deleting very many things needs approval",
+    "what": "Pharos paused this change.",
+    "why": "The agent has deleted more than 50 things in the last 10 minutes, and that is hard to undo.",
+    "next": "Check what was deleted so far. If it is right, ask for approval and say why so much has to go."
+  }
+}

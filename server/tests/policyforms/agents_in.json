@@ -1,0 +1,74 @@
+{
+  "template": null,
+  "form": {
+    "effects": [
+      "read"
+    ],
+    "agents": {
+      "match": "in",
+      "names": [
+        "codex"
+      ]
+    }
+  },
+  "cedar": [
+    "@id(\"company.agents_in\")",
+    "@title(\"A title\")",
+    "@on_deny(\"block\")",
+    "@what(\"What happened.\")",
+    "@why(\"Why it happened.\")",
+    "@next(\"What to do now.\")",
+    "forbid (principal, action == Pharos::Action::\"read\", resource)",
+    "when {",
+    "  [\"codex\"].contains(context.agent_product)",
+    "};"
+  ],
+  "tests": [
+    {
+      "name": "This agent",
+      "given": {
+        "agent_product": "codex",
+        "effects": [
+          {
+            "type": "read",
+            "target": {
+              "kind": "path",
+              "value": "C:/a",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.agents_in"
+        ]
+      }
+    },
+    {
+      "name": "Another one",
+      "given": {
+        "agent_product": "claude_code",
+        "effects": [
+          {
+            "type": "read",
+            "target": {
+              "kind": "path",
+              "value": "C:/a",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    }
+  ]
+}

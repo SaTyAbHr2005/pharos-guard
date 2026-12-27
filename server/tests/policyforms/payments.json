@@ -1,0 +1,75 @@
+{
+  "template": "payments",
+  "form": {
+    "approver": "finance"
+  },
+  "cedar": [
+    "@id(\"company.payments\")",
+    "@title(\"Payments need approval\")",
+    "@on_deny(\"ask_approval\")",
+    "@approver(\"finance\")",
+    "@what(\"Pharos paused this payment.\")",
+    "@why(\"An agent wants to spend money of the company, and a second person has to agree.\")",
+    "@next(\"Check the amount and who gets it. Then ask for approval and say what it is for.\")",
+    "forbid (principal, action == Pharos::Action::\"spend\", resource);"
+  ],
+  "tests": [
+    {
+      "name": "A payment",
+      "given": {
+        "tool": {
+          "kind": "mcp_tool",
+          "name": "pay",
+          "mcp_server": "shop"
+        },
+        "effects": [
+          {
+            "type": "spend",
+            "target": {
+              "kind": "tool",
+              "value": "shop/pay",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.payments"
+        ],
+        "approvers": [
+          "finance"
+        ]
+      }
+    },
+    {
+      "name": "Reading a price",
+      "given": {
+        "tool": {
+          "kind": "mcp_tool",
+          "name": "price",
+          "mcp_server": "shop"
+        },
+        "effects": [
+          {
+            "type": "read",
+            "target": {
+              "kind": "tool",
+              "value": "shop/price",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    }
+  ]
+}

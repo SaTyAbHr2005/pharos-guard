@@ -1,0 +1,144 @@
+{
+  "template": null,
+  "form": {
+    "effects": [
+      "write",
+      "delete"
+    ],
+    "targets": {
+      "match": "not_in",
+      "patterns": [
+        "C:\\Work\\*",
+        "*.log"
+      ]
+    }
+  },
+  "cedar": [
+    "@id(\"company.paths_not_in\")",
+    "@title(\"A title\")",
+    "@on_deny(\"block\")",
+    "@what(\"What happened.\")",
+    "@why(\"Why it happened.\")",
+    "@next(\"What to do now.\")",
+    "forbid (principal, action in [Pharos::Action::\"write\", Pharos::Action::\"delete\"], resource)",
+    "unless {",
+    "  ![\"tool\", \"unknown\"].contains(resource.kind) && resource.value != \"\" &&",
+    "  (",
+    "    resource.value like \"C:/work/*\" ||",
+    "    !(resource.value like \"//*\") && resource.value like \"*.log\"",
+    "  )",
+    "};"
+  ],
+  "tests": [
+    {
+      "name": "Another folder",
+      "given": {
+        "effects": [
+          {
+            "type": "write",
+            "target": {
+              "kind": "path",
+              "value": "C:/windows/x.dll",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.paths_not_in"
+        ]
+      }
+    },
+    {
+      "name": "Nobody could see it",
+      "given": {
+        "effects": [
+          {
+            "type": "delete",
+            "target": {
+              "kind": "unknown",
+              "value": "",
+              "labels": []
+            },
+            "certainty": "partial"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.paths_not_in"
+        ]
+      }
+    },
+    {
+      "name": "A log on another machine",
+      "given": {
+        "effects": [
+          {
+            "type": "write",
+            "target": {
+              "kind": "path",
+              "value": "//server/share/a.log",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.paths_not_in"
+        ]
+      }
+    },
+    {
+      "name": "The folder",
+      "given": {
+        "effects": [
+          {
+            "type": "write",
+            "target": {
+              "kind": "path",
+              "value": "C:/work/a/b.txt",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "A log",
+      "given": {
+        "effects": [
+          {
+            "type": "delete",
+            "target": {
+              "kind": "path",
+              "value": "D:/a.log",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    }
+  ]
+}

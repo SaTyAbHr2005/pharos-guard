@@ -1,0 +1,367 @@
+{
+  "template": null,
+  "form": {
+    "effects": [
+      "send_external",
+      "fetch_external"
+    ],
+    "labels": [
+      "confidential"
+    ],
+    "targets": {
+      "match": "not_in",
+      "patterns": [
+        "example.com"
+      ]
+    },
+    "tools": {
+      "match": "in",
+      "names": [
+        "mail/send"
+      ]
+    },
+    "agents": {
+      "match": "in",
+      "names": [
+        "codex"
+      ]
+    },
+    "groups": {
+      "match": "not_in",
+      "names": [
+        "it"
+      ]
+    },
+    "more_than": 1,
+    "result": "ask",
+    "approver": "finance"
+  },
+  "cedar": [
+    "@id(\"company.everything\")",
+    "@title(\"A title\")",
+    "@on_deny(\"ask_approval\")",
+    "@approver(\"finance\")",
+    "@what(\"What happened.\")",
+    "@why(\"Why it happened.\")",
+    "@next(\"What to do now.\")",
+    "forbid (principal, action in [Pharos::Action::\"send_external\", Pharos::Action::\"fetch_external\"], resource)",
+    "when {",
+    "  context.labels.containsAny([\"confidential\"])",
+    "}",
+    "unless {",
+    "  ![\"tool\", \"unknown\"].contains(resource.kind) && resource.value != \"\" &&",
+    "  !(resource.value like \"//*\") && (",
+    "    resource.value like \"example.com\" ||",
+    "    resource.value like \"*@example.com\"",
+    "  )",
+    "}",
+    "when {",
+    "  context has mcp_server && context.mcp_server == \"mail\" && context.tool_name == \"send\"",
+    "}",
+    "when {",
+    "  [\"codex\"].contains(context.agent_product)",
+    "}",
+    "unless {",
+    "  principal in [Pharos::Group::\"it\"]",
+    "}",
+    "when {",
+    "  action == Pharos::Action::\"send_external\" && context.recent.send_external > 1 ||",
+    "  action == Pharos::Action::\"fetch_external\" && context.recent.fetch_external > 1",
+    "};"
+  ],
+  "tests": [
+    {
+      "name": "All conditions fit",
+      "given": {
+        "labels": [
+          "confidential"
+        ],
+        "agent_product": "codex",
+        "groups": [
+          "hr"
+        ],
+        "tool": {
+          "kind": "mcp_tool",
+          "name": "send",
+          "mcp_server": "mail"
+        },
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "a.example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          },
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "b.example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.everything"
+        ],
+        "approvers": [
+          "finance"
+        ]
+      }
+    },
+    {
+      "name": "No label",
+      "given": {
+        "labels": [],
+        "agent_product": "codex",
+        "groups": [
+          "hr"
+        ],
+        "tool": {
+          "kind": "mcp_tool",
+          "name": "send",
+          "mcp_server": "mail"
+        },
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "a.example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          },
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "b.example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "Another agent",
+      "given": {
+        "labels": [
+          "confidential"
+        ],
+        "agent_product": "x",
+        "groups": [
+          "hr"
+        ],
+        "tool": {
+          "kind": "mcp_tool",
+          "name": "send",
+          "mcp_server": "mail"
+        },
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "a.example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          },
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "b.example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "In the group",
+      "given": {
+        "labels": [
+          "confidential"
+        ],
+        "agent_product": "codex",
+        "groups": [
+          "it"
+        ],
+        "tool": {
+          "kind": "mcp_tool",
+          "name": "send",
+          "mcp_server": "mail"
+        },
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "a.example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          },
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "b.example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "Another tool",
+      "given": {
+        "labels": [
+          "confidential"
+        ],
+        "agent_product": "codex",
+        "groups": [
+          "hr"
+        ],
+        "tool": {
+          "kind": "mcp_tool",
+          "name": "read",
+          "mcp_server": "mail"
+        },
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "a.example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          },
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "b.example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "On the list",
+      "given": {
+        "labels": [
+          "confidential"
+        ],
+        "agent_product": "codex",
+        "groups": [
+          "hr"
+        ],
+        "tool": {
+          "kind": "mcp_tool",
+          "name": "send",
+          "mcp_server": "mail"
+        },
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          },
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "Only one",
+      "given": {
+        "labels": [
+          "confidential"
+        ],
+        "agent_product": "codex",
+        "groups": [
+          "hr"
+        ],
+        "tool": {
+          "kind": "mcp_tool",
+          "name": "send",
+          "mcp_server": "mail"
+        },
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "a.example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,205 @@
+{
+  "template": null,
+  "form": {
+    "targets": {
+      "match": "in",
+      "patterns": [
+        "Example.com",
+        "*.example.net"
+      ]
+    }
+  },
+  "cedar": [
+    "@id(\"company.domains_in\")",
+    "@title(\"A title\")",
+    "@on_deny(\"block\")",
+    "@what(\"What happened.\")",
+    "@why(\"Why it happened.\")",
+    "@next(\"What to do now.\")",
+    "forbid (principal, action == Pharos::Action::\"send_external\", resource)",
+    "when {",
+    "  resource.value like \"Example.com\" ||",
+    "  resource.value like \"example.com\" ||",
+    "  resource.value like \"*@example.com\" ||",
+    "  resource.value like \"*.example.net\"",
+    "};"
+  ],
+  "tests": [
+    {
+      "name": "The domain",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.domains_in"
+        ]
+      }
+    },
+    {
+      "name": "A mail to somebody there",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "email",
+              "value": "sam@example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.domains_in"
+        ]
+      }
+    },
+    {
+      "name": "Below the other one",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "a.b.example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.domains_in"
+        ]
+      }
+    },
+    {
+      "name": "A mail below it",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "email",
+              "value": "sam@a.example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.domains_in"
+        ]
+      }
+    },
+    {
+      "name": "Below the first one",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "a.example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "The second one itself",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "A name that ends alike",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "myexample.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "Nobody could see it",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "unknown",
+              "value": "",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    }
+  ]
+}

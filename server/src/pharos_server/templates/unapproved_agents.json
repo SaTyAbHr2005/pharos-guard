@@ -1,0 +1,38 @@
+{
+  "id": "unapproved_agents",
+  "title": "Agents that are not approved",
+  "about": "Stops everything that an agent does when it is not on your list. Pharos sees only agents that are connected to it.",
+  "blanks": [
+    "agents"
+  ],
+  "form": {
+    "about": "actions",
+    "effects": [
+      "read",
+      "fetch_external",
+      "write",
+      "delete",
+      "execute",
+      "send_external",
+      "install_package",
+      "change_permissions",
+      "change_persistence",
+      "spend"
+    ],
+    "labels": [],
+    "targets": null,
+    "tools": null,
+    "agents": {
+      "match": "not_in",
+      "names": []
+    },
+    "groups": null,
+    "more_than": null,
+    "result": "block",
+    "approver": null,
+    "title": "Only approved agents may work",
+    "what": "Pharos stopped this agent.",
+    "why": "Your company has not approved this agent.",
+    "next": "Use an approved agent. To get this one approved, ask the person who manages Pharos."
+  }
+}

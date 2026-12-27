@@ -1,0 +1,197 @@
+{
+  "template": null,
+  "form": {
+    "effects": [
+      "write"
+    ],
+    "agents": {
+      "match": "in",
+      "names": [
+        "\"); permit (principal, action, resource); //",
+        "a\\",
+        "a*"
+      ]
+    },
+    "targets": {
+      "match": "in",
+      "patterns": [
+        "/x/\"*\"",
+        "/y/'(1)",
+        "/z/​"
+      ]
+    },
+    "result": "ask",
+    "approver": "the \"best\" \\ group",
+    "title": "A \"title\" \\",
+    "what": "\"); permit (principal, action, resource); //",
+    "why": "\") @x(\"",
+    "next": "हिन्‍दी {}"
+  },
+  "cedar": [
+    "@id(\"company.special_signs\")",
+    "@title(\"A \\\"title\\\" \\\\\")",
+    "@on_deny(\"ask_approval\")",
+    "@approver(\"the \\\"best\\\" \\\\ group\")",
+    "@what(\"\\\"); permit (principal, action, resource); //\")",
+    "@why(\"\\\") @x(\\\"\")",
+    "@next(\"हिन्\\u{200d}दी {}\")",
+    "forbid (principal, action == Pharos::Action::\"write\", resource)",
+    "when {",
+    "  resource.value like \"/x/\\\"*\\\"\" ||",
+    "  resource.value like \"/y/'(1)\" ||",
+    "  resource.value like \"/z/\\u{200b}\"",
+    "}",
+    "when {",
+    "  [\"\\\"); permit (principal, action, resource); //\", \"a\\\\\", \"a*\"].contains(context.agent_product)",
+    "};"
+  ],
+  "tests": [
+    {
+      "name": "The exact name",
+      "given": {
+        "agent_product": "\"); permit (principal, action, resource); //",
+        "effects": [
+          {
+            "type": "write",
+            "target": {
+              "kind": "path",
+              "value": "/x/\"abc\"",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.special_signs"
+        ],
+        "approvers": [
+          "the \"best\" \\ group"
+        ]
+      }
+    },
+    {
+      "name": "A backslash",
+      "given": {
+        "agent_product": "a\\",
+        "effects": [
+          {
+            "type": "write",
+            "target": {
+              "kind": "path",
+              "value": "/y/'(1)",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.special_signs"
+        ],
+        "approvers": [
+          "the \"best\" \\ group"
+        ]
+      }
+    },
+    {
+      "name": "A sign that nobody sees",
+      "given": {
+        "agent_product": "a*",
+        "effects": [
+          {
+            "type": "write",
+            "target": {
+              "kind": "path",
+              "value": "/z/​",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.special_signs"
+        ],
+        "approvers": [
+          "the \"best\" \\ group"
+        ]
+      }
+    },
+    {
+      "name": "A star in a name is only a star",
+      "given": {
+        "agent_product": "abc",
+        "effects": [
+          {
+            "type": "write",
+            "target": {
+              "kind": "path",
+              "value": "/y/'(1)",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "Without the sign that nobody sees",
+      "given": {
+        "agent_product": "a*",
+        "effects": [
+          {
+            "type": "write",
+            "target": {
+              "kind": "path",
+              "value": "/z/",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "Without the quotes",
+      "given": {
+        "agent_product": "\"); permit (principal, action, resource); //",
+        "effects": [
+          {
+            "type": "write",
+            "target": {
+              "kind": "path",
+              "value": "/x/abc",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    }
+  ]
+}

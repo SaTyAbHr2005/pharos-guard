@@ -1,0 +1,32 @@
+{
+  "id": "production_changes",
+  "title": "Changes to production",
+  "about": "The security team has to agree before an agent changes something in production. Fill in where production is, such as a server, a folder or a website.",
+  "blanks": [
+    "targets"
+  ],
+  "form": {
+    "about": "actions",
+    "effects": [
+      "write",
+      "delete",
+      "change_permissions",
+      "send_external"
+    ],
+    "labels": [],
+    "targets": {
+      "match": "in",
+      "patterns": []
+    },
+    "tools": null,
+    "agents": null,
+    "groups": null,
+    "more_than": null,
+    "result": "ask",
+    "approver": "security",
+    "title": "Changes to production need approval",
+    "what": "Pharos paused a change to a production system.",
+    "why": "A mistake there can reach customers at once, so a second person has to agree.",
+    "next": "Try the change on a test system first. Then ask for approval and say what will change."
+  }
+}

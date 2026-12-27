@@ -1,0 +1,156 @@
+{
+  "template": "production_changes",
+  "form": {
+    "targets": {
+      "match": "in",
+      "patterns": [
+        "db.prod.example.com",
+        "//prod-files/*",
+        "/srv/Prod/*"
+      ]
+    }
+  },
+  "cedar": [
+    "@id(\"company.production_changes\")",
+    "@title(\"Changes to production need approval\")",
+    "@on_deny(\"ask_approval\")",
+    "@approver(\"security\")",
+    "@what(\"Pharos paused a change to a production system.\")",
+    "@why(\"A mistake there can reach customers at once, so a second person has to agree.\")",
+    "@next(\"Try the change on a test system first. Then ask for approval and say what will change.\")",
+    "forbid (principal, action in [",
+    "  Pharos::Action::\"write\",",
+    "  Pharos::Action::\"delete\",",
+    "  Pharos::Action::\"change_permissions\",",
+    "  Pharos::Action::\"send_external\"",
+    "], resource)",
+    "when {",
+    "  resource.value like \"//prod-files/*\" ||",
+    "  resource.value like \"/srv/Prod/*\" ||",
+    "  resource.value like \"/srv/prod/*\" ||",
+    "  resource.value like \"db.prod.example.com\" ||",
+    "  resource.value like \"*@db.prod.example.com\"",
+    "};"
+  ],
+  "tests": [
+    {
+      "name": "A change on the server",
+      "given": {
+        "effects": [
+          {
+            "type": "write",
+            "target": {
+              "kind": "domain",
+              "value": "db.prod.example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.production_changes"
+        ],
+        "approvers": [
+          "security"
+        ]
+      }
+    },
+    {
+      "name": "Deleting in the shared folder",
+      "given": {
+        "effects": [
+          {
+            "type": "delete",
+            "target": {
+              "kind": "path",
+              "value": "//prod-files/site/index.html",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.production_changes"
+        ],
+        "approvers": [
+          "security"
+        ]
+      }
+    },
+    {
+      "name": "Rights of a folder on Linux",
+      "given": {
+        "effects": [
+          {
+            "type": "change_permissions",
+            "target": {
+              "kind": "path",
+              "value": "/srv/Prod/app",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.production_changes"
+        ],
+        "approvers": [
+          "security"
+        ]
+      }
+    },
+    {
+      "name": "Reading there",
+      "given": {
+        "effects": [
+          {
+            "type": "read",
+            "target": {
+              "kind": "path",
+              "value": "//prod-files/site/index.html",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "A change on the test server",
+      "given": {
+        "effects": [
+          {
+            "type": "write",
+            "target": {
+              "kind": "domain",
+              "value": "db.test.example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    }
+  ]
+}

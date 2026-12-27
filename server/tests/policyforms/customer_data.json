@@ -1,0 +1,72 @@
+{
+  "template": "customer_data",
+  "form": {},
+  "cedar": [
+    "@id(\"company.customer_data\")",
+    "@title(\"Do not send customer data to an agent\")",
+    "@on_deny(\"redact\")",
+    "@what(\"Pharos stopped this message.\")",
+    "@why(\"It contains personal data, such as a phone number or a card number.\")",
+    "@next(\"Send the cleaned version, or describe the case without the data of a person.\")",
+    "forbid (principal, action == Pharos::Action::\"submit_prompt\", resource)",
+    "when {",
+    "  resource.labels.containsAny([\"personal_data\"])",
+    "};"
+  ],
+  "tests": [
+    {
+      "name": "A message with personal data",
+      "given": {
+        "prompt": {
+          "labels": [
+            "personal_data"
+          ]
+        }
+      },
+      "expect": {
+        "decision": "transform",
+        "policy_ids": [
+          "company.customer_data"
+        ]
+      }
+    },
+    {
+      "name": "Another message in the same session",
+      "given": {
+        "labels": [
+          "personal_data"
+        ],
+        "prompt": {
+          "labels": []
+        }
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "An answer of a tool",
+      "given": {
+        "tool": {
+          "kind": "mcp_tool",
+          "name": "send",
+          "mcp_server": "mail"
+        },
+        "result": {
+          "labels": [
+            "personal_data"
+          ]
+        }
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    }
+  ]
+}

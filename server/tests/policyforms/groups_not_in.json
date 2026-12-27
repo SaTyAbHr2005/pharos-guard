@@ -1,0 +1,101 @@
+{
+  "template": null,
+  "form": {
+    "effects": [
+      "read"
+    ],
+    "groups": {
+      "match": "not_in",
+      "names": [
+        "finance"
+      ]
+    }
+  },
+  "cedar": [
+    "@id(\"company.groups_not_in\")",
+    "@title(\"A title\")",
+    "@on_deny(\"block\")",
+    "@what(\"What happened.\")",
+    "@why(\"Why it happened.\")",
+    "@next(\"What to do now.\")",
+    "forbid (principal, action == Pharos::Action::\"read\", resource)",
+    "unless {",
+    "  principal in [Pharos::Group::\"finance\"]",
+    "};"
+  ],
+  "tests": [
+    {
+      "name": "Somebody else",
+      "given": {
+        "groups": [
+          "it"
+        ],
+        "effects": [
+          {
+            "type": "read",
+            "target": {
+              "kind": "path",
+              "value": "C:/a",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.groups_not_in"
+        ]
+      }
+    },
+    {
+      "name": "Somebody without a group",
+      "given": {
+        "effects": [
+          {
+            "type": "read",
+            "target": {
+              "kind": "path",
+              "value": "C:/a",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.groups_not_in"
+        ]
+      }
+    },
+    {
+      "name": "Somebody in it",
+      "given": {
+        "groups": [
+          "it",
+          "finance"
+        ],
+        "effects": [
+          {
+            "type": "read",
+            "target": {
+              "kind": "path",
+              "value": "C:/a",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,237 @@
+{
+  "template": null,
+  "form": {
+    "effects": [
+      "read",
+      "delete"
+    ],
+    "targets": {
+      "match": "in",
+      "patterns": [
+        "C:\\HR\\*",
+        "c:/Pay/Old.csv",
+        "/home/Sam/*.CSV",
+        "//Files/Share/*",
+        "*.Key"
+      ]
+    }
+  },
+  "cedar": [
+    "@id(\"company.paths_in\")",
+    "@title(\"A title\")",
+    "@on_deny(\"block\")",
+    "@what(\"What happened.\")",
+    "@why(\"Why it happened.\")",
+    "@next(\"What to do now.\")",
+    "forbid (principal, action in [Pharos::Action::\"read\", Pharos::Action::\"delete\"], resource)",
+    "when {",
+    "  resource.value like \"C:/hr/*\" ||",
+    "  resource.value like \"C:/pay/old.csv\" ||",
+    "  resource.value like \"/home/Sam/*.CSV\" ||",
+    "  resource.value like \"/home/sam/*.csv\" ||",
+    "  resource.value like \"//files/share/*\" ||",
+    "  resource.value like \"*.Key\" ||",
+    "  resource.value like \"*.key\"",
+    "};"
+  ],
+  "tests": [
+    {
+      "name": "A folder on Windows",
+      "given": {
+        "effects": [
+          {
+            "type": "read",
+            "target": {
+              "kind": "path",
+              "value": "C:/hr/2026/pay.csv",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.paths_in"
+        ]
+      }
+    },
+    {
+      "name": "A file on Windows",
+      "given": {
+        "effects": [
+          {
+            "type": "read",
+            "target": {
+              "kind": "path",
+              "value": "C:/pay/old.csv",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.paths_in"
+        ]
+      }
+    },
+    {
+      "name": "Capital letters on Linux",
+      "given": {
+        "effects": [
+          {
+            "type": "read",
+            "target": {
+              "kind": "path",
+              "value": "/home/Sam/a.CSV",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.paths_in"
+        ]
+      }
+    },
+    {
+      "name": "The same on macOS",
+      "given": {
+        "effects": [
+          {
+            "type": "read",
+            "target": {
+              "kind": "path",
+              "value": "/home/sam/a.csv",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.paths_in"
+        ]
+      }
+    },
+    {
+      "name": "Another machine",
+      "given": {
+        "effects": [
+          {
+            "type": "read",
+            "target": {
+              "kind": "path",
+              "value": "//files/share/x",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.paths_in"
+        ]
+      }
+    },
+    {
+      "name": "An ending",
+      "given": {
+        "effects": [
+          {
+            "type": "delete",
+            "target": {
+              "kind": "path",
+              "value": "D:/x/site.key",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.paths_in"
+        ]
+      }
+    },
+    {
+      "name": "A folder that starts alike",
+      "given": {
+        "effects": [
+          {
+            "type": "read",
+            "target": {
+              "kind": "path",
+              "value": "C:/hr2/pay.csv",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "Another file on Linux",
+      "given": {
+        "effects": [
+          {
+            "type": "read",
+            "target": {
+              "kind": "path",
+              "value": "/home/Sam/a.txt",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "Another effect",
+      "given": {
+        "effects": [
+          {
+            "type": "write",
+            "target": {
+              "kind": "path",
+              "value": "C:/hr/pay.csv",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    }
+  ]
+}

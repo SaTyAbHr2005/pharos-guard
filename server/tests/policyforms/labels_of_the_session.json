@@ -1,0 +1,115 @@
+{
+  "template": null,
+  "form": {
+    "labels": [
+      "confidential",
+      "secret"
+    ],
+    "result": "ask",
+    "approver": "security"
+  },
+  "cedar": [
+    "@id(\"company.labels_of_the_session\")",
+    "@title(\"A title\")",
+    "@on_deny(\"ask_approval\")",
+    "@approver(\"security\")",
+    "@what(\"What happened.\")",
+    "@why(\"Why it happened.\")",
+    "@next(\"What to do now.\")",
+    "forbid (principal, action == Pharos::Action::\"send_external\", resource)",
+    "when {",
+    "  context.labels.containsAny([\"confidential\", \"secret\"])",
+    "};"
+  ],
+  "tests": [
+    {
+      "name": "The session has touched it",
+      "given": {
+        "labels": [
+          "secret"
+        ],
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.labels_of_the_session"
+        ],
+        "approvers": [
+          "security"
+        ]
+      }
+    },
+    {
+      "name": "The same action reads it",
+      "given": {
+        "effects": [
+          {
+            "type": "read",
+            "target": {
+              "kind": "path",
+              "value": "C:/hr/a",
+              "labels": [
+                "confidential"
+              ]
+            },
+            "certainty": "exact"
+          },
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.labels_of_the_session"
+        ],
+        "approvers": [
+          "security"
+        ]
+      }
+    },
+    {
+      "name": "Another label",
+      "given": {
+        "labels": [
+          "personal_data"
+        ],
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    }
+  ]
+}

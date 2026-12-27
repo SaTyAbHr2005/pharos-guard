@@ -1,0 +1,255 @@
+{
+  "template": null,
+  "form": {
+    "targets": {
+      "match": "not_in",
+      "patterns": [
+        "*.example.com"
+      ]
+    }
+  },
+  "cedar": [
+    "@id(\"company.domains_not_in\")",
+    "@title(\"A title\")",
+    "@on_deny(\"block\")",
+    "@what(\"What happened.\")",
+    "@why(\"Why it happened.\")",
+    "@next(\"What to do now.\")",
+    "forbid (principal, action == Pharos::Action::\"send_external\", resource)",
+    "unless {",
+    "  ![\"tool\", \"unknown\"].contains(resource.kind) && resource.value != \"\" &&",
+    "  !(resource.value like \"//*\") && resource.value like \"*.example.com\"",
+    "};"
+  ],
+  "tests": [
+    {
+      "name": "Another domain",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "files.example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.domains_not_in"
+        ]
+      }
+    },
+    {
+      "name": "The domain itself",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.domains_not_in"
+        ]
+      }
+    },
+    {
+      "name": "Nobody could see it",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "unknown",
+              "value": "",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.domains_not_in"
+        ]
+      }
+    },
+    {
+      "name": "Only a word about it",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "unknown",
+              "value": "default remote",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.domains_not_in"
+        ]
+      }
+    },
+    {
+      "name": "A name that a git remote has",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "unknown",
+              "value": "a.example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.domains_not_in"
+        ]
+      }
+    },
+    {
+      "name": "A folder on another machine with a name like it",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "path",
+              "value": "//files.example.net/share/a.example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.domains_not_in"
+        ]
+      }
+    },
+    {
+      "name": "A tool with a name like it",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "tool",
+              "value": "a.example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.domains_not_in"
+        ]
+      }
+    },
+    {
+      "name": "One good place and one other",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "a.example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          },
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "files.example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.domains_not_in"
+        ]
+      }
+    },
+    {
+      "name": "A place on the list",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "a.example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "A mail to a place on the list",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "email",
+              "value": "sam@a.example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    }
+  ]
+}

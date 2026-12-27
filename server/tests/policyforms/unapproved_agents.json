@@ -1,0 +1,106 @@
+{
+  "template": "unapproved_agents",
+  "form": {
+    "agents": {
+      "match": "not_in",
+      "names": [
+        "claude_code",
+        "codex"
+      ]
+    }
+  },
+  "cedar": [
+    "@id(\"company.unapproved_agents\")",
+    "@title(\"Only approved agents may work\")",
+    "@on_deny(\"block\")",
+    "@what(\"Pharos stopped this agent.\")",
+    "@why(\"Your company has not approved this agent.\")",
+    "@next(\"Use an approved agent. To get this one approved, ask the person who manages Pharos.\")",
+    "forbid (principal, action in [",
+    "  Pharos::Action::\"read\",",
+    "  Pharos::Action::\"fetch_external\",",
+    "  Pharos::Action::\"write\",",
+    "  Pharos::Action::\"delete\",",
+    "  Pharos::Action::\"execute\",",
+    "  Pharos::Action::\"send_external\",",
+    "  Pharos::Action::\"install_package\",",
+    "  Pharos::Action::\"change_permissions\",",
+    "  Pharos::Action::\"change_persistence\",",
+    "  Pharos::Action::\"spend\"",
+    "], resource)",
+    "unless {",
+    "  [\"claude_code\", \"codex\"].contains(context.agent_product)",
+    "};"
+  ],
+  "tests": [
+    {
+      "name": "Another agent reads a file",
+      "given": {
+        "agent_product": "other_agent",
+        "effects": [
+          {
+            "type": "read",
+            "target": {
+              "kind": "path",
+              "value": "C:/work/a.txt",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.unapproved_agents"
+        ]
+      }
+    },
+    {
+      "name": "An agent that does not say its name",
+      "given": {
+        "agent_product": "unknown",
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.unapproved_agents"
+        ]
+      }
+    },
+    {
+      "name": "An approved agent",
+      "given": {
+        "agent_product": "codex",
+        "effects": [
+          {
+            "type": "read",
+            "target": {
+              "kind": "path",
+              "value": "C:/work/a.txt",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    }
+  ]
+}

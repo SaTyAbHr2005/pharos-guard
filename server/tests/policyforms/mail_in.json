@@ -1,0 +1,93 @@
+{
+  "template": null,
+  "form": {
+    "targets": {
+      "match": "in",
+      "patterns": [
+        "Sam@Example.NET"
+      ]
+    }
+  },
+  "cedar": [
+    "@id(\"company.mail_in\")",
+    "@title(\"A title\")",
+    "@on_deny(\"block\")",
+    "@what(\"What happened.\")",
+    "@why(\"Why it happened.\")",
+    "@next(\"What to do now.\")",
+    "forbid (principal, action == Pharos::Action::\"send_external\", resource)",
+    "when {",
+    "  resource.value like \"Sam@Example.NET\" ||",
+    "  resource.value like \"sam@example.net\" ||",
+    "  resource.value like \"Sam@example.net\"",
+    "};"
+  ],
+  "tests": [
+    {
+      "name": "This person",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "email",
+              "value": "Sam@example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.mail_in"
+        ]
+      }
+    },
+    {
+      "name": "In small letters",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "email",
+              "value": "sam@example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.mail_in"
+        ]
+      }
+    },
+    {
+      "name": "Somebody else",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "email",
+              "value": "kim@example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    }
+  ]
+}

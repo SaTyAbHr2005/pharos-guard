@@ -1,0 +1,344 @@
+{
+  "template": "unknown_websites",
+  "form": {
+    "targets": {
+      "match": "not_in",
+      "patterns": [
+        "example.com",
+        "*.example.com"
+      ]
+    }
+  },
+  "cedar": [
+    "@id(\"company.unknown_websites\")",
+    "@title(\"Ask before an agent uses an unknown website\")",
+    "@on_deny(\"ask_approval\")",
+    "@approver(\"self\")",
+    "@what(\"Pharos paused a connection to a place outside the company.\")",
+    "@why(\"It is not on the list of websites that your company knows, or Pharos cannot see where it goes.\")",
+    "@next(\"Check that you know this place and want to use it, then approve it. If not, stop the agent.\")",
+    "forbid (principal, action in [Pharos::Action::\"fetch_external\", Pharos::Action::\"send_external\"], resource)",
+    "unless {",
+    "  ![\"tool\", \"unknown\"].contains(resource.kind) && resource.value != \"\" &&",
+    "  !(resource.value like \"//*\") && (",
+    "    resource.value like \"example.com\" ||",
+    "    resource.value like \"*@example.com\" ||",
+    "    resource.value like \"*.example.com\"",
+    "  )",
+    "}",
+    "unless {",
+    "  !(context has mcp_server) && [\"WebSearch\"].contains(context.tool_name)",
+    "};"
+  ],
+  "tests": [
+    {
+      "name": "A website that is not on the list",
+      "given": {
+        "effects": [
+          {
+            "type": "fetch_external",
+            "target": {
+              "kind": "domain",
+              "value": "docs.example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.unknown_websites"
+        ],
+        "approvers": [
+          "self"
+        ]
+      }
+    },
+    {
+      "name": "A name that only ends like one on the list",
+      "given": {
+        "effects": [
+          {
+            "type": "fetch_external",
+            "target": {
+              "kind": "domain",
+              "value": "evil-example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.unknown_websites"
+        ],
+        "approvers": [
+          "self"
+        ]
+      }
+    },
+    {
+      "name": "A longer name that starts like one on the list",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "domain",
+              "value": "example.com.example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.unknown_websites"
+        ],
+        "approvers": [
+          "self"
+        ]
+      }
+    },
+    {
+      "name": "A place that nobody could see",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "unknown",
+              "value": "",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.unknown_websites"
+        ],
+        "approvers": [
+          "self"
+        ]
+      }
+    },
+    {
+      "name": "A mail to somebody else",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "email",
+              "value": "sam@example.net",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.unknown_websites"
+        ],
+        "approvers": [
+          "self"
+        ]
+      }
+    },
+    {
+      "name": "A tool that sends something",
+      "given": {
+        "tool": {
+          "kind": "mcp_tool",
+          "name": "send",
+          "mcp_server": "mail"
+        },
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "tool",
+              "value": "mail/send",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.unknown_websites"
+        ],
+        "approvers": [
+          "self"
+        ]
+      }
+    },
+    {
+      "name": "A website on the list",
+      "given": {
+        "effects": [
+          {
+            "type": "fetch_external",
+            "target": {
+              "kind": "domain",
+              "value": "example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "A site below it",
+      "given": {
+        "effects": [
+          {
+            "type": "fetch_external",
+            "target": {
+              "kind": "domain",
+              "value": "docs.example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "A mail to somebody there",
+      "given": {
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "email",
+              "value": "Sam@example.com",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "A web search",
+      "given": {
+        "tool": {
+          "kind": "web_search",
+          "name": "WebSearch",
+          "mcp_server": null
+        },
+        "effects": [
+          {
+            "type": "fetch_external",
+            "target": {
+              "kind": "unknown",
+              "value": "web search",
+              "labels": []
+            },
+            "certainty": "exact"
+          },
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "unknown",
+              "value": "web search",
+              "labels": []
+            },
+            "certainty": "partial"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    },
+    {
+      "name": "A tool that is only called like the web search",
+      "given": {
+        "tool": {
+          "kind": "mcp_tool",
+          "name": "WebSearch",
+          "mcp_server": "other"
+        },
+        "effects": [
+          {
+            "type": "send_external",
+            "target": {
+              "kind": "tool",
+              "value": "other/WebSearch",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "deny",
+        "policy_ids": [
+          "company.unknown_websites"
+        ],
+        "approvers": [
+          "self"
+        ]
+      }
+    },
+    {
+      "name": "A file on this computer",
+      "given": {
+        "effects": [
+          {
+            "type": "read",
+            "target": {
+              "kind": "path",
+              "value": "C:/work/notes.txt",
+              "labels": []
+            },
+            "certainty": "exact"
+          }
+        ]
+      },
+      "expect": {
+        "decision": "allow",
+        "policy_ids": [
+          "base.allow"
+        ]
+      }
+    }
+  ]
+}

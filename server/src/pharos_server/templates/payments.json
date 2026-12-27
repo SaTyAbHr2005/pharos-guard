@@ -1,0 +1,26 @@
+{
+  "id": "payments",
+  "title": "Payments",
+  "about": "Somebody from a group that you choose, such as finance, has to agree to every payment. The policies that come with Pharos ask only the person, and only after the agent has read outside content.",
+  "blanks": [
+    "approver"
+  ],
+  "form": {
+    "about": "actions",
+    "effects": [
+      "spend"
+    ],
+    "labels": [],
+    "targets": null,
+    "tools": null,
+    "agents": null,
+    "groups": null,
+    "more_than": null,
+    "result": "ask",
+    "approver": null,
+    "title": "Payments need approval",
+    "what": "Pharos paused this payment.",
+    "why": "An agent wants to spend money of the company, and a second person has to agree.",
+    "next": "Check the amount and who gets it. Then ask for approval and say what it is for."
+  }
+}
