@@ -452,7 +452,7 @@ def attempts_on_policies():
         "GET /api/v1/policy-changes/{change_id}": lambda p: p.get(one),
         "POST /api/v1/policy-changes": send("POST", "/api/v1/policy-changes", new),
         "PUT /api/v1/policy-changes/{change_id}": send("PUT", one, new),
-        "POST /api/v1/policy-changes/{change_id}/test": send("POST", one + "/test", {"days": 1}),
+        "POST /api/v1/policy-changes/{change_id}/test": send("POST", one + "/test", {"days": 7}),
         "POST /api/v1/policy-changes/{change_id}/send": send("POST", one + "/send", None),
         "POST /api/v1/policy-changes/{change_id}/withdraw": send("POST", one + "/withdraw", None),
         "POST /api/v1/policy-changes/{change_id}/decision": send(
