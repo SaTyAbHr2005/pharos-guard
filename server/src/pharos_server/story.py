@@ -32,8 +32,16 @@ def build(events: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     return steps
 
 
+def _went_through(kind: str, decision: str | None) -> bool:
+    """Say whether this is an answer that nothing happened to. Its verdict is only there for the
+    silent policies, so it is no part of the story, and it must not hide an earlier stop."""
+    return kind == "action_finished" and decision == "allow"
+
+
 def _step(kind: str, event: dict[str, Any]) -> dict[str, Any]:
     verdict = event["verdict"] or {}
+    if _went_through(event["event_type"], verdict.get("decision")):
+        verdict = {}
     outcome = event["outcome"] or {}
     return {
         "kind": kind,
@@ -82,7 +90,10 @@ def incident_step(event: dict[str, Any]) -> dict[str, Any]:
             result = "confirmed" if (result, ran) == ("asked", "ran") else ran
     names = ("event_id", "at", "session_id", "agent", "action_id", "tool", "effects")
     names += ("decision", "reason_code", "policy_ids")
-    return {**{name: event[name] for name in names}, "kind": kind, "result": result}
+    step = {**{name: event[name] for name in names}, "kind": kind, "result": result}
+    if _went_through(event["event_type"], event["decision"]):
+        step |= {"decision": None, "reason_code": None, "policy_ids": []}
+    return step
 
 
 def exported(event: dict[str, Any]) -> dict[str, Any]:
@@ -111,7 +122,7 @@ def _finish(step: dict[str, Any], event: dict[str, Any]) -> None:
     step["effects"] = event["effects"] or step["effects"]  # of what really ran
     step["labels_added"] = sorted({*step["labels_added"], *event["labels_added"]})
     verdict = event["verdict"]
-    if verdict is not None:
+    if verdict is not None and not _went_through("action_finished", verdict["decision"]):
         step["answer"] = _answer(event)
         step["degraded"] = step["degraded"] or verdict["degraded"]
         step["policy_ids"] = list(dict.fromkeys([*step["policy_ids"], *verdict["policy_ids"]]))

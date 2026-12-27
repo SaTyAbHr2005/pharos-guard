@@ -74,6 +74,20 @@ def test_an_answer_that_was_cleaned_shows_its_policy():
     assert step["policy_ids"] == ["rule.allow", "rule.transform"] and step["decision"] == "allow"
 
 
+def test_an_answer_that_went_through_adds_nothing():
+    """It has a verdict only for the silent policies."""
+    finished = event("action_finished", "a", "allow", "succeeded")
+    finished["verdict"] |= {"policy_ids": ["base.allow"], "degraded": True}
+    asked = event("action_decided", "a", "deny")
+    asked["verdict"] |= {"policy_ids": ["flow.x"]}
+    (step,) = build([asked, finished])
+    assert (step["result"], step["policy_ids"], step["degraded"]) == (
+        "confirmed", ["flow.x"], False,
+    )  # fmt: skip
+    (alone,) = build([finished])
+    assert (alone["result"], alone["decision"], alone["policy_ids"]) == ("ran", None, [])
+
+
 def test_a_step_names_its_approval():
     stopped = event("action_decided", "a", "deny", "not_run")
     stopped["verdict"]["approval_id"] = "apr_1"
