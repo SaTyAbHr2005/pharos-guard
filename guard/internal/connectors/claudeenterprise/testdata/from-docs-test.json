@@ -1,0 +1,29 @@
+{
+  "type": "prompt",
+  "request_id": "req_prompt_1",
+  "tenant_id": "11111111-1111-1111-1111-111111111111",
+  "actor": {
+    "type": "user",
+    "id": null,
+    "email_address": null,
+    "groups": null
+  },
+  "source": {
+    "application": "config-test",
+    "client": null
+  },
+  "session_id": null,
+  "model": "claude-example",
+  "metadata": {},
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "test"
+        }
+      ]
+    }
+  ]
+}

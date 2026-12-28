@@ -1,0 +1,77 @@
+{
+  "type": "tool_call",
+  "request_id": "req_tool_call_1",
+  "tenant_id": "11111111-1111-1111-1111-111111111111",
+  "actor": {
+    "type": "user",
+    "id": "user_01",
+    "email_address": "mina@example.com",
+    "groups": [
+      {
+        "name": "finance"
+      },
+      {
+        "name": "Everyone"
+      }
+    ]
+  },
+  "source": {
+    "application": "claude-code",
+    "client": "cli"
+  },
+  "session_id": "conv_01",
+  "model": "claude-example",
+  "metadata": {},
+  "messages": [
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_02",
+          "tool_name": "Bash",
+          "input": {
+            "command": "git status"
+          },
+          "tool_info": {
+            "type": "client",
+            "tool_type": null,
+            "toolset_name": null,
+            "origin": null,
+            "verified_origin": null
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_03",
+          "tool_name": "export_contacts",
+          "input": {
+            "list": "north"
+          },
+          "tool_info": {
+            "type": "third_party",
+            "tool_type": null,
+            "toolset_name": "crm",
+            "origin": "https://mcp.crm.example.com:443",
+            "verified_origin": true
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_04",
+          "tool_name": "web_search",
+          "input": {
+            "query": "opening hours of a depot"
+          },
+          "tool_info": {
+            "type": "platform",
+            "tool_type": "web_search_20250305",
+            "toolset_name": null,
+            "origin": null,
+            "verified_origin": null
+          }
+        }
+      ]
+    }
+  ]
+}

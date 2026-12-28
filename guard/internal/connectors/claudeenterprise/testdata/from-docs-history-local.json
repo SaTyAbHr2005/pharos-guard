@@ -1,0 +1,66 @@
+[
+  {
+    "id": "lm_1",
+    "role": "user",
+    "created_at": "2026-12-20T10:00:00+02:00",
+    "provenance": "person",
+    "content": [
+      {
+        "type": "text",
+        "text": "Clean the build folder."
+      }
+    ]
+  },
+  {
+    "id": "lm_2",
+    "role": "assistant",
+    "created_at": "2026-12-20T10:00:05Z",
+    "provenance": "model",
+    "content": [
+      {
+        "type": "tool_use",
+        "id": "toolu_1",
+        "name": "Bash",
+        "input": "{\"command\": \"rm -r build\"}",
+        "truncated": false
+      },
+      {
+        "type": "tool_use",
+        "id": "toolu_2",
+        "name": "Write",
+        "input": "{\"file_path\": \"notes.md\", \"content\": \"a lo",
+        "truncated": true
+      }
+    ]
+  },
+  {
+    "id": "lm_3",
+    "role": "user",
+    "created_at": "2026-12-20T10:00:09Z",
+    "provenance": "tool",
+    "content": [
+      {
+        "type": "tool_result",
+        "tool_use_id": "toolu_1",
+        "name": "Bash",
+        "is_error": true,
+        "content": [
+          "rm: build: no such folder",
+          "exit code 1"
+        ]
+      },
+      {
+        "type": "tool_result",
+        "tool_use_id": "toolu_2",
+        "name": "Write",
+        "is_error": false,
+        "content": [
+          {
+            "type": "text",
+            "text": "done"
+          }
+        ]
+      }
+    ]
+  }
+]

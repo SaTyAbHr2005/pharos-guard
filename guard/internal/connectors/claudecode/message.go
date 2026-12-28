@@ -153,7 +153,7 @@ func (in hookMessage) tool() (*contracts.Tool, error) {
 		return nil, hooks.ErrMissing
 	}
 	tool := &contracts.Tool{
-		Kind: cmp.Or(kinds[in.ToolName], "other"), Name: in.ToolName, VendorCallID: hooks.Optional(in.ToolUseID),
+		Kind: cmp.Or(Kind(in.ToolName, in.ToolInput), "other"), Name: in.ToolName, VendorCallID: hooks.Optional(in.ToolUseID),
 		Input: in.ToolInput, Cwd: hooks.Optional(in.Cwd),
 	}
 	if name, found := strings.CutPrefix(in.ToolName, "mcp__"); found {
@@ -161,16 +161,21 @@ func (in hookMessage) tool() (*contracts.Tool, error) {
 		server, tool.Name = splitMCP(name, in.MCPServer)
 		tool.Kind, tool.MCPServer = "mcp_tool", &server
 	}
-	if in.ToolName == "Monitor" {
-		// It runs a command in Bash, or it opens a connection, which stays "other".
+	return tool, nil
+}
+
+// Kind returns the kind of a tool of Claude Code, or "" when nobody knows what it does.
+func Kind(name string, input jsontext.Value) string {
+	if name == "Monitor" {
+		// It runs a command in Bash, or it opens a connection.
 		var watch struct {
 			Command *string `json:"command"`
 		}
-		if json.Unmarshal(in.ToolInput, &watch) == nil && watch.Command != nil {
-			tool.Kind = "shell"
+		if json.Unmarshal(input, &watch) == nil && watch.Command != nil {
+			return "shell"
 		}
 	}
-	return tool, nil
+	return kinds[name]
 }
 
 var notInName = regexp.MustCompile(`[^A-Za-z0-9_-]`)
