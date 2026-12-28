@@ -58,7 +58,7 @@ Out of scope: running agents, training general language models, replacing a sand
 | Detector service | `server/src/pharos_server/detect` | Python | Returns findings about content | Decide verdicts | M13 onwards |
 | Workers | `server/src/pharos_server/workers` | Python | Session story, sequence checks, intent, baselines | Block anything directly | M9, M15, M31 |
 | Dashboard | `dashboard/` | TypeScript | Screens for every role | Talk to databases directly | M10 |
-| `pharos-decision` | `guard/cmd/pharos-decision` | Go | Same engine on the server: checks new policies, tests them on past events, and answers vendor clouds | Run on employee machines | M9, M22, M23 |
+| `pharos-decision` | `guard/cmd/pharos-decision` | Go | Same engine on the server: checks new policies, tests them on past events, and answers vendor clouds on an address of its own (D-076) | Run on employee machines | M9, M22, M23 |
 | Test company | `testbed/` | Python | Fake people, files, email and sites for safe testing | Contain real data | M12 |
 | Deployment | `deploy/` | Compose, Helm | Starts everything | Hold secrets | M9, M30 |
 

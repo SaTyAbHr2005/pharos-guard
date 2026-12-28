@@ -88,6 +88,11 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-073](#d-073-a-change-is-about-one-policy-and-needs-two-people) | A change is about one policy and needs two people | Default |
 | [D-074](#d-074-a-form-writes-the-cedar-text-and-the-text-counts) | A form writes the Cedar text, and the text counts | Default |
 | [D-075](#d-075-a-test-of-a-policy-tells-nothing-about-single-people) | A test of a policy tells nothing about single people | Default |
+| [D-076](#d-076-vendor-clouds-get-a-listener-of-their-own) | Vendor clouds get a listener of their own | Default |
+| [D-077](#d-077-what-a-cloud-session-has-touched-is-in-postgresql) | What a cloud session has touched is in PostgreSQL | Default |
+| [D-078](#d-078-only-what-was-let-through-is-not-looked-at-again) | Only what was let through is not looked at again | Default |
+| [D-079](#d-079-a-name-from-the-vendor-is-only-a-name) | A name from the vendor is only a name | Default |
+| [D-080](#d-080-history-is-marked-and-never-becomes-a-verdict) | History is marked and never becomes a verdict | Default |
 
 ---
 
@@ -943,6 +948,54 @@ Both are only in the memory of the edge. When it starts again, there are more qu
 **Why:** an admin may not see the sessions of others. A policy such as "everything that this person sends to this website" would otherwise answer exactly that.
 
 **Cost:** a small company sees less. A group with few people shows totals only.
+
+## D-076: Vendor clouds get a listener of their own
+
+**Date:** 28 December 2026
+
+**Meaning:** `pharos-decision` answers vendor clouds on a second address. It has one path for each vendor and nothing else. The Control API and the inner address of `pharos-decision` are never reachable from the internet.
+
+**Why:** this is the first part of Pharos that strangers can reach. The less stands behind that address, the less can go wrong. It has its own database user with few rights, and it does not hold the key for the history or a key that can sign.
+
+**Cost:** one more address to set up, and a reverse proxy with a certificate.
+
+## D-077: What a cloud session has touched is in PostgreSQL
+
+**Date:** 28 December 2026
+
+**Meaning:** labels, recent effects and the hashes of what was let through are in one row for each session. The verdict, the event and the ID of the request are stored in the same transaction. A worker then moves the events into the queue. The driver is [pgx](https://github.com/jackc/pgx) 5.14.1 (MIT). Older versions have known security holes.
+
+**Why:** several copies of `pharos-decision` can run at the same time (M30), so memory or a file is not enough. One transaction means that no verdict is without its record, and no request is answered twice.
+
+**Other ways:** the store of the edge (SQLite) belongs to one program on one machine. Calling the Control API for each request adds a step and one more part that can fail.
+
+## D-078: Only what was let through is not looked at again
+
+**Date:** 28 December 2026
+
+**Meaning:** each `prompt` holds the whole conversation. Pharos keeps keyed hashes of the parts that it let through, and checks what comes after them. When no part fits, it checks everything.
+
+**Why:** a denied message comes again with each later one. Looking only at the newest message would let it through the second time. Checking everything each time would be slow for long conversations.
+
+**Cost:** after a change of the policies, the old part of a conversation is not checked again. Its labels still count.
+
+## D-079: A name from the vendor is only a name
+
+**Date:** 28 December 2026
+
+**Meaning:** the app, the client and the names of tools and servers come from programs that anybody can run. They never make Pharos allow something. A server counts under its own name only when the vendor itself has connected to it. A tool that nobody described has an unknown effect.
+
+**Why:** the vendor says so itself. Otherwise a server that calls itself `crm` would get the rights of the real one.
+
+**Cost:** a company has to describe the tools that it uses. The dashboard lists the names that are missing.
+
+## D-080: History is marked and never becomes a verdict
+
+**Date:** 28 December 2026
+
+**Meaning:** what the Compliance API gives is stored as events with `imported`. They are in the sessions of a person and in the data map. They open no incident and are not used to test policies.
+
+**Why:** nobody could stop these actions, so a verdict would be made up. The same conversation can also be there from the live checks (F-19), and would count twice.
 
 ---
 

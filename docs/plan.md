@@ -67,7 +67,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M21 | [Privacy controls and My activity](#m21-privacy-controls-and-my-activity) | M20 | Done 26 December 2026 |
 | M22 | [Policy editor, simulation and Stage 3 check](#m22-policy-editor-simulation-and-stage-3-check) | M21 | In progress |
 | **Stage 4** | **Enterprise reach** | | |
-| M23 | [Claude apps for Enterprise](#m23-claude-apps-for-enterprise) | M22 | Not started |
+| M23 | [Claude apps for Enterprise](#m23-claude-apps-for-enterprise) | M22 | In progress |
 | M24 | [Copilot Studio](#m24-copilot-studio) | M23 | Not started |
 | M25 | [GitHub Copilot and Cursor](#m25-github-copilot-and-cursor) | M22 | Not started |
 | M26 | [ChatGPT Enterprise logs](#m26-chatgpt-enterprise-logs) | M22 | Not started |
@@ -695,7 +695,7 @@ A connector tested only against a simulator must say so in the README.
 
 **Goal:** cover Claude's web, desktop and browser apps through one company-wide hook.
 
-**Depends on:** M22. **Answer first:** Q-4. **Read first:** connectors section 7.
+**Depends on:** M22. It was started on 28 December 2026, while M22 only waited for the test with people. **Answer first:** Q-4. **Read first:** connectors section 7.
 
 **Tasks**
 

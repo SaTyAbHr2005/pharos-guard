@@ -22,7 +22,7 @@ The exact names, fields and rules that every part of Pharos shares. For the big 
 |---|---|
 | Format | JSON, UTF-8, `snake_case` names |
 | Time | RFC 3339, UTC, with milliseconds: `2026-12-23T09:15:30.120Z` |
-| Version | Every top-level message has `schema_version`. All messages share one version. It started at `"0.1"`, was `"1.0"` from M11 on and is `"1.1"` since M22 |
+| Version | Every top-level message has `schema_version`. All messages share one version. It started at `"0.1"`, was `"1.0"` from M11 on, `"1.1"` from M22 on and is `"1.2"` since M23 |
 | Checking the version | `contracts/versions.json` holds a hash of all schemas for each version. A test fails when a schema changes and the version does not. Add a line there, and never edit an old one |
 | Changing a message | Before 1.0, every change raises the second number, and readers accept only their own version. From 1.0 on, a new optional field raises the second number and anything else raises the first. Readers accept every version with their own first number, and writers use the newest one that they know |
 | Fields | Every field is required unless this document says optional. A field without a value is `null`, never left out |
@@ -31,7 +31,7 @@ The exact names, fields and rules that every part of Pharos shares. For the big 
 | Refused message | Use the strictest meaning. A refused verdict counts as `deny`. A refused action counts as `execute` with certainty `unknown` |
 | Strict JSON | Refused: a name used twice in one object, more than 64 levels, broken Unicode, and numbers that do not fit in a 64-bit floating point number |
 | Vendor extras | Go under `extensions.<connector>`, never at the top level. `extensions` is optional, and only an action has it |
-| Size | A policy bundle is at most 16 MiB. Every other message is at most 1 MiB |
+| Size | A policy bundle is at most 16 MiB. Every other message is at most 1 MiB. A request of a vendor's cloud is not a message of Pharos and can be larger |
 | Text positions | Counted in Unicode code points, so Go, Python and TypeScript agree |
 | Examples | The IDs, hashes, people and web addresses in this document are invented |
 | Secrets and private data | Allowed only in `tool.input`, `content.text` and `result.value` of an action. Never in a verdict, event, approval, log or error message |
@@ -120,7 +120,7 @@ The eight names come from Agent Hooks (D-005).
 | `session.id` | Made by Pharos from the ID of the vendor's session |
 | `session.sub_agent_id` | Set when a sub-agent acts inside its parent's session |
 | `session.parent_session_id` | Set when the vendor gives the sub-agent a separate session, and for a copy of a conversation. When a copy does not say where it came from, a parent is named that Pharos has never seen |
-| `actor.identity_source` | `os_user` in standalone mode, `enrolled` after sign-in |
+| `actor.identity_source` | `os_user` in standalone mode, `enrolled` after sign-in, `vendor` when a vendor's cloud names the person |
 | `agent.version` | Null when the vendor does not send it. Never guess it. A project can fake it in some agents, so it never makes Pharos allow something |
 | `content` | `{ "role", "text", "mentions" }`. Role is `user`, `agent`, `system` or `external`. `mentions` lists files attached to a message without a tool call |
 | `tool.declared` | `{ "effects", "labels" }`, what the developer says that a function does. Only for the kind `function`, otherwise null. Null for a function means that nobody said it, so its effect is unknown |
@@ -491,6 +491,8 @@ The permanent record. This is what the server stores and the dashboard shows.
 | `to_its_subject` | Private data only goes back to the one that it is about |
 | `degraded` | The policies were asked with `context.degraded` |
 | `removable` | So many findings, counted from the first one, disappear when the content is cleaned. Null when it cannot be cleaned |
+
+`imported` is optional and only ever `true`. The event was read afterwards from the records of a vendor, so nobody could stop anything. It has no verdict. `occurred_at` is the time at the vendor.
 
 `outcome` is null while the result is not known. Its `status` is `not_run`, `succeeded`, `failed` or `unknown`.
 
@@ -867,6 +869,7 @@ One file for each policy, named after it. It holds a list of tests.
 
 - `mode` is `enforce` or `silent`. Drafts never leave the server.
 - `bundle_version` only goes up. The edge refuses a lower or equal number.
+- `sensitivity_labels` is optional: `[{ "label_id", "label" }]`, at most 1,000. `label_id` is the GUID of a sensitivity label of Microsoft Purview in small letters, and `label` is a label of Pharos. A file with it counts like a path with this label. `unread_files` is optional, too: the label for a file whose sensitivity label could not be read, or null, which is the same as leaving it out.
 - `ask_detectors` is optional and `true` when it is missing. With `false`, a device never sends content to `POST /detect`. It then finds secrets, but no personal data and no markings.
 - Standalone mode has no bundle. It reads the same `settings` object and the policies from local files (section 13).
 - `signing_keys` are the public keys that the device trusts from now on, as standard base64 of 32 bytes. To replace a key, one bundle is signed by the old one and names both, and a later one names only the new one.
@@ -1030,6 +1033,8 @@ All paths start with `/api/v1`. Errors use `application/problem+json` (RFC 9457)
 | `POST /policy-changes/{id}/test` | Tests a change on past events | `pharos-admin` and `pharos-security`, in the dashboard | M22 |
 | `POST /policy-changes/{id}/send`, `POST /policy-changes/{id}/withdraw` | Asks a second person, and takes the change back | Who made it, in the dashboard | M22 |
 | `POST /policy-changes/{id}/decision` | Publishes or refuses | Another person with `pharos-admin` or `pharos-security`, in the dashboard | M22 |
+
+| `GET /vendors` | Says how the connections to vendor clouds are doing | `pharos-admin` and `pharos-security` | M23 |
 
 `GET /health/live` and `GET /health/ready` are outside of `/api/v1`. They answer `{ "status" }` and need no sign-in. `ready` is 503 while PostgreSQL, NATS or ClickHouse does not answer, and does not say which one.
 
@@ -1435,6 +1440,84 @@ Only the server calls it, with a token of its own.
 | `GET /v1/policies/built-in` | | `{ "policies": [{ "id", "title", "cedar" }] }` |
 | `POST /v1/decide-again` | `{ "before", "after", "events" }`: two lists of policies as in a bundle, and at most 2,000 events. Of an event it needs `event_type`, `actor`, `agent`, `tool`, `effects`, `findings`, `verdict` and `basis` | `{ "asked", "fixed", "unknown", "changed": [{ "index", "before", "after" }] }`. The last two are `{ "outcome", "approvers", "policy_ids" }` |
 
+### Claude apps for Enterprise
+
+The vendor's cloud asks `pharos-decision` before each model call, each tool call and each upload (connectors, section 7). This is a second listener of the same program with an address of its own. **It is the only part of Pharos that has to be reachable from the internet.** A reverse proxy with a public certificate stands before it. It has one path, `POST /claude-enterprise/{company ID}`, and `GET /health/live`.
+
+**What happens to a request, in this order**
+
+1. The company has to be in the vendor file, otherwise 404. A missing or wrong own header, a missing or malformed signature header, or a time more than 5 minutes off is 401. So far nothing of the body was read.
+2. The body has at most 64 MiB, otherwise 413. All bodies together may use only so much memory. The next one waits, and gets 503 after 2 seconds.
+3. The signature is checked over the raw body, with every secret of the company. A wrong one is 401. `request_id` has to be the same as `webhook-id`, and `tenant_id` has to be the organization of the vendor file when one is named there, otherwise 401.
+4. **A `webhook-id` that was seen before is 409.** It is remembered in PostgreSQL for 15 minutes, for all copies of the program.
+5. A body that cannot be read is 422. A `type` that nobody knows is allowed and counted.
+6. Everything else gets a verdict and 200, also when a part of Pharos does not work: then the risk rule of section 11 counts. Only without any policies of the company it is 503.
+
+The answers 401, 404, 409, 413, 422 and 503 have no content but `{ "title", "status" }`. For the vendor they are failures, so the choice of the admin counts there.
+
+**What is asked about**
+
+| Request | Becomes |
+|---|---|
+| `prompt`: a new `text` of a `user` | A message, `prompt_submitted`. New `attachment` blocks are part of it: their text is read as well, and `file_name` is a mention |
+| `prompt`: a new `tool_result` | The answer of a tool, `action_finished`. A deny keeps it from Claude |
+| `prompt`: a new `tool_use` | Nothing to decide, because it has run. Its effects give labels to the session |
+| `tool_call` | One action, `action_decided`, for each `tool_use`. **When one is denied, none runs** |
+| `file` | A message with one mention, the name of the file. Its label comes from `path_labels`, from `sensitivity_labels` and from its text, when it was sent and is a text |
+
+- **New** is what comes after the part of the conversation that Pharos already let through. Pharos keeps a keyed hash for each of the last 8 such parts, and no text. When nothing fits, for example after an edit, the whole conversation is new. So a denied message is denied again until it is gone.
+- An answer that says "clean it" becomes a deny, `downgraded`, because nothing can be changed here.
+- A deny of a message or an answer adds no labels to the session.
+- At most the newest 50 new parts of a request become events. All of them are checked.
+- `deny_reason` is `what`, `why` and `next` of the verdict with the link of an approval, at most 500 characters. It ends with how to go on in this app: edit the message, or start a new conversation. `reference_id` is the `verdict_id`.
+
+**Names of tools**
+
+| `tool_info` | `kind` and names |
+|---|---|
+| `type` `third_party` | `mcp_tool`. The server is the host of `origin` when `verified_origin` is true, otherwise `unverified:` and `toolset_name` |
+| `tool_type` in the list of connectors, section 7 | The kind for exactly this type: search, fetch, shell, file, code or browser |
+| `type` `client` | The tools of Claude Code by name, and `mcp__<server>__<tool>` with `unverified:` before the server |
+| Everything else | `mcp_tool` of the server `claude:application`, `claude:platform` or `claude:unknown`. The company can say in `mcp_tools` what it does. Until then its effect is unknown |
+
+**The person.** `actor.id` stands for one account. When exactly one person of the company has this email address, it is this person, with the groups from the company's login. Otherwise Pharos makes a person of its own, with the groups that the vendor names. Without `actor.id`, everything belongs to one person per company that is called "Unknown". Each person gets one device of the kind `vendor` for this connector, which has no key and can never sign in.
+
+**The session** is `actor.id` and `session_id` together, because a person can name the session of somebody else. Without a `session_id`, each request is a session of its own. Its labels, the effects of the last 10 minutes and the hashes are in `vendor_sessions`. One transaction locks the session, decides, stores the event and keeps the `webhook-id`. A stop of the security team counts here as well.
+
+**The vendor file** (`PHAROS_VENDORS_FILE`) is for the operator, like the one for chat. Without it, the listener does not start.
+
+```json
+{
+  "ten_01MAH2YAY8G7WRS80YJJNESXWN": {
+    "claude_enterprise": {
+      "organization": "11111111-1111-1111-1111-111111111111",
+      "signing_secrets": ["whsec_..."],
+      "header": { "name": "x-pharos-key", "value": "..." }
+    }
+  }
+}
+```
+
+`organization` and `header` may be null. There are 1 to 3 secrets, so that a new one can be added before the old one goes. The file is read again when it changes. A broken file changes nothing and is logged.
+
+**History.** A worker reads the Compliance API for each company in `PHAROS_HISTORY_FILE`: `{ "<company ID>": { "claude_enterprise": { "key", "days", "chats", "local_sessions", "remote_sessions" } } }`. `days` (1 to 90) is how far the first run goes back, and the last three are true or false. **This key is in a file of its own, because the listener on the internet must never have it.** The worker sends conversations to `pharos-decision`, which turns them into events with `imported`. An event ID follows from the ID of the message, so reading twice changes nothing. Imported events open no incident and have no part in a test of a policy. The worker also reads the activities about the hook: a request that went through unchecked, or a stopped hook, opens the incident `gap.vendor_unchecked`.
+
+`GET /vendors` answers `{ "vendors": [{ "vendor", "last_request_at", "last_verdict_ms", "today": { "requests", "denied", "refused", "unknown_types" }, "tools_unknown": [{ "server", "tool", "count" }], "history": { "last_run_at", "problem", "events" } }] }`. `history` is null when it is off. `tools_unknown` has at most 50 names without a line in `mcp_tools`, so that an admin can add them.
+
+**More requests to `pharos-decision`**
+
+| Endpoint | Takes | Answers |
+|---|---|---|
+| `POST /v1/claude-enterprise/history` | `{ "tenant_id", "session": { "id", "surface" }, "person": { "user_id", "device_id", "groups" }, "messages" }`: at most 1,000 messages, each `{ "id", "role", "created_at", "content" }` in the shape of a chat of the Compliance API | `{ "events" }` without `device_sequence` |
+
+**Requests of `pharos-decision` to the API**, with a token of its own (`PHAROS_VENDOR_TOKEN`). They are not for devices or people, and the reverse proxy must not pass them on.
+
+| Endpoint | Takes | Answers |
+|---|---|---|
+| `POST /internal/detect` | `{ "tenant_id", "caller", "request" }`. `caller` is the device, and `request` is the one of `POST /detect` | Like `POST /detect` |
+| `POST /internal/detect/orders` | The same | Like `POST /detect/orders` |
+| `POST /internal/approvals` | `{ "tenant_id", "device_id", "requests": [{ "approval", "context" }] }`, 1 to 20 for the calls of one request | `{ "answers": [{ "approval_id", "status", "approvers", "url", "expires_at" }] }`. **It uses all of them or none:** when one is not approved yet, the others stay as they are |
+
 ### Approvals
 
 `POST /approvals` takes `{ "approval", "context" }`. `approval` is an Approval (section 9) with the status `pending`, no decisions and `used_at` null. `context` is `{ "agent", "tool", "effects", "labels", "message" }`: the name of the product, the tool as in an event, the effects as in a verdict (secrets replaced), the labels of the session, and the three parts of the English message. It holds no input and no content of files. The answer is `{ "approval_id", "status", "approvers", "url", "expires_at" }`. `approval_id` is the one that counts, which can be an older one.
@@ -1687,6 +1770,7 @@ The full tables are in `server/src/pharos_server/migrations`.
 | PostgreSQL | `reports` | M18 |
 | PostgreSQL | `approvals`, `approval_decisions`, `approval_news`, `chat_accounts`, `chat_codes` | M19 |
 | PostgreSQL | `policy_changes` | M22 |
+| PostgreSQL | `vendor_connections`, `vendor_people`, `vendor_sessions`, `vendor_requests`, `vendor_events`, `vendor_imports` | M23 |
 | ClickHouse | `events` | M9 |
 | NATS subjects | `pharos.events.<tenant_id>` in the stream `PHAROS_EVENTS`. One message holds one accepted batch | M9 |
 | Object store | `evidence/<tenant_id>/<evidence_id>` | M20 |
@@ -1704,6 +1788,7 @@ Every table has `tenant_id`, and every query filters on it. PostgreSQL and Click
 | `gap.policy_error` | A policy failed while running | `medium` |
 | `gap.bundle_rejected` | A device refused a policy bundle | `high` |
 | `gap.events_lost` | A device had to drop events | `medium` |
+| `gap.vendor_unchecked` | A vendor let a request through without an answer of Pharos, or stopped asking | `high` |
 | `gap.connector_removed` | A connector was removed, or its protection level fell | `medium` |
 
 What belongs to a device and not to a session is grouped by device: while such an incident is open, the same rule for the same device is added to it. After it was closed, a new one is opened.

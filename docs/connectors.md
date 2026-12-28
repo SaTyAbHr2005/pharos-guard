@@ -11,7 +11,7 @@ What each agent really lets an outside program see and stop. **Vendor field name
 | **Summary** | Seen only in a shortened copy of the page | No. Open the page first, then change the mark |
 | **Unknown** | The page does not say | No. Test it, then record the result |
 
-Everything below was read on **23 December 2026** and is **Verified** unless a line says otherwise. Sections 3 and 4 were read again on 24 December 2026. Sections 13 and 14 were read on 25 December 2026. Tested facts are only in sections 3 and 4 and in the LangChain part of section 11.
+Everything below was read on **23 December 2026** and is **Verified** unless a line says otherwise. Sections 3 and 4 were read again on 24 December 2026. Sections 13 and 14 were read on 25 December 2026, and section 7 on 28 December 2026. Tested facts are only in sections 3 and 4 and in the LangChain part of section 11.
 
 Vendors change these formats often. Before starting a connector module, open its source page again and update this file first.
 
@@ -465,26 +465,105 @@ This is Pharos's own library, so its behaviour is defined in [contracts.md](cont
 
 ## 7. Claude apps for Enterprise
 
-**Sources:** [inference hooks](https://platform.claude.com/docs/en/manage-claude/inference-hooks), [Compliance API](https://platform.claude.com/docs/en/manage-claude/compliance-api). Needs Claude Enterprise.
+**Sources**, all read on 28 December 2026: [overview](https://platform.claude.com/docs/en/manage-claude/inference-hooks), [endpoint](https://platform.claude.com/docs/en/manage-claude/inference-hooks-endpoint), [file checks](https://platform.claude.com/docs/en/manage-claude/inference-hooks-file-checks), [settings](https://platform.claude.com/docs/en/manage-claude/inference-hooks-configuration), and the [Compliance API](https://platform.claude.com/docs/en/manage-claude/compliance-api). Everything here is **Verified** and nothing is Tested, because there was no Claude Enterprise account (Q-4). The connector ID is `claude_enterprise`.
 
 ### Inference hooks: live checks
 
 | Topic | Fact |
 |---|---|
-| Covers | claude.ai, Cowork, Claude Code, Claude in Chrome and others, through one hook |
-| Events | `prompt`, `tool_call` (only when "Validate tool calls" is on) and `file` (beta) |
-| Answer | Allow or deny only. No rewriting. `deny_reason` is at most 500 characters |
-| Not sent | Claude's own replies |
-| Time limit | 1 to 10,000 ms, default 5,000 |
-| On failure | The admin chooses. The first saved default is allow |
-| Trying it safely | It has a shadow mode |
-| Signature | HMAC-SHA-256 in the headers `webhook-id`, `webhook-timestamp` and `webhook-signature`. Reject anything more than 5 minutes off |
-| Address | Public HTTPS on port 443 with a public certificate |
-| Who | The body names the person, their email and groups, the source app and the session |
+| Covers | claude.ai, Cowork, Claude Code, Claude for Microsoft 365, Claude Tag, Claude in Chrome and others, through one hook for the whole company. Not the API of the Claude Platform |
+| Request | `POST` to the address that an Owner typed in, with `Content-Type: application/json` and `User-Agent: anthropic-dlp/1`. The path is free. Up to 16 own headers can be added. The body is never compressed |
+| Address | Public HTTPS on port 443, IPv4, a public certificate, no redirect. Tunnel services are blocked |
+| Size | Up to 64 MiB. In practice under about 10 MB without files. A 413 is a failure like any other |
+| Events | The field `type`: `prompt` before each model call, `tool_call` before tools run (when "Validate tool calls" is on), `file` before an upload is stored (beta, when "Check files" is on) |
+| Test | "Test connection" and the check after a failure send a `prompt` with `source.application` = `config-test` |
+| Answer | HTTP 200 and `{ "action": "allow" }` or `{ "action": "deny", "deny_reason", "reference_id" }`. `deny_reason` has at most 500 characters and the person reads it. `reference_id` has at most 50 characters from `[A-Za-z0-9._:/-]` and nobody but the company's admins sees it. The answer has at most 64 KiB |
+| Not possible | Changing or cleaning a text, asking the person, or allowing only some tool calls of one request |
+| Not sent | Claude's own answers before they are shown, system prompts, tool definitions, hidden reasoning, pictures and other raw bytes in prompts. Some tools of claude.ai itself are left out of `tool_call` |
+| Time limit | 1 to 10,000 ms for the whole exchange. 5,000 at first, and 10,000 for files. One more try after 100 ms, only when the connection failed, with the same `webhook-id` and signature |
+| On failure | Anything but a 200 with a right answer is a failure, never a deny. The admin chooses: block or allow. The first saved choice is allow |
+| Many failures | A circuit breaker stops all checks. After 3 minutes the vendor asks again with a test prompt, about once a minute |
+| Trying it safely | Shadow mode sends everything and stops nothing. The request does not say that it is on |
+| Sender | `160.79.104.0/21` and `153.61.216.0/21`. They carry other traffic as well, so they never replace the signature |
+
+**Signature** ([Standard Webhooks](https://www.standardwebhooks.com/)): `webhook-id` (the same as `request_id` in the body), `webhook-timestamp` (Unix seconds) and `webhook-signature`, one or more `v1,<base64>` with a space between. Each is an HMAC-SHA-256 over `{id}.{timestamp}.{raw body}`. The key is what follows `whsec_`, in standard base64. One right signature is enough. More than 5 minutes off is refused. After a new secret was made, requests with the old one can still come for about a minute.
+
+**Fields of every request**
+
+| Field | Fact |
+|---|---|
+| `request_id` | A text. New for each request |
+| `tenant_id` | The company at the vendor. A text or null |
+| `actor` | `{ "type": "user", "id", "email_address", "groups" }`. The last three can be null. `id` stays the same for an account. `groups` is a list of `{ "name" }`, and null or missing means that nobody knows them. A new `type` guarantees nothing else |
+| `source` | `application` such as `claude-ai`, `claude-code`, `cowork`, and `client`: `mobile`, `desktop`, `web`, `cli`, `ide` or null. **The app says this about itself, so nothing may rest on it** |
+| `session_id` | The conversation. A text or null. For Claude Code the program of the person names it |
+| `model`, `metadata` | A text or null, and an empty object for later |
+
+**`prompt`** has `messages`: the **whole** conversation up to now, `{ "role", "content" }` with role `user` or `assistant`. A tool result has the role `user`. A message that was denied is sent again with every later one.
+
+| Block `type` | Fields |
+|---|---|
+| `text` | `text` |
+| `tool_use` | `id`, `tool_name`, `input`, and `tool_info` only in a `tool_call` |
+| `tool_result` | `content` (a text), `is_error`, `tool_name`, `tool_use_id`. Several can have the same `tool_use_id` |
+| `attachment` | `file_name`, `media_type`, `size_bytes`, `text` |
+
+Every field except `type`, `text`, `content` and `is_error` can be null. A block with an unknown type has to be ignored. A result can also come in a `text` block of a `user` message, in Claude Code and Cowork.
+
+**`tool_call`** has only the last `assistant` message, with one `tool_use` block for each call. One answer counts for all of them. `tool_info` says who runs the tool:
+
+| Field | Fact |
+|---|---|
+| `type` | `platform` (the Claude API runs it), `application` (the app at the vendor), `third_party` (an MCP server or connector) or `client` (everything else). New values can come |
+| `tool_type` | The versioned type of a tool that the vendor defines, such as `web_search_20250305`. It has to be compared as a whole |
+| `toolset_name` | A name for the server. Anybody can choose it |
+| `origin`, `verified_origin` | Scheme, host and port of the server. Only with `true` has the vendor itself connected there |
+
+The names and inputs of the tools of each app are **not** part of the format. Types that the [tool reference](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-reference) names: `web_search_20260318`, `web_search_20260209`, `web_search_20250305`; `web_fetch_20260318`, `web_fetch_20260309`, `web_fetch_20260209`, `web_fetch_20250910`; `code_execution_20260521`, `code_execution_20260120`, `code_execution_20250825`, `code_execution_20250522`; `bash_20250124`; `text_editor_20250728`, `text_editor_20250124`; `memory_20250818`; `tool_search_tool_regex_20251119`, `tool_search_tool_bm25_20251119`; `computer_toolset_20260801`, `computer_20251124`, `computer_20250124`; `browser_toolset_20260801`; `advisor_20260301`; `wait_20261101`.
+
+**`file`** has `file` and no `messages`: `file_name`, `media_type`, `size_bytes` (or null), `sensitivity_labels` and `content`.
+
+| Part | Fact |
+|---|---|
+| `sensitivity_labels.type` | `found` with 0 to 16 `labels`, `unreadable`, `not_applicable` or `not_checked`. A new value counts as `not_checked` |
+| A label | `{ "type": "mip", "label_id", "entra_tenant_id" }`. `label_id` is a GUID in small letters. It is only a text in the file, so whoever edits the file can change it |
+| `content` | `{ "type": "base64", "data" }` when "Send file content" is on, otherwise `{ "type": "not_sent", "reason" }` |
+| Covers | Files attached in chats and projects of claude.ai. Not Claude Code, Cowork, Claude Tag, Chrome, and not a text file that the app reads itself |
+
+**A new `type` has to be answered with allow**, otherwise the vendor counts a failure.
 
 ### Compliance API: history
 
-Reads activity afterwards through `GET /v1/compliance/activities`, up to 600 requests a minute. Conversation content is available only on Enterprise. It cannot stop anything.
+`https://api.anthropic.com/v1/compliance/...` with the headers `x-api-key` and `anthropic-version: 2026-10-21`. It can stop nothing. The key needs `read:compliance_activities` and `read:compliance_user_data`. **Such a key can read every conversation of the company.**
+
+| Endpoint | Fact |
+|---|---|
+| `GET /activities` | Newest first. `limit` up to 5,000, `activity_types[]`, `created_at.gte` and so on. `before_id` = the last `first_id` gives what is newer. `has_more` says when to stop. Ready after about a minute, and the same one can come twice |
+| `GET /apps/chats` | With `order_by=updated_at` the oldest change first. `after_id` = the last `last_id`. A chat comes again when it has changed. `deleted_at` means that there is no content |
+| `GET /apps/chats/{id}/messages` | The chat and `chat_messages`: `id`, `role`, `created_at`, `content` with `text`, `tool_use` (`id`, `name`, `input`) and `tool_result` (`tool_use_id`), and `files` with `filename` |
+| `GET /apps/sessions/local` | Newest first, `limit` up to 500, `updated_at.gte`, `page` = `next_page` until it is null. A session has `id`, `user.id`, `user.email_address`, `product_surface`, `created_at`, `updated_at` |
+| `GET /apps/sessions/local/{id}/messages` | `data` with `id`, `role`, `created_at`, `provenance` and `content`. Here `input` of a `tool_use` is a **text** with JSON, and not JSON at all when `truncated` is true. `tool_result` has `name`, `is_error` and a list of texts. `page` tokens end after 24 hours |
+| `GET /apps/sessions/remote`, `.../remote/{id}/messages` | Sessions in the vendor's cloud. `user` is null for a session of an agent. `order_by=updated_at` and `updated_at.gte` find new activity, and each run has to start 2 hours before the last one |
+| Limit | 600 requests a minute for the whole company, shared by all its keys. A 429 has `retry-after` |
+| Again or not | 429, 502, 503, 504 and 529 later. 500 only when `x-should-retry` is not `false`. 400, 401, 403 and 404 never |
+| Left out | Hidden reasoning, pictures, system prompts, content that the company's retention removed |
+
+Activities that say something about the hook. All have `id`, `created_at`, `actor` and `surface`:
+
+| `type` | Says |
+|---|---|
+| `inference_hooks_circuit_breaker_tripped` | All checks stopped. `fail_mode` is `fail_open` or `fail_closed` |
+| `inference_hooks_request_failed_open` | A request went through without an answer. One activity for each |
+| `inference_hooks_request_denied` | `event`, `request_id`, `reference_id`, `conversation_id` |
+| `inference_hooks_config_updated`, `inference_hooks_config_deleted`, `inference_hooks_signing_secret_generated` | Somebody changed the hook |
+
+### Pharos design
+
+- One address for each company: `https://<server>/claude-enterprise/<company ID>`. See [contracts.md](contracts.md#claude-apps-for-enterprise).
+- **Abilities:** `sees_prompt`, `can_block_prompt`, `can_block_tool_call`, `sees_tool_result` and `user_cannot_disable` are `yes`. `can_rewrite_tool_call`, `can_ask_user`, `can_rewrite_tool_result` and `covers_all_tools` are `no`. `strict_on_failure` is `unknown`, because the admin chooses it at the vendor. So the level is `partly_protected`.
+- A tool result is checked before Claude reads it, because it comes with the next `prompt`.
+- The name of an MCP server counts only when the vendor itself has connected to it. Its name is then the host, such as `mcp.crm.example.com`. Otherwise `unverified:` stands before it.
+- Claude Code can be covered twice, by its own hook on the computer and by this one. Both decide, and the stricter one wins. It then has two sessions in Pharos.
 
 ---
 
@@ -565,6 +644,8 @@ Answer each one before the code that needs it. Then update the section above, ch
 | F-16 | Linux: does the unit start it on a desktop with systemd, and does it end when the person signs out? | The same on Linux | The same |
 | F-17 | Slack: do the messages, the dialog and the buttons work in a real workspace? Is an address in a `plain_text` clickable? | [chat.md](chat.md) with a free workspace, and a server that Slack can reach | Saying in the README that it works |
 | F-18 | Teams: what does a workflow answer, and does the card look right? | [chat.md](chat.md) with a work account of Microsoft 365 | The same |
+| F-19 | Claude apps for Enterprise: is the `session_id` of a request the ID of the chat or session in the Compliance API? | Compare one conversation in both, with a real account | Joining a live session with its history. Until then they are two |
+| F-20 | Claude apps for Enterprise: which `tool_name`, `tool_info` and inputs do claude.ai and Cowork really send? | A real account in shadow mode, and the names in the dashboard | Effects for these tools without a line in the settings |
 
 ## 13. Chat services
 
