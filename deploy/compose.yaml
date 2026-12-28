@@ -39,7 +39,7 @@ services:
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
     ports: ["127.0.0.1:${PHAROS_POSTGRES_PORT:-47610}:5432"]
     volumes: ["postgres:/var/lib/postgresql"]
-    mem_limit: 512m
+    mem_limit: 1g # its files in memory count too, and at 512m it was at the limit all the time
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "pharos_owner", "-d", "pharos", "-h", "127.0.0.1"]
       interval: 2s

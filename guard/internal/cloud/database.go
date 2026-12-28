@@ -15,19 +15,18 @@ import (
 )
 
 const (
-	readConnections = 8
-	maxConnections  = 24 // an operator can write pool_max_conns into the address
-	maxTries        = 3
-	connectTime     = 2 * time.Second
+	maxConnections = 24 // an operator can write pool_max_conns into the address
+	maxTries       = 3
+	connectTime    = 2 * time.Second
 )
 
 // Database is PostgreSQL with the role pharos_vendor. Every query names the company,
 // and the row rules of the database look at it once more.
 type Database struct {
-	pool *pgxpool.Pool
-	// The first look of a request has connections of its own. The others wait for the disk
-	// with each commit, and when that is slow, nobody could even read.
-	reads  *pgxpool.Pool
+	// One pool for everything. A few connections only for the first look of a request were
+	// measured: a new account writes there too, so they all waited for the disk, and the
+	// slowest 5% of the answers took a second and not a tenth of it.
+	pool   *pgxpool.Pool
 	vendor string // the name of the connector
 }
 
@@ -47,21 +46,11 @@ func Open(address, vendor string) (*Database, error) {
 	if err != nil {
 		return nil, errors.New("the database cannot be used")
 	}
-	reading := config.Copy()
-	reading.MaxConns = min(readConnections, config.MaxConns)
-	reads, err := pgxpool.NewWithConfig(context.Background(), reading)
-	if err != nil {
-		pool.Close()
-		return nil, errors.New("the database cannot be used")
-	}
-	return &Database{pool, reads, vendor}, nil
+	return &Database{pool, vendor}, nil
 }
 
 // Close ends every connection.
-func (d *Database) Close() {
-	d.pool.Close()
-	d.reads.Close()
-}
+func (d *Database) Close() { d.pool.Close() }
 
 const setCompany = `SELECT set_config('pharos.tenant_id', $1, true)`
 
@@ -114,6 +103,9 @@ func (d *Database) Look(ctx context.Context, key key, who person) (person, state
 	// company counts for all of it, and for nothing after it.
 	batch := &pgx.Batch{}
 	batch.Queue(setCompany, key.tenant)
+	// This can write who somebody is. It need not wait for the disk by itself: Settle does,
+	// before anybody gets the answer, and then everything before it is there as well.
+	batch.Queue(`SELECT set_config('synchronous_commit', 'off', true)`)
 	repeated := false
 	batch.Queue(`SELECT EXISTS (SELECT FROM vendor_requests WHERE tenant_id = $1 AND vendor = $2 AND request_id = $3)`, key.tenant, d.vendor, key.request).
 		QueryRow(func(row pgx.Row) error { return row.Scan(&repeated) })
@@ -137,7 +129,7 @@ func (d *Database) Look(ctx context.Context, key key, who person) (person, state
 			key.tenant, d.vendor, key.vendorUser, key.email, key.groups, user, device).
 			QueryRow(func(row pgx.Row) error { return row.Scan(&who.UserID, &who.DeviceID, &who.Groups) })
 	}
-	if err := d.reads.SendBatch(ctx, batch).Close(); err != nil {
+	if err := d.pool.SendBatch(ctx, batch).Close(); err != nil {
 		return person{}, state{}, safe(err)
 	}
 	if repeated {

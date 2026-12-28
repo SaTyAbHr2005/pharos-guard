@@ -23,7 +23,7 @@ import (
 const (
 	timeFormat = "2006-01-02T15:04:05.000Z"
 
-	lookTime = time.Second // for the first questions to the database
+	lookTime = 2 * time.Second // for the first questions to the database. After that the risk rule counts
 	// A disk that is slow for a moment must not deny what is harmless. The vendor waits for 5
 	// seconds, so the verdict has to be stored before that.
 	settleTime  = 2500 * time.Millisecond

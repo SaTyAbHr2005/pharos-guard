@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	vendor "github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/claudeenterprise"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
@@ -234,21 +233,6 @@ func TestLostConnections(t *testing.T) {
 	})
 	if err != nil || tries != 2 {
 		t.Errorf("%v after %d tries", err, tries)
-	}
-	// While all commits wait for the disk, a request can still be read.
-	var held []*pgxpool.Conn
-	for range database.pool.Config().MaxConns {
-		one, err := database.pool.Acquire(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		held = append(held, one)
-	}
-	if _, _, err := database.Look(t.Context(), key{tenant: tenant, request: "look", session: newID("ses"), vendorUser: "ann"}, person{}); err != nil {
-		t.Error(err)
-	}
-	for _, one := range held {
-		one.Release()
 	}
 	// The database holds the lock of a session for too long: the answer does not wait.
 	tx, err := owner.Begin(t.Context())
