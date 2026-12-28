@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Path, Query, Request
@@ -11,6 +13,7 @@ from starlette.exceptions import HTTPException
 from .. import approvals
 from ..contracts import Approval, ContractError, from_value, parse
 from ..notes import MAX_NOTE
+from ..signin import Device
 from .callers import AtDashboard, FromDevice, Services, SignedIn, read_body, write_time
 from .sessions import list_cursor, write_cursor
 
@@ -50,26 +53,12 @@ async def ask_for_approval(
     body = await read_body(request, _MAX_REQUEST)
     asked = await asyncio.to_thread(_read, NewApproval, body)
     wanted = asked.approval
-    is_new = wanted.status == "pending" and not wanted.decisions
-    if (wanted.tenant_id, wanted.requested_by) != (device.tenant_id, device.user_id):
-        raise HTTPException(422, "The request belongs to somebody else.")
-    if not is_new or not all(approvals.is_plain(one) for one in wanted.approvers):
-        raise _wrong_form()
-    try:
+    check_request(wanted, device)
+    with asking_problems():
         async with outside.database.company(device.tenant_id) as connection:
             row = await approvals.ask(connection, device, wanted, asked.context)
-    except approvals.TooManyApprovalsError:
-        raise HTTPException(429, "There are too many requests. Try again later.") from None
-    except approvals.ApprovalIdTakenError:
-        raise HTTPException(409, "Another request has this ID.") from None
     # The transaction is over here. When it could not be stored, nobody hears `used`.
-    answer = {
-        "approval_id": row["approval_id"],
-        "status": row["status"],
-        "approvers": row["approvers"],
-        "url": f"{outside.dashboard_url}/approvals/{row['approval_id']}",
-        "expires_at": write_time(row["expires_at"]),
-    }
+    answer = write_answer(outside, row)
     # The agent could put a server of its own in the place of this one. So the edge believes
     # only what is signed, and only for the one request that it has just made.
     bound = {
@@ -80,6 +69,37 @@ async def ask_for_approval(
     }
     signed = outside.keys.sign_answer(json.dumps(bound, ensure_ascii=False).encode())
     return {**answer, **json.loads(signed)}
+
+
+def check_request(wanted: Approval, device: Device) -> None:
+    """Refuse a request of somebody else, and one that is not new."""
+    is_new = wanted.status == "pending" and not wanted.decisions
+    if (wanted.tenant_id, wanted.requested_by) != (device.tenant_id, device.user_id):
+        raise HTTPException(422, "The request belongs to somebody else.")
+    if not is_new or not all(approvals.is_plain(one) for one in wanted.approvers):
+        raise _wrong_form()
+
+
+@contextmanager
+def asking_problems() -> Iterator[None]:
+    """Turn what went wrong into an answer."""
+    try:
+        yield
+    except approvals.TooManyApprovalsError:
+        raise HTTPException(429, "There are too many requests. Try again later.") from None
+    except approvals.ApprovalIdTakenError:
+        raise HTTPException(409, "Another request has this ID.") from None
+
+
+def write_answer(outside: Any, row: Any) -> dict[str, Any]:
+    """Return what the one who asked hears about a request."""
+    return {
+        "approval_id": row["approval_id"],
+        "status": row["status"],
+        "approvers": row["approvers"],
+        "url": f"{outside.dashboard_url}/approvals/{row['approval_id']}",
+        "expires_at": write_time(row["expires_at"]),
+    }
 
 
 @router.get("/approvals")

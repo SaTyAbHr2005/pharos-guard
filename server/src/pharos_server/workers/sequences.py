@@ -54,7 +54,10 @@ class Step(BaseModel):
     reason_codes: tuple[ReasonCode, ...] = ()  # of the verdict
     enforcement: tuple[Literal["enforced", "downgraded", "not_enforceable"], ...] = ()
     # What a device says about itself. It belongs to no session and to no action.
-    device: tuple[Literal["bundle_rejected", "events_lost", "connector_removed"], ...] = ()
+    # vendor_unchecked is what a vendor says. Only workers/vendor_history.py looks for it.
+    device: tuple[
+        Literal["bundle_rejected", "events_lost", "connector_removed", "vendor_unchecked"], ...
+    ] = ()
     result: Literal["ran", "stopped", "any"] = "ran"
     session: Literal["same", "other", "any"] = "same"  # compared with the step before
     count: Annotated[int, Field(ge=1, le=100)] = 1  # different actions in one session
@@ -134,7 +137,7 @@ class Fact(NamedTuple):
 def facts_in(rule: Rule, event: dict[str, Any], received_at: str) -> list[Fact]:
     """Return the steps of a rule that this event fits."""
     session = event["session"]
-    if session is None:
+    if session is None or event.get("imported"):  # nobody could stop it, so it opens nothing
         return []
     return [
         Fact(
@@ -190,7 +193,8 @@ def _result(event: dict[str, Any]) -> str:
     if event["event_type"] == "action_finished" or event["verdict"] is None:
         return "ran"
     if event["verdict"]["decision"] != "deny":
-        return "ran"
+        # In a cloud, one denied call also stops the ones that came with it.
+        return "stopped" if (event["outcome"] or {}).get("status") == "not_run" else "ran"
     if event["event_type"] == "action_decided" and event["outcome"] is None:
         return "asked"  # when the person agrees, action_finished follows
     return "stopped"

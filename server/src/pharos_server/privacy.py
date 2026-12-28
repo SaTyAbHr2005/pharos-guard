@@ -146,10 +146,12 @@ async def about(connection: Any, person: Person) -> dict[str, Any]:
 
 
 async def devices(connection: Any, tenant_id: str, user_id: str) -> list[dict[str, Any]]:
-    """Return the devices of one person, the newest first."""
+    """Return the computers of one person, the newest first. What stands for an account at a
+    vendor is none."""
     rows = await connection.fetch(
         """SELECT device_id, enrolled_at, last_seen_at, revoked_at FROM devices
-           WHERE tenant_id = $1 AND user_id = $2 ORDER BY enrolled_at DESC, device_id""",
+           WHERE tenant_id = $1 AND user_id = $2 AND kind = 'edge'
+           ORDER BY enrolled_at DESC, device_id""",
         tenant_id,
         user_id,
     )
@@ -499,6 +501,17 @@ async def _names(connection: Any, tenant_id: str, people: Iterable[str]) -> dict
         sorted(people),
     )
     return {row["user_id"]: row["name"] for row in rows}
+
+
+async def vendor_accounts(connection: Any, tenant_id: str, user_id: str) -> list[dict[str, Any]]:
+    """Return which accounts at vendors belong to this person, for the export."""
+    rows = await connection.fetch(
+        """SELECT vendor, vendor_user_id AS account FROM vendor_people
+           WHERE tenant_id = $1 AND user_id = $2 ORDER BY vendor, vendor_user_id""",
+        tenant_id,
+        user_id,
+    )
+    return [dict(row) for row in rows]
 
 
 async def own_work(

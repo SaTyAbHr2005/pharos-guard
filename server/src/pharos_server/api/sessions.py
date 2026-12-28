@@ -131,8 +131,15 @@ async def show_session(
             if own
             else {}
         )
+        in_cloud = await connection.fetchval(
+            """SELECT EXISTS (SELECT FROM devices
+               WHERE tenant_id = $1 AND device_id = ANY ($2) AND kind = 'vendor')""",
+            person.tenant_id,
+            row["device_ids"],
+        )
     return {
         "session": _session(row),
+        "in_cloud": in_cloud,
         "steps": steps,
         "policies": {
             one["policy_id"]: {name: one[name] for name in ("title", "what", "why", "next")}

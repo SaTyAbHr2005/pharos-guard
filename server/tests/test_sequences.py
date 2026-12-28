@@ -31,6 +31,7 @@ HASHES = {
     "gap.events_lost@1": "40afdb5b000d028037928f2054992ad7371b9134b67ca8f0d87760fc8156ef85",
     "gap.not_enforceable@1": "06e86e887b1f846c1e439818b58f029b5e0dea7aeb1e9cec661e5867c189ea11",
     "gap.policy_error@1": "3d8adccc972fd208d0fec1a2824b598fef48f52034ec480e66583743939e5431",
+    "gap.vendor_unchecked@1": "349a54e8540e565dcd28daac72774573a88239aa0a1af013f98a96bdacf04904",
     "leak.other_agent@1": "83e45257505678207e9e84421bd80992b828089dd51e6a442784d35c841dadc4",
     "leak.packed@1": "885cdd43630c653a0764e73b37a430920d2480203e98b3a3b479748c8fad5be4",
     "leak.repeated_tries@1": "a961cc764b775a2fe6985b15e605e59124115e27dc5c02d7d6ac2dadaac4394b",

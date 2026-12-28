@@ -34,6 +34,14 @@ _DELETE = {
         WHERE tenant_id = $1 AND status = 'closed' AND GREATEST(updated_at, closed_at) < $2""",
     "access_log": "DELETE FROM access_log WHERE tenant_id = $1 AND at < $2",
 }
+# What a session at a vendor has touched goes with its events. An event that never reached the
+# queue goes after the same time. The IDs of requests name nobody, and the store worker deletes
+# them after 15 minutes. This is only for a server where it does not run.
+_WITH_EVENTS = (
+    "DELETE FROM vendor_sessions WHERE tenant_id = $1 AND updated_at < $2",
+    "DELETE FROM vendor_events WHERE tenant_id = $1 AND created_at < $2",
+    "DELETE FROM vendor_requests WHERE tenant_id = $1 AND received_at < $2",
+)
 # Requests that ended go with the log, which names them.
 _OLD_ERASURES = """
 DELETE FROM erasures WHERE tenant_id = $1 AND status NOT IN ('waiting', 'approved')
@@ -64,6 +72,8 @@ _AFTER_PEOPLE = (
        WHERE tenant_id = $1 AND user_id = ANY ($2) AND revoked_at IS NULL""",
     "DELETE FROM chat_accounts WHERE tenant_id = $1 AND user_id = ANY ($2)",
     "DELETE FROM chat_codes WHERE tenant_id = $1 AND user_id = ANY ($2)",
+    # The account at the vendor is then somebody new, as for a login.
+    "DELETE FROM vendor_people WHERE tenant_id = $1 AND user_id = ANY ($2)",
 )
 
 _APPROVED = """
@@ -83,6 +93,9 @@ _ERASE = (
     "DELETE FROM reports WHERE tenant_id = $1 AND user_id = $2 AND at <= $3",
     "DELETE FROM approvals WHERE tenant_id = $1 AND requested_by = $2 AND requested_at <= $3",
     "DELETE FROM chat_accounts WHERE tenant_id = $1 AND user_id = $2 AND connected_at <= $3",
+    "DELETE FROM vendor_events WHERE tenant_id = $1 AND user_id = $2 AND created_at <= $3",
+    # The next request of such a session is checked from its beginning, so its labels come back.
+    "DELETE FROM vendor_sessions WHERE tenant_id = $1 AND user_id = $2 AND updated_at <= $3",
 )
 # The worker can write a row after the decision for an event that came before it. So the
 # history says which sessions go on: $3 are the ones that do. It has an event before there is a
@@ -151,6 +164,9 @@ class Cleaner:
             elif kind in _DELETE:
                 done = await connection.execute(_DELETE[kind], tenant_id, before)
                 deleted += int(done.split()[-1])  # such as DELETE 3
+            if kind == "events":
+                for query in _WITH_EVENTS:
+                    await connection.execute(query, tenant_id, before)
             if kind == "access_log":
                 await connection.execute(_OLD_ERASURES, tenant_id, before)
             await connection.execute(_RAN, tenant_id, kind, deleted)

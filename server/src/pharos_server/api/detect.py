@@ -1,6 +1,7 @@
 """Look into content for a device."""
 
 import asyncio
+from typing import Any
 
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
@@ -32,11 +33,15 @@ async def _read(request: Request) -> DetectRequest:
 @router.post("/detect/orders")
 async def orders(request: Request, device: FromDevice, outside: Services) -> Response:
     """Say if the content seems to give orders to an agent. This takes up to 8 seconds."""
-    asked = await _read(request)
+    return await look_for_orders(outside, device.device_id, await _read(request))
+
+
+async def look_for_orders(outside: Any, caller: str, asked: DetectRequest) -> Response:
+    """Answer for a device, or for somebody at a vendor."""
     if outside.orders is None:
         raise HTTPException(503, "This server has no model for that.")
     try:
-        answer = await outside.orders.look(device.device_id, asked.parts)
+        answer = await outside.orders.look(caller, asked.parts)
     except BusyError:
         raise HTTPException(429, "This device asks too much at the same time.") from None
     return Response(encode(answer), media_type="application/json")
@@ -45,12 +50,16 @@ async def orders(request: Request, device: FromDevice, outside: Services) -> Res
 @router.post("/detect")
 async def detect(request: Request, device: FromDevice, outside: Services) -> Response:
     """Say what is in the content. It is not stored, not logged and never run."""
-    asked = await _read(request)
+    return await look(outside, device.tenant_id, device.device_id, await _read(request))
+
+
+async def look(outside: Any, tenant_id: str, caller: str, asked: DetectRequest) -> Response:
+    """Answer for a device, or for somebody at a vendor."""
     # Both at the same time, because the device does not wait long. A detector does not know
     # the company, so the comparison with its files is not one of them.
-    comparing = asyncio.create_task(outside.files.compare(device.tenant_id, asked.parts))
+    comparing = asyncio.create_task(outside.files.compare(tenant_id, asked.parts))
     try:
-        answer = await outside.detectors.look(device.device_id, asked.parts)
+        answer = await outside.detectors.look(caller, asked.parts)
         same, read = await comparing
     except BusyError:
         raise HTTPException(429, "This device asks too much at the same time.") from None

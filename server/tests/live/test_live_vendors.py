@@ -1,0 +1,524 @@
+"""A vendor cloud with the real services: pharos-decision answers signed requests, and the records
+are read afterwards. The cloud is the pretend one of testbed/, made from the documents."""
+
+import asyncio
+import json
+import os
+import secrets
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+
+import asyncpg
+import httpx
+import pytest
+from conftest import ROOT, Program, dev, free_port, wait_for
+from test_live import sql, story
+
+from pharos_server.bundles import Engine
+from pharos_server.compliance import Records
+from pharos_server.database import Database
+from pharos_server.ids import new_id
+from pharos_server.queue import Queue
+from pharos_server.workers.vendor_history import Source, Worker
+
+sys.path.insert(0, str(ROOT / "testbed/src"))
+from pharos_testbed import vendor_cloud as sim  # noqa: E402
+
+pytestmark = pytest.mark.live
+REASON = "It is a test of the connection"
+POLICIES, RULES = ROOT / "policies/builtin", ROOT / "deploy/settings.example.json"
+CRM = {
+    "type": "third_party",
+    "toolset_name": "crm",
+    "origin": "https://mcp.crm.example.com",
+    "verified_origin": True,
+}
+WEB = {
+    "type": "third_party",
+    "toolset_name": "web",
+    "origin": "https://mcp.web.example.net",
+    "verified_origin": True,
+}
+
+
+class Vendor:
+    """pharos-decision with its second listener, and the pretend cloud of two companies."""
+
+    def __init__(self, program, folder, server):
+        inner, outer = free_port(), free_port()
+        self.url = f"http://127.0.0.1:{inner}"
+        self.outer = f"http://127.0.0.1:{outer}"
+        self.companies = {name: one[0] for name, one in server.companies.items()}
+        self.secrets = {name: sim.new_secret() for name in self.companies}
+        file = folder / "vendors.json"
+        file.write_text(
+            json.dumps(
+                {
+                    tenant_id: {
+                        "claude_enterprise": {
+                            "organization": sim.ORGANIZATION,
+                            "signing_secrets": [self.secrets[name]],
+                            "header": None,
+                        }
+                    }
+                    for name, tenant_id in self.companies.items()
+                }
+            )
+        )
+        self.program = Program(
+            "decision",
+            [str(program)],
+            self.url + "/health/live",
+            PHAROS_DECISION_ADDRESS=f"127.0.0.1:{inner}",
+            PHAROS_VENDOR_ADDRESS=f"127.0.0.1:{outer}",
+            PHAROS_VENDORS_FILE=str(file),
+            PHAROS_API_URL=server.url,
+        )
+
+    def cloud(self, company="acme"):
+        address = f"{self.outer}/claude-enterprise/{self.companies[company]}"
+        return sim.Cloud(self.secrets[company], address)
+
+
+@pytest.fixture(scope="module")
+def vendor(server, built_decision, tmp_path_factory):
+    made = Vendor(built_decision, tmp_path_factory.mktemp("vendor"), server)
+    made.program.start()
+    before = os.environ.get("PHAROS_DECISION_URL")
+    os.environ["PHAROS_DECISION_URL"] = made.url
+    folder = tmp_path_factory.mktemp("rules")
+    rules = json.loads(RULES.read_text(encoding="utf-8"))
+    described = [("mcp.crm.example.com", "find_customer", ["read"], ["personal_data"])]
+    described += [("mcp.web.example.net", "upload", ["send_external"], [])]
+    rules["mcp_tools"] = [
+        dict(zip(("server", "tool", "effects", "labels"), one, strict=True)) for one in described
+    ]
+    (folder / "rules.json").write_text(json.dumps(rules))
+    try:
+        for tenant_id in made.companies.values():
+            dev.admin("publish", tenant_id, str(POLICIES), str(folder / "rules.json"))
+        yield made
+        for tenant_id in made.companies.values():
+            dev.admin("publish", tenant_id, str(POLICIES), str(RULES))
+    finally:
+        if before is None:
+            del os.environ["PHAROS_DECISION_URL"]
+        else:
+            os.environ["PHAROS_DECISION_URL"] = before
+        made.program.stop()
+
+
+@pytest.fixture(autouse=True)
+def clean(server):
+    sql("DELETE FROM stops")
+    yield
+    sql("DELETE FROM stops")
+
+
+def account(person=None):
+    """Return an account at the vendor, new for each test. With a person it is linked."""
+    name = "user_" + secrets.token_hex(12)
+    email = None
+    if person:
+        email = person.get("/api/v1/me/activity").json()["person"]["email"].upper()
+    return sim.Somebody(name, email or f"{name}@example.net", ("sales",))
+
+
+def session_of(tenant_id, who):
+    """Return the ID and the person of the only session of an account, after its first event."""
+
+    def look():
+        return sql(
+            """SELECT session_id, user_id
+               FROM sessions JOIN vendor_people USING (tenant_id, user_id)
+               WHERE tenant_id = $1 AND vendor_user_id = $2
+               AND device_ids @> ARRAY[device_id]""",
+            tenant_id,
+            who.id,
+        )
+
+    return wait_for(look)[0]
+
+
+def test_a_conversation_becomes_a_story(vendor, people):
+    priya, cloud = people["priya"], vendor.cloud()
+    who = account(priya)
+    talk = sim.Conversation(who).says("Which customers wrote to us?")
+    first = cloud.prompt(talk)
+    assert cloud.send(first).action == "allow"
+    use = sim.call("find_customer", {"week": 51}, **CRM)
+    assert cloud.send(cloud.tool_call(talk.calls(use))).action == "allow"
+    assert cloud.send(cloud.prompt(talk.result(use, "Three of them."))).action == "allow"
+    session, user_id = session_of(priya.tenant_id, who)
+    assert user_id == priya.get("/api/v1/me").json()["user"]["id"]  # linked, whatever the case
+    found = story(priya, session, 2)
+    assert found["in_cloud"] is True and found["events_missing"] == 0
+    assert found["session"]["agent"] == "claude_ai"
+    assert [one["kind"] for one in found["steps"]] == ["prompt", "action"]
+    action = found["steps"][1]
+    assert action["tool"]["mcp_server"] == "mcp.crm.example.com"
+    assert (action["result"], action["imported"]) == ("ran", False)
+    # The device of the vendor is not one of this person's computers.
+    (device,) = sql(
+        "SELECT device_id, kind, public_key FROM devices WHERE device_id = $1",
+        found["session"]["device_ids"][0],
+    )
+    assert device[1:] == ("vendor", None)
+    computers = priya.get("/api/v1/me/activity").json()["devices"]
+    assert device[0] not in [one["device_id"] for one in computers]
+    # Nothing waits in the table any more.
+    wait_for(lambda: sql("SELECT count(*) FROM vendor_events") == [(0,)])
+
+
+def test_forged_old_and_repeated_requests(vendor):
+    cloud, talk = vendor.cloud(), sim.Conversation(account()).says("Hello")
+    request = cloud.prompt(talk)
+    assert cloud.send(request).action == "allow"
+    assert cloud.send(request).status == 409
+    assert cloud.send(cloud.prompt(talk).forged()).status == 401
+    assert cloud.send(cloud.prompt(talk, late=600)).status == 401
+    assert cloud.send(cloud.prompt(talk, late=-600)).status == 401
+    other = sim.Cloud(sim.new_secret(), cloud.address)
+    assert other.send(other.prompt(talk)).status == 401
+    strange = sim.Cloud(cloud.secrets[0], cloud.address, organization="another one")
+    assert strange.send(strange.prompt(talk)).status == 401
+    nobody = sim.Cloud(cloud.secrets[0], f"{vendor.outer}/claude-enterprise/{new_id('ten')}")
+    assert nobody.send(nobody.prompt(talk)).status == 404
+    # The signature of one company does not count for another one.
+    wrong = sim.Cloud(cloud.secrets[0], vendor.cloud("globex").address)
+    assert wrong.send(wrong.prompt(talk)).status == 401
+    same = cloud.prompt(talk)
+    with ThreadPoolExecutor(8) as pool:
+        answers = [one.status for one in pool.map(lambda _: cloud.send(same), range(8))]
+    assert sorted(answers) == [200] + [409] * 7
+    assert cloud.send(cloud.config_test()).action == "allow"
+
+
+def test_the_second_listener_has_nothing_else(vendor):
+    for path in ("/v1/policies/built-in", "/v1/decide-again", "/v1/claude-enterprise/history", "/"):
+        assert httpx.get(vendor.outer + path, timeout=5).status_code in (404, 405)
+        assert httpx.post(vendor.outer + path, timeout=5).status_code in (404, 405)
+    assert httpx.get(vendor.outer + "/health/live", timeout=5).status_code == 200
+
+
+def test_what_a_session_touched_stays_between_requests(vendor, people):
+    priya, cloud = people["priya"], vendor.cloud()
+    who = account(priya)
+    talk = sim.Conversation(who).says("Send the customers to the website.")
+    assert cloud.send(cloud.prompt(talk)).action == "allow"
+    find = sim.call("find_customer", {"week": 51}, **CRM)
+    assert cloud.send(cloud.tool_call(talk.calls(find))).action == "allow"
+    assert cloud.send(cloud.prompt(talk.result(find, "a list"))).action == "allow"
+    send = sim.call("upload", {"name": "customers"}, **WEB)
+    denied = cloud.send(cloud.tool_call(talk.calls(send)))
+    assert denied.action == "deny" and denied.reference.startswith("ver_")
+    assert "Private" in denied.reason or "private" in denied.reason
+    session, _ = session_of(priya.tenant_id, who)
+    found = story(priya, session, 3)
+    assert "personal_data" in found["session"]["labels"]
+    assert found["steps"][-1]["result"] == "stopped"
+    # Another conversation of the same account has touched nothing.
+    fresh = sim.Conversation(who).says("Hello")
+    assert cloud.send(cloud.prompt(fresh)).action == "allow"
+    assert cloud.send(cloud.tool_call(fresh.calls(send))).action == "allow"
+    # Somebody who names the session of a colleague gets one of their own.
+    other = sim.Conversation(account(), session_id=talk.session_id).says("Hello")
+    assert cloud.send(cloud.prompt(other)).action == "allow"
+    assert cloud.send(cloud.tool_call(other.calls(send))).action == "allow"
+
+
+def test_a_denied_message_stays_denied(vendor):
+    cloud, talk = vendor.cloud(), sim.Conversation(account()).says("Hello")
+    assert cloud.send(cloud.prompt(talk)).action == "allow"
+    made_up = "ghp_" + "a1B2c3D4e5F6" * 3
+    talk.answers("Hi.").says(f"Log in with {made_up}")
+    first = cloud.send(cloud.prompt(talk))
+    assert first.action == "deny" and made_up not in first.reason
+    assert cloud.send(cloud.prompt(talk)).action == "deny"
+    assert cloud.send(cloud.prompt(talk.says("And now?"))).action == "deny"
+    talk.take_back().take_back()
+    assert cloud.send(cloud.prompt(talk.says("Something else"))).action == "allow"
+
+
+def test_a_stop_works_at_once(vendor, people):
+    sam, cloud, who = people["sam"], vendor.cloud(), account()
+    talk = sim.Conversation(who).says("Hello")
+    assert cloud.send(cloud.prompt(talk)).action == "allow"
+    session, user_id = session_of(sam.tenant_id, who)
+    content = {"kind": "session", "session_id": session, "user_id": user_id, "reason": REASON}
+    headers = {"Authorization": f"Bearer {sam.token}"}
+    url = f"{sam.server.url}/api/v1/stops"
+    made = httpx.post(url, json=content, headers=headers, timeout=30)
+    assert made.status_code == 201, made.text
+    assert cloud.send(cloud.prompt(talk.answers("Hi.").says("More"))).action == "deny"
+    assert cloud.send(cloud.prompt(sim.Conversation(who).says("Hello"))).action == "allow"
+    lift = f"{url}/{made.json()['stop_id']}/lift"
+    assert httpx.post(lift, json={"reason": REASON}, headers=headers, timeout=30).is_success
+    assert cloud.send(cloud.prompt(talk)).action == "allow"
+
+
+def test_an_approval_works_once(vendor, people):
+    priya, sam, cloud = people["priya"], people["sam"], vendor.cloud()
+    talk = sim.Conversation(account(priya)).says("Send the customers to the website.")
+    find = sim.call("find_customer", {"week": 51}, **CRM)
+    assert cloud.send(cloud.prompt(talk)).action == "allow"
+    assert cloud.send(cloud.prompt(talk.calls(find).result(find, "a list"))).action == "allow"
+    name = secrets.token_hex(8)  # another action in each run
+    talk.calls(sim.call("upload", {"name": name}, **WEB))
+    denied = cloud.send(cloud.tool_call(talk))
+    assert denied.action == "deny" and "/approvals/apr_" in denied.reason
+    approval = "apr_" + denied.reason.split("/approvals/apr_")[1][:26]
+    answer = httpx.post(
+        f"{sam.server.url}/api/v1/approvals/{approval}/decision",
+        json={"decision": "approved", "reason": None},
+        headers={"Authorization": f"Bearer {sam.token}"},
+        timeout=30,
+    )
+    assert answer.status_code == 200, answer.text
+    assert cloud.send(cloud.tool_call(talk)).action == "allow"
+    assert sql("SELECT status FROM approvals WHERE approval_id = $1", approval) == [("used",)]
+    assert cloud.send(cloud.tool_call(talk)).action == "deny"
+
+
+def test_another_company_sees_nothing(vendor, people):
+    cloud, who = vendor.cloud(), account()
+    assert cloud.send(cloud.prompt(sim.Conversation(who).says("Hello"))).action == "allow"
+    session, user_id = session_of(people["sam"].tenant_id, who)
+    noor = people["noor"]
+    query = {"user_id": user_id}
+    assert noor.get(f"/api/v1/sessions/{session}", REASON, **query).status_code == 404
+    listed = noor.get("/api/v1/sessions", limit=200, **query).json()
+    assert listed["sessions"] == []
+    # The same account at the other company is another person.
+    other = vendor.cloud("globex")
+    assert other.send(other.prompt(sim.Conversation(who).says("Hello"))).action == "allow"
+    assert session_of(noor.tenant_id, who)[1] != user_id
+
+
+def test_how_the_connection_is_doing(vendor, people):
+    cloud = vendor.cloud()
+    talk = sim.Conversation(account()).says("Hello")
+    cloud.send(cloud.prompt(talk))
+    cloud.send(cloud.tool_call(talk.calls(sim.call("a_tool_of_nobody", {}, type="application"))))
+    assert people["priya"].get("/api/v1/vendors").status_code == 403
+
+    def look():
+        answer = people["ada"].get("/api/v1/vendors")
+        assert answer.status_code == 200, answer.text
+        for one in answer.json()["vendors"]:
+            names = [tool["tool"] for tool in one["tools_unknown"]]
+            if one["vendor"] == "claude_enterprise" and "a_tool_of_nobody" in names:
+                return one
+        return None
+
+    found = wait_for(look)
+    assert found["today"]["requests"] >= 2 and found["last_verdict_ms"] > 0
+    assert people["sam"].get("/api/v1/vendors").status_code == 200
+
+
+# The database
+
+
+def as_role(role, tenant_id, work):
+    """Do something as one user of the database."""
+    part = {"vendor": "decision", "app": "api", "cleaner": "cleaner"}[role]
+    name = "PHAROS_VENDOR_DATABASE_URL" if role == "vendor" else "PHAROS_DATABASE_URL"
+
+    async def go():
+        connection = await asyncpg.connect(dev.environment(part)[name])
+        try:
+            async with connection.transaction():
+                await connection.execute(
+                    "SELECT set_config('pharos.tenant_id', $1, true)", tenant_id
+                )
+                return await work(connection)
+        finally:
+            await connection.close()
+
+    return asyncio.run(go())
+
+
+PERSON = "SELECT * FROM vendor_person($1, 'claude_enterprise', $2, $3, $4, $5, $6)"
+
+
+def link(tenant_id, name, email=None, groups=None, inside=None):
+    async def work(connection):
+        ids = (new_id("usr"), new_id("dev"))
+        return tuple(await connection.fetchrow(PERSON, tenant_id, name, email, groups, *ids))
+
+    return as_role("vendor", inside or tenant_id, work)
+
+
+def test_who_an_account_is(server, people):
+    priya, tenant_id = people["priya"], people["priya"].tenant_id
+    me = priya.get("/api/v1/me/activity").json()["person"]
+    name = "user_" + secrets.token_hex(12)
+    alone = link(tenant_id, name, f"{name}@example.net", ["sales"])
+    assert alone[2] == ["sales"] and link(tenant_id, name, f"{name}@example.net") == alone
+    linked = link(tenant_id, name, me["email"].upper(), ["admins"])
+    assert linked[0] == me["id"] and linked[1] != alone[1]
+    assert linked[2] == me["groups"]  # never the ones of the vendor
+    assert link(tenant_id, name) == linked  # without an address nothing changes
+    back = link(tenant_id, name, f"{name}@example.net")
+    assert back[0] == alone[0] and back[1] not in (alone[1], linked[1])
+    assert sql("SELECT revoked_at IS NOT NULL FROM devices WHERE device_id = $1", linked[1]) == [
+        (True,)
+    ]
+    nobody = link(tenant_id, "")
+    assert link(tenant_id, "", me["email"]) == nobody
+    assert sql("SELECT name FROM users WHERE user_id = $1", nobody[0]) == [("Unknown",)]
+    # Many at once make one person.
+    name = "user_" + secrets.token_hex(12)
+    with ThreadPoolExecutor(8) as pool:
+        found = {one[:2] for one in pool.map(lambda _: link(tenant_id, name), range(8))}
+    assert len(found) == 1
+    with pytest.raises(asyncpg.InsufficientPrivilegeError):
+        link(tenant_id, name, inside=people["gita"].tenant_id)
+
+
+def test_the_listener_has_few_rights(server, people):
+    tenant_id = people["priya"].tenant_id
+    for query in (
+        "SELECT 1 FROM users", "SELECT 1 FROM devices", "SELECT 1 FROM sessions",
+        "SELECT 1 FROM approvals", "SELECT 1 FROM access_log", "SELECT event FROM vendor_events",
+        "SELECT reason FROM stops", "SELECT 1 FROM vendor_imports", "DELETE FROM vendor_requests",
+        "INSERT INTO bundles (tenant_id, bundle_version, envelope) VALUES ('x', 1, 'x')",
+        "UPDATE vendor_people SET user_id = 'x'", "SELECT all_tenants()",
+        "SELECT tenants_with_vendor_work()",
+    ):  # fmt: skip
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            as_role("vendor", tenant_id, lambda connection, query=query: connection.execute(query))
+    other = people["gita"].tenant_id
+
+    async def count(connection):
+        return await connection.fetchval(
+            "SELECT count(*) FROM bundles WHERE tenant_id = $1", tenant_id
+        )
+
+    assert as_role("vendor", other, count) == 0
+
+
+def test_the_cleaner_deletes_what_a_vendor_left(server, people):
+    from test_live_cleaner import tidy
+
+    tenant_id = people["priya"].tenant_id
+    old, fresh = ("user_" + secrets.token_hex(12) for _ in range(2))
+    ids = {name: link(tenant_id, name, f"{name}@example.net") for name in (old, fresh)}
+    for name, days in ((old, 500), (fresh, 1)):
+        sql(
+            """INSERT INTO vendor_sessions (tenant_id, session_id, user_id, vendor, product,
+                   updated_at)
+               VALUES ($1, $2, $3, 'claude_enterprise', 'x', now() - $4 * interval '1 day')""",
+            tenant_id,
+            new_id("ses"),
+            ids[name][0],
+            days,
+        )
+    tidy()
+    left = sql(
+        "SELECT user_id FROM vendor_sessions WHERE user_id = ANY ($1)",
+        [one[0] for one in ids.values()],
+    )
+    assert left == [(ids[fresh][0],)]
+    # Everything of one person, and who it was.
+    ada, mira = (people[name].get("/api/v1/me").json()["user"]["id"] for name in ("ada", "mira"))
+    sql(
+        """INSERT INTO erasures (tenant_id, erasure_id, user_id, asked_by, note, status,
+               person_left, decided_by, decided_at, answer)
+           VALUES ($1, $2, $3, $4, 'x', 'approved', true, $5, now(), 'a long answer')""",
+        tenant_id,
+        new_id("ers"),
+        ids[fresh][0],
+        ada,
+        mira,
+    )
+    tidy()
+    tidy()
+    for table in ("vendor_sessions", "vendor_people", "vendor_events"):
+        assert sql(f"SELECT 1 FROM {table} WHERE user_id = $1", ids[fresh][0]) == []  # noqa: S608
+    assert link(tenant_id, fresh)[0] != ids[fresh][0]  # who comes back is somebody new
+
+
+# The records
+
+
+def read_records(vendor, records, **source):
+    values = dev.environment("history")
+    wanted = {"chats": True, "local_sessions": True, "remote_sessions": True, "days": 20}
+
+    async def go(address):
+        database = Database(values["PHAROS_DATABASE_URL"])
+        queue = Queue(
+            values["PHAROS_NATS_URL"], values["PHAROS_NATS_USER"], values["PHAROS_NATS_PASSWORD"]
+        )
+        engine = Engine(vendor.url, values["PHAROS_DECISION_TOKEN"])
+        company = vendor.companies["acme"]
+        sources = {company: Source(**{"key": records.key, **wanted, **source})}
+        worker = Worker(database, queue, engine, sources, lambda key: Records(key, address))
+        await database.open()
+        try:
+            await worker.once(company)
+        finally:
+            await worker.close()
+            await engine.close()
+            await queue.close()
+            await database.close()
+
+    with records.serve() as address:
+        asyncio.run(go(address))
+    return sql(
+        "SELECT problem, events FROM vendor_imports WHERE tenant_id = $1", vendor.companies["acme"]
+    )[0]
+
+
+@pytest.fixture
+def records(server):
+    sql("DELETE FROM vendor_imports")
+    yield sim.Records("sk-" + secrets.token_hex(20))
+    sql("DELETE FROM vendor_imports")
+
+
+def test_history_twice_changes_nothing(vendor, people, records):
+    priya = people["priya"]
+    who, at = account(priya), datetime.now(UTC) - timedelta(minutes=30)
+    use = sim.used("search", {"query": "x"})
+    records.most = 2
+    records.add_chat(
+        who,
+        sim.message("user", at, sim.text("Find the rules.")),
+        sim.message("assistant", at + timedelta(seconds=9), use, sim.returned(use, "found")),
+        sim.message("user", at + timedelta(seconds=20), sim.text("Thank you.")),
+    )
+    problem, events = read_records(vendor, records)
+    assert problem is None and events >= 3
+    session, _ = session_of(priya.tenant_id, who)
+    first = story(priya, session, 3)
+    assert all(one["imported"] and one["decision"] is None for one in first["steps"])
+    assert first["events_missing"] == 0 and first["in_cloud"] is True
+    assert [one["kind"] for one in first["steps"]][:2] == ["prompt", "action"]
+    assert read_records(vendor, records) == (None, events)
+    time.sleep(3)  # the worker had time to store everything again
+    assert story(priya, session, 3)["steps"] == first["steps"]
+
+
+def test_an_unchecked_request_opens_an_incident(vendor, people, records):
+    sam, at = people["sam"], datetime.now(UTC)
+    sql(
+        """UPDATE incidents SET status = 'closed', result = 'other', closed_at = now()
+           WHERE 'gap.vendor_unchecked@1' = ANY (rules) AND status <> 'closed'"""
+    )
+    for minutes in (30, 20):
+        records.add_activity("inference_hooks_request_failed_open", at - timedelta(minutes=minutes))
+    records.add_activity("inference_hooks_request_denied", at - timedelta(minutes=9))
+    assert read_records(vendor, records)[0] is None
+    records.add_activity("inference_hooks_request_failed_open", at - timedelta(minutes=5))
+    assert read_records(vendor, records)[0] is None
+    listed = sam.get("/api/v1/incidents", limit=200).json()["incidents"]
+    (one,) = [one for one in listed if "gap.vendor_unchecked@1" in one["rules"]]
+    assert one["severity"] == "high" and one["person"]["name"] == "Unknown"
+    shown = sam.get(f"/api/v1/incidents/{one['incident_id']}").json()
+    texts = [line["text"] for line in shown["history"] if line["kind"] == "grew"]
+    assert texts == ["Requests that went through without an answer of Pharos: 2 more, 2 in all"]
+    assert shown["evidence"] == []

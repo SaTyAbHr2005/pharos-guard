@@ -54,6 +54,8 @@ PLACES = """    arrayFilter(
 # - An event has the places of its effects. '' is such as the target of a tool.
 # - An action that was decided and finished is one action. How it finished counts. Without that,
 #   the last decision counts. One that was allowed may have run, so it counts as sent.
+# - What was imported counts only when nobody checked the same action live. A vendor also lists
+#   an action that was stopped.
 # - The labels are those before anything was sent. What the answer brought does not count.
 _PLACES = (
     """
@@ -67,7 +69,7 @@ FROM (
             max(received_at) AS received
         FROM (
             SELECT user_id, session_id, received_at, event_type = 'action_finished' AS finished,
-                (finished, device_sequence) AS turn,
+                (NOT JSONExtractBool(body, 'imported'), finished, device_sequence) AS turn,
                 JSONExtractString(body, 'action_id') AS action,
                 JSONExtractString(body, 'agent', 'product') AS product,
                 JSONExtractString(body, 'outcome', 'status') != 'not_run' AND (finished

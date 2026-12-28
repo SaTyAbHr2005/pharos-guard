@@ -34,6 +34,10 @@ class DecisionError(RuntimeError):
     """pharos-decision does not answer, or not as it should."""
 
 
+class RefusedError(DecisionError):
+    """pharos-decision is there, but it does not take this. Asking again does not help."""
+
+
 class PoliciesRefusedError(ValueError):
     """pharos-decision cannot use these policies. The reasons quote them, so never log this."""
 
@@ -108,6 +112,17 @@ class Engine:
         """Decide recorded questions with two sets of policies."""
         return await self._ask("POST", "/v1/decide-again", body)
 
+    async def read_history(self, body: bytes) -> list[dict[str, Any]]:
+        """Turn messages from the records of a vendor into events, without their numbers."""
+        found = await self._ask("POST", "/v1/claude-enterprise/history", body)
+        try:
+            events = found["events"]
+        except (KeyError, TypeError):
+            events = None
+        if not isinstance(events, list) or not all(isinstance(one, dict) for one in events):
+            raise DecisionError("pharos-decision answered something else")
+        return events
+
     async def _ask(self, method: str, path: str, content: bytes | None = None) -> Any:
         try:
             answer = await self._client.request(method, path, content=content)
@@ -116,6 +131,8 @@ class Engine:
         except (httpx.HTTPError, ValueError) as problem:
             text = f"pharos-decision does not answer: {type(problem).__name__}"
             raise DecisionError(text) from None
+        if status in (400, 413, 422):
+            raise RefusedError(f"pharos-decision answered {status}")
         if status != httpx.codes.OK:
             raise DecisionError(f"pharos-decision answered {status}")
         return found
@@ -130,6 +147,9 @@ def build(
     created_at: datetime | None = None,
 ) -> bytes:
     """Return the payload of a new bundle. A ContractError says which rule it breaks."""
+    labels = [one.label_id for one in settings.sensitivity_labels]
+    if len(labels) != len(set(labels)):  # pharos-decision refuses this as well
+        raise ContractError("settings: a label_id is there twice in sensitivity_labels")
     created = (created_at or datetime.now(UTC)).astimezone(UTC)
     value = {
         "schema_version": "1.2",

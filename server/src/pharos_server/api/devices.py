@@ -167,5 +167,9 @@ def _open_batch(body: bytes, device: Device) -> Batch:
         actor = one.actor
         if (one.tenant_id, actor.device_id, actor.user_id, actor.identity_source) != owner:
             raise HTTPException(422, "An event belongs to somebody else.")
+        if one.imported:
+            # Only the records of a vendor give these. An edge never writes one, and an action
+            # without a verdict must not get in this way.
+            raise HTTPException(422, "A device has nothing to import.")
     known = [one.model_dump(exclude_unset=True) | {"received_at": received_at} for one in events]
     return Batch(device.tenant_id, received_at, known)

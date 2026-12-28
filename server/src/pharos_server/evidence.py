@@ -48,6 +48,7 @@ FROM unnest($3::text[], $4::text[], $5::text[], $6::text[]) WITH ORDINALITY
     AS asked (evidence_id, event_id, user_id, device_id, place)
 JOIN devices AS device ON device.tenant_id = $1 AND device.device_id = asked.device_id
     AND device.user_id = asked.user_id AND device.revoked_at IS NULL
+    AND device.kind = 'edge' -- nobody at a vendor could answer
 WHERE EXISTS (SELECT FROM tenants WHERE tenant_id = $1 AND evidence_hours > 0)
 AND NOT EXISTS (SELECT FROM evidence AS known WHERE known.tenant_id = $1
     AND known.incident_id = $2 AND known.event_id = asked.event_id)

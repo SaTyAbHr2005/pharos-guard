@@ -216,6 +216,7 @@ def test_the_first_pass():
     gone = {q.split()[2] for q, _ in mine if q.startswith("DELETE")}
     assert gone == {
         "sequence_events", "reports", "approvals", "chat_accounts", "chat_codes", "sessions",
+        "vendor_events", "vendor_sessions",
     }  # fmt: skip
     (rest,) = [v for q, v in mine if q.startswith("DELETE FROM sessions")]
     assert rest[2] == ["ses_later"] and rest[3] > DECIDED

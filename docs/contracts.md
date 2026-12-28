@@ -1285,7 +1285,7 @@ A new incident, one that became more severe and one that opened again write a li
 
 ### Export
 
-`POST /me/export` and `POST /people/{id}/export` answer with the type `application/x-ndjson`: one JSON object on each line, `{ "type", ... }`. The types are `about`, `person`, `device`, `decision`, `erasure`, `session`, `event`, `approval`, `report`, `look` and `end`, and only for the privacy officer also `stop` and `incident`. A `decision` is what this person answered to a request, without the request. **The last line is `{ "type": "end", "complete": true }`.** Without it, something went wrong on the way and the file is not complete.
+`POST /me/export` and `POST /people/{id}/export` answer with the type `application/x-ndjson`: one JSON object on each line, `{ "type", ... }`. The types are `about`, `person`, `device`, `decision`, `erasure`, `session`, `event`, `approval`, `report`, `look` and `end`, and only for the privacy officer also `stop` and `incident`. `person` has `vendor_accounts`, the accounts at vendors that belong to this person: `[{ "vendor", "account" }]`. A `decision` is what this person answered to a request, without the request. **The last line is `{ "type": "end", "complete": true }`.** Without it, something went wrong on the way and the file is not complete.
 
 - With the own ID, the second one gives 403, because it has the incidents.
 - The own export has what the person can see about themself in the dashboard, and `look` as in `GET /me/looks`. It does not have incidents, and the line `about` says that.
@@ -1502,7 +1502,7 @@ The answers 401, 404, 409, 413, 422 and 503 have no content but `{ "title", "sta
 
 **History.** A worker reads the Compliance API for each company in `PHAROS_HISTORY_FILE`: `{ "<company ID>": { "claude_enterprise": { "key", "days", "chats", "local_sessions", "remote_sessions" } } }`. `days` (1 to 90) is how far the first run goes back, and the last three are true or false. **This key is in a file of its own, because the listener on the internet must never have it.** The worker sends conversations to `pharos-decision`, which turns them into events with `imported`. An event ID follows from the ID of the message, so reading twice changes nothing. Imported events open no incident and have no part in a test of a policy. The worker also reads the activities about the hook: a request that went through unchecked, or a stopped hook, opens the incident `gap.vendor_unchecked`.
 
-`GET /vendors` answers `{ "vendors": [{ "vendor", "last_request_at", "last_verdict_ms", "today": { "requests", "denied", "refused", "unknown_types" }, "tools_unknown": [{ "server", "tool", "count" }], "history": { "last_run_at", "problem", "events" } }] }`. `today` is the day in UTC. `history` is null when it is off. `tools_unknown` has at most 50 names without a line in `mcp_tools`, so that an admin can add them.
+`GET /vendors` answers `{ "vendors": [{ "vendor", "last_request_at", "last_verdict_ms", "today": { "requests", "denied", "refused", "unknown_types" }, "tools_unknown": [{ "server", "tool", "count" }], "history": { "last_run_at", "problem", "events" } }] }`. `today` is the day in UTC. `history` is null when it was never on. After it was switched off, its last run stays there. `tools_unknown` has at most 50 names without a line in `mcp_tools`, so that an admin can add them.
 
 **More requests to `pharos-decision`**
 
@@ -1813,7 +1813,7 @@ A rule is a JSON file in `server/src/pharos_server/workers/rules/`, named after 
 |---|---|
 | `effects`, `events` | It has one of these effects, or it is one of `prompt_submitted`, `session_started` and `session_ended`. One of the two is needed, or one of the next two |
 | `reason_codes`, `enforcement` | Its verdict has one of these reasons, or it was carried out in one of these ways (section 8) |
-| `device` | A device says this about itself: `bundle_rejected`, `events_lost` or `connector_removed`. It has nothing else beside `says`, and is the only step |
+| `device` | A device says this about itself: `bundle_rejected`, `events_lost` or `connector_removed`. `vendor_unchecked` is what a vendor says, see the worker for the history. It has nothing else beside `says`, and is the only step |
 | `targets`, `kinds` | The target of that effect fits a pattern such as `*.zip`, or has one of these kinds |
 | `labels` | The session has one of these labels, or the action reads something with one |
 | `brings` | This action itself reads something with one of these labels |

@@ -161,9 +161,25 @@ services:
     image: pharos-decision
     environment:
       PHAROS_DECISION_TOKEN: ${PHAROS_DECISION_TOKEN:?run scripts/dev.py}
+      # The second listener, for vendor clouds. On a real server it stands behind a reverse
+      # proxy with a public certificate, and it is the only part that the internet can reach.
+      PHAROS_VENDOR_ADDRESS: 0.0.0.0:47607
+      PHAROS_VENDORS_FILE: /run/secrets/vendors
+      PHAROS_VENDOR_DATABASE_URL: postgresql://pharos_vendor:${PHAROS_POSTGRES_VENDOR_PASSWORD:?run scripts/dev.py}@postgres:5432/pharos
+      PHAROS_API_URL: http://keycloak:47615 # the API shares this network address
+      PHAROS_VENDOR_TOKEN: ${PHAROS_VENDOR_TOKEN:?run scripts/dev.py}
+      PHAROS_VENDOR_FINGERPRINT_KEY: ${PHAROS_VENDOR_FINGERPRINT_KEY:?run scripts/dev.py}
+      PHAROS_SIGNING_KEYS: ${PHAROS_SIGNING_KEYS:-}
+      PHAROS_VENDOR_MEMORY_MB: 256
+    ports: ["127.0.0.1:47607:47607"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    # On Linux, only the person who made the file can read it.
+    user: ${PHAROS_USER:-10001}
+    secrets: ["vendors"]
     read_only: true
     cap_drop: ["ALL"]
-    mem_limit: 512m # two tests of policies at a time, with 16 MB in each request
+    mem_limit: 1g # two tests of policies at a time with 16 MB each, and requests of a cloud
 
   worker:
     <<: *server
@@ -225,6 +241,27 @@ services:
     secrets: ["alerts"]
     mem_limit: 256m
 
+  # Only with a file for the records of a vendor, like history.example.json. The listener on the
+  # internet never gets this file.
+  history:
+    <<: *server
+    profiles: ["history"]
+    command: ["python", "-m", "pharos_server.workers.vendor_history"]
+    environment:
+      PHAROS_DATABASE_URL: postgresql://pharos_app:${PHAROS_POSTGRES_APP_PASSWORD:?run scripts/dev.py}@postgres:5432/pharos
+      PHAROS_NATS_URL: nats://nats:4222
+      PHAROS_NATS_USER: pharos_api
+      PHAROS_NATS_PASSWORD: ${PHAROS_NATS_API_PASSWORD:?run scripts/dev.py}
+      PHAROS_DECISION_URL: http://decision:47616
+      PHAROS_DECISION_TOKEN: ${PHAROS_DECISION_TOKEN:?run scripts/dev.py}
+      PHAROS_HISTORY_FILE: /run/secrets/history
+    depends_on:
+      postgres: { condition: service_healthy }
+      nats: { condition: service_healthy }
+    # On Linux, only the person who made the file can read it.
+    user: ${PHAROS_USER:-10001}
+    secrets: ["history"]
+
   api:
     <<: *server
     command: ["python", "-m", "uvicorn", "pharos_server.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "47615", "--no-access-log", "--limit-concurrency", "200"]
@@ -246,6 +283,8 @@ services:
       # Changes of policies need it. While it is away, everything else works.
       PHAROS_DECISION_URL: http://decision:47616
       PHAROS_DECISION_TOKEN: ${PHAROS_DECISION_TOKEN:?run scripts/dev.py}
+      # Opens the routes under /internal, for pharos-decision only
+      PHAROS_VENDOR_TOKEN: ${PHAROS_VENDOR_TOKEN:?run scripts/dev.py}
     network_mode: "service:keycloak"
     # On Linux, only the person who made the key file can read it.
     user: ${PHAROS_USER:-10001}
@@ -289,6 +328,10 @@ secrets:
     file: ${PHAROS_CHAT_FILE:-./chat.example.json}
   alerts:
     file: ${PHAROS_ALERTS_FILE:-./alerts.example.json}
+  vendors:
+    file: ./local/vendors.json
+  history:
+    file: ${PHAROS_HISTORY_FILE:-./history.example.json}
 
 volumes:
   postgres:

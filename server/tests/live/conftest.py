@@ -55,13 +55,15 @@ def wait_for(check, seconds: float = 30):
 class Program:
     """A part of the server that can be stopped and started again."""
 
-    def __init__(self, part: str, command: list[str], ready: str | None = None) -> None:
-        self.part, self.command, self.ready = part, command, ready
+    def __init__(
+        self, part: str, command: list[str], ready: str | None = None, **more: str
+    ) -> None:
+        self.part, self.command, self.ready, self.more = part, command, ready, more
         self.process: subprocess.Popen | None = None
 
     def start(self) -> None:
         self.process = subprocess.Popen(  # noqa: S603
-            self.command, env={**os.environ, **dev.environment(self.part)}
+            self.command, env={**os.environ, **dev.environment(self.part), **self.more}
         )
         if self.ready:
             wait_for(self._answers)

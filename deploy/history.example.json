@@ -1,0 +1,11 @@
+{
+  "ten_01MAH2YAY8G7WRS80YJJNESXWN": {
+    "claude_enterprise": {
+      "key": "",
+      "days": 30,
+      "chats": true,
+      "local_sessions": true,
+      "remote_sessions": true
+    }
+  }
+}

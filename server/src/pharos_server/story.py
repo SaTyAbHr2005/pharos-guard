@@ -16,19 +16,23 @@ _KINDS = {
 def build(events: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     """Return the steps of a session. The events come from one device, in its order."""
     steps: list[dict[str, Any]] = []
-    waiting: dict[str, dict[str, Any]] = {}  # actions without a result, by their ID
+    waiting: dict[tuple[str, bool], dict[str, Any]] = {}  # actions without a result
     for event in events:
         kind = _KINDS.get(event["event_type"])
         if kind is None:
             continue
-        if event["event_type"] == "action_finished" and event["action_id"] in waiting:
-            _finish(waiting.pop(event["action_id"]), event)
+        # The records of a vendor can hold what was also checked live. These are two steps.
+        name = (event["action_id"], bool(event.get("imported")))
+        if event["event_type"] == "action_finished" and name in waiting:
+            _finish(waiting.pop(name), event)
             continue
         step = _step(kind, event)
         steps.append(step)
         if event["event_type"] == "action_decided" and step["result"] in ("asked", "unknown"):
             # The same action can be checked twice, for example after a question.
-            waiting[event["action_id"]] = step
+            waiting[name] = step
+        elif step["imported"] and (event["outcome"] or {}).get("status") == "unknown":
+            waiting[name] = step  # the vendor had no answer of the tool yet
     return steps
 
 
@@ -60,6 +64,8 @@ def _step(kind: str, event: dict[str, Any]) -> dict[str, Any]:
         "degraded": verdict.get("degraded", False),
         "duration_ms": outcome.get("duration_ms"),
         "labels_added": event["labels_added"],
+        # Read afterwards from the records of a vendor, so nobody could stop it.
+        "imported": bool(event.get("imported")),
     }
 
 
@@ -67,10 +73,11 @@ def _result(event: dict[str, Any]) -> str:
     status = (event["outcome"] or {}).get("status")
     if event["event_type"] == "action_finished":
         return "failed" if status == "failed" else "ran"
-    if event["verdict"]["decision"] == "deny":
+    if (event["verdict"] or {}).get("decision") == "deny":  # an imported one has no verdict
         # Without an outcome, the person was asked in the agent's own window.
         return "stopped" if status == "not_run" else "asked"
-    return "unknown"
+    # Pharos allowed it, but another call of the same request was denied, so none ran.
+    return "stopped" if status == "not_run" else "unknown"
 
 
 def incident_step(event: dict[str, Any]) -> dict[str, Any]:

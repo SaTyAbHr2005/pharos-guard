@@ -1,0 +1,15 @@
+{
+  "format": 2,
+  "id": "gap.vendor_unchecked",
+  "version": 1,
+  "title": "A vendor let requests through without a check",
+  "why": "The vendor let requests through without an answer, or stopped asking. So nobody checked what people and agents did there.",
+  "severity": "high",
+  "within_minutes": 1440,
+  "steps": [
+    {
+      "says": "The vendor says that a request was not checked",
+      "device": ["vendor_unchecked"]
+    }
+  ]
+}

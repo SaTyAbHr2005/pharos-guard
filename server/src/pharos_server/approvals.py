@@ -82,6 +82,10 @@ class ApprovalIdTakenError(ValueError):
     """Another request has this ID."""
 
 
+class SameActionError(ValueError):
+    """Two of the requests are about the same action."""
+
+
 class Context(BaseModel):
     """What the people who decide see. It holds no input and no content of files."""
 
@@ -123,11 +127,13 @@ def show_strange(value: Any) -> Any:
 # What a device asks
 
 
-async def ask(connection: Any, device: Device, wanted: Approval, context: Context) -> Any:
+async def ask(
+    connection: Any, device: Device, wanted: Approval, context: Context, use: bool = True
+) -> Any:
     """Use an approval of this device once, or find or store the request.
 
     Return approval_id, status, approvers and expires_at. The status is `used`, `pending`
-    or `rejected`, and never `approved`.
+    or `rejected`. Only without use it can be `approved`, and then nothing was used.
     """
     who = (device.tenant_id, device.user_id)
     # All requests of one person wait for each other here, until the transaction ends. The
@@ -161,12 +167,13 @@ async def ask(connection: Any, device: Device, wanted: Approval, context: Contex
         # This one step decides who gets the approval. PostgreSQL lets only one transaction
         # change a row, and the next one looks at the condition again. By then the status
         # is `used`, so it changes nothing and gets no row.
+        ready = """WHERE tenant_id = $1 AND requested_by = $2 AND action_hash = $3
+            AND device_id = $4 AND approval_id = $5 AND status = 'approved'
+            AND expires_at > statement_timestamp()"""
+        change = f"""UPDATE approvals SET status = 'used', used_at = statement_timestamp()
+            {ready} RETURNING {_ANSWER}"""  # noqa: S608
         used = await connection.fetchrow(
-            f"""UPDATE approvals SET status = 'used', used_at = statement_timestamp()
-                WHERE tenant_id = $1 AND requested_by = $2 AND action_hash = $3 AND device_id = $4
-                AND approval_id = $5 AND status = 'approved'
-                AND expires_at > statement_timestamp()
-                RETURNING {_ANSWER}""",  # noqa: S608
+            change if use else f"SELECT {_ANSWER} FROM approvals {ready}",  # noqa: S608
             *who,
             wanted.action_hash,
             device.device_id,
@@ -184,6 +191,25 @@ async def ask(connection: Any, device: Device, wanted: Approval, context: Contex
         if waiting:
             return waiting
     return await _store(connection, device, wanted, context)
+
+
+async def ask_all(
+    connection: Any, device: Device, wanted: list[tuple[Approval, Context]]
+) -> list[Any]:
+    """Do the same for the calls that run together or not at all. All approvals are used, or none.
+
+    When one is missing, the approved ones keep the status `approved`.
+    """
+    if len({one.action_hash for one, _ in wanted}) < len(wanted):
+        raise SameActionError  # one yes is for one run
+    rows = [await ask(connection, device, *one, use=False) for one in wanted]
+    if any(row["status"] != "approved" for row in rows):
+        return rows
+    # The first look has locked the rows, so only the time can have changed.
+    rows = [await ask(connection, device, *one) for one in wanted]
+    if any(row["status"] != "used" for row in rows):
+        raise ApprovalClosedError  # the transaction takes back what was used
+    return rows
 
 
 async def _store(connection: Any, device: Device, wanted: Approval, context: Context) -> Any:

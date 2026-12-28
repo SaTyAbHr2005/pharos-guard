@@ -31,9 +31,10 @@ _TURNS = asyncio.Semaphore(2)  # tests at the same time in this process. Nobody 
 
 _ASKED = """event_type IN ('prompt_submitted', 'action_decided', 'action_finished')"""
 # An answer that nobody checked has none of the two, so it was no question. One that went
-# through has only the basis.
-_WAS_ASKED = """(JSONExtractRaw(body, 'verdict') NOT IN ('', 'null')
-        OR JSONExtractRaw(body, 'basis') NOT IN ('', 'null'))"""
+# through has only the basis. Nobody was asked about what was imported.
+_WAS_ASKED = """(NOT JSONExtractBool(body, 'imported')
+    AND (JSONExtractRaw(body, 'verdict') NOT IN ('', 'null')
+        OR JSONExtractRaw(body, 'basis') NOT IN ('', 'null')))"""
 # The clock of the server counts, because the one of a device can be wrong.
 _KEYS = f"""
 SELECT toUnixTimestamp64Milli(received_at) AS at, event_id, size

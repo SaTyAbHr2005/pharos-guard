@@ -82,6 +82,10 @@ class Database:
         """Return the companies that have incidents to delete."""
         return [row[0] for row in await self._pool.fetch("SELECT tenants_with_old_incidents()")]
 
+    async def companies_with_vendor_work(self) -> list[str]:
+        """Return the companies whose vendor clouds left something to move or to forget."""
+        return [row[0] for row in await self._pool.fetch("SELECT tenants_with_vendor_work()")]
+
     async def companies(self) -> list[str]:
         """Return every company. Only the cleaner may ask this."""
         return [row[0] for row in await self._pool.fetch("SELECT all_tenants()")]
@@ -91,13 +95,19 @@ class Database:
         await self._pool.fetchval("SELECT 1")
 
 
-async def migrate(owner_url: str, app_password: str, cleaner_password: str) -> list[str]:
+async def migrate(
+    owner_url: str, app_password: str, cleaner_password: str, vendor_password: str
+) -> list[str]:
     """Bring the tables up to date, and return what was new."""
     connection = await asyncpg.connect(owner_url, timeout=_TIME, command_timeout=60)
     try:
         await connection.execute("SELECT pg_advisory_lock($1)", _LOCK)
         # A role belongs to the whole server, so it is not a part of a migration.
-        for role, password in (("pharos_app", app_password), ("pharos_cleaner", cleaner_password)):
+        for role, password in (
+            ("pharos_app", app_password),
+            ("pharos_cleaner", cleaner_password),
+            ("pharos_vendor", vendor_password),
+        ):
             secret = await connection.fetchval("SELECT quote_literal($1)", password)
             exists = await connection.fetchval("SELECT 1 FROM pg_roles WHERE rolname = $1", role)
             verb = "ALTER" if exists else "CREATE"

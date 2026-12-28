@@ -51,6 +51,7 @@ _REFUSED = (AdminError, bundles.DecisionError, bundles.PoliciesRefusedError)
 async def setup(settings: Settings) -> str:
     """Make or update every table and the queue."""
     settings.need("database_owner_url", "postgres_app_password", "postgres_cleaner_password")
+    settings.need("postgres_vendor_password")
     settings.need("nats_password", "clickhouse_password", "keys_file")
     keys = Path(settings.keys_file)
     if not keys.exists():
@@ -60,6 +61,7 @@ async def setup(settings: Settings) -> str:
         settings.database_owner_url,
         settings.postgres_app_password,
         settings.postgres_cleaner_password,
+        settings.postgres_vendor_password,
     )
     history = History(
         settings.clickhouse_url, settings.clickhouse_user, settings.clickhouse_password
@@ -141,13 +143,20 @@ def read_policies(folder: Path) -> list[dict[str, str]]:
     ]
 
 
+async def signing_keys(settings: Settings) -> str:
+    """Return the public keys that sign bundles, for PHAROS_SIGNING_KEYS of pharos-decision."""
+    settings.need("keys_file")
+    return ",".join(read_keys(Path(settings.keys_file)).public())
+
+
 async def revoke(settings: Settings, tenant_id: str, device_id: str) -> str:
     """Take a device out. The server does not accept anything from it any more."""
     connection = await _owner(settings)
     try:
         found = await connection.fetchval(
+            # One of a vendor stands for an account there, and nobody can sign in with it.
             """UPDATE devices SET revoked_at = COALESCE(revoked_at, now())
-               WHERE tenant_id = $1 AND device_id = $2 RETURNING device_id""",
+               WHERE tenant_id = $1 AND device_id = $2 AND kind = 'edge' RETURNING device_id""",
             tenant_id,
             device_id,
         )
@@ -263,6 +272,7 @@ def main(words: list[str] | None = None) -> int:
     bundle.add_argument("company")
     bundle.add_argument("policies", type=Path)
     bundle.add_argument("settings", type=Path)
+    commands.add_parser("signing-keys", help="print the public keys that sign bundles")
     device = commands.add_parser("revoke-device", help="take a device out")
     device.add_argument("company")
     device.add_argument("device")
@@ -288,6 +298,7 @@ def main(words: list[str] | None = None) -> int:
             settings, given.name, given.issuer, given.client_id, given.audience
         ),
         "publish": lambda: publish(settings, given.company, given.policies, given.settings),
+        "signing-keys": lambda: signing_keys(settings),
         "revoke-device": lambda: revoke(settings, given.company, given.device),
         "keep": lambda: keep(settings, given.company, given.kind, given.days),
         "notice": lambda: set_notice(settings, given.company, given.address),

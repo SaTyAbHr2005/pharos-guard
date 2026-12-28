@@ -4,6 +4,8 @@ import os
 from dataclasses import dataclass, field, fields
 from urllib.parse import urlsplit
 
+_LEAST_TOKEN = 32  # characters
+
 
 class SettingsError(RuntimeError):
     """A setting is missing or wrong. The text never holds its value."""
@@ -21,6 +23,7 @@ class Settings:
     database_owner_url: str = field(default="", repr=False)  # only to set things up
     postgres_app_password: str = field(default="", repr=False)  # only to set things up
     postgres_cleaner_password: str = field(default="", repr=False)  # only to set things up
+    postgres_vendor_password: str = field(default="", repr=False)  # only to set things up
     nats_url: str = "nats://127.0.0.1:47611"
     nats_user: str = "pharos_api"
     nats_password: str = field(default="", repr=False)
@@ -44,6 +47,12 @@ class Settings:
     chat_file: str = ""
     # The file with the addresses and passwords for alerts. Without it nothing is sent.
     alerts_file: str = ""
+    # What pharos-decision shows to the routes under /internal. Without it there are none.
+    vendor_token: str = field(default="", repr=False)
+    # The file with the keys for the history of vendors. Only one worker may have it.
+    history_file: str = ""
+    # Another address for the history, only for tests and only on this computer.
+    history_url: str = ""
     # The object store for evidence. Without its address, evidence is off for every company.
     store_url: str = ""
     store_region: str = "us-east-1"
@@ -70,6 +79,13 @@ class Settings:
                 "PHAROS_STORE_URL needs an https address without a path. It can be http for "
                 "this computer, and for the host that PHAROS_STORE_HTTP_HOST names"
             )
+
+        if self.vendor_token and len(self.vendor_token) < _LEAST_TOKEN:
+            raise SettingsError(f"PHAROS_VENDOR_TOKEN needs at least {_LEAST_TOKEN} characters")
+        if self.history_url and not (
+            _is_origin(self.history_url) and self.history_url.startswith("http:")
+        ):
+            raise SettingsError("PHAROS_HISTORY_URL can only be an http address of this computer")
 
     def need(self, *names: str) -> "Settings":
         """Stop when one of these is empty."""

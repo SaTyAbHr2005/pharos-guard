@@ -112,9 +112,15 @@ async def _parts(outside: Any, asker: Person, user_id: str) -> AsyncIterator[lis
             tenant_id,
             user_id,
         )
+        vendors = await privacy.vendor_accounts(connection, tenant_id, user_id)
         work = await privacy.own_work(connection, tenant_id, user_id, full)
     account = slack and {"name": slack["name"], "connected_at": write_time(slack["connected_at"])}
-    person = {**found["person"], "company": found["company"], "slack": account}
+    person = {
+        **found["person"],
+        "company": found["company"],
+        "slack": account,
+        "vendor_accounts": vendors,
+    }
     yield _typed("person", [person])
     yield _typed("device", found["devices"])
     yield work

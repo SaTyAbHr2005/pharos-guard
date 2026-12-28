@@ -23,6 +23,8 @@ _LEEWAY = 30
 _DEVICE_AUDIENCE = "pharos-api"
 _DEVICE_TOKEN_TIME = 120
 _MAX_NAME = 256
+# Pharos gives these to people who never signed in, or who are gone. No login may take one.
+_OWN_SUBJECTS = ("vendor:", "gone:")
 _MAX_GROUPS = 1000
 SECURITY_ROLE = "pharos-security"  # may decide for the group "security"
 
@@ -132,7 +134,7 @@ class SignIn:
                 """SELECT device.user_id, device.public_key, person.groups
                    FROM devices AS device JOIN users AS person USING (tenant_id, user_id)
                    WHERE device.tenant_id = $1 AND device.device_id = $2
-                   AND device.revoked_at IS NULL""",
+                   AND device.revoked_at IS NULL AND device.kind = 'edge'""",
                 tenant_id,
                 device_id,
             )
@@ -146,7 +148,7 @@ class SignIn:
         roles = frozenset(_names(claims.get("roles")))
         name, email = _text(claims.get("name")), _text(claims.get("email"))
         subject = claims["sub"]
-        if not _is_text(subject):
+        if not _is_text(subject) or subject.startswith(_OWN_SUBJECTS):
             raise NotSignedIn
         async with self._database.company(tenant_id) as connection:
             await connection.execute(

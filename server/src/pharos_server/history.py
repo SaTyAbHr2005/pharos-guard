@@ -49,6 +49,10 @@ TO pharos_reader, pharos_cleaner
 
 
 MOST_EVENTS = 5000
+# Imported events have the time in the place of a number, so that reading them twice gives the
+# same row. They are far above every number that a device counts to, and nothing is missing
+# between them. See workers/vendor_history.py.
+IMPORTED_FROM = 10**15
 _MAX_STORY = 16 << 20  # letters
 _SIZES = """
 SELECT device_id, device_sequence, event_id, size FROM pharos.events FINAL
@@ -95,6 +99,7 @@ SELECT session_id, JSONExtractString(body, 'action_id') AS action,
 FROM pharos.events FINAL
 WHERE tenant_id = {tenant_id:String} AND session_id IN {session_ids:Array(String)}
 AND user_id = {user_id:String} AND event_type = 'action_finished'
+AND NOT JSONExtractBool(body, 'imported')
 AND JSONExtractString(body, 'action_id') IN {action_ids:Array(String)}
 LIMIT 1000"""
 # Every number counts once, so doubles do not matter here.
@@ -250,15 +255,20 @@ class History:
             parts.append(
                 [_event(one) for one in await self.find(tenant_id, _EVENTS, **who, **asked)]
             )
+            counted = [one.number for one in places if one.number < IMPORTED_FROM]
+            if not counted:
+                continue
             # A gap between two parts belongs to the second one.
-            start = after.number if after.device_id == device else first.number
+            start = after.number if after.device_id == device else counted[0]
             numbers = await self.find(
-                tenant_id, _NUMBERS, device_id=device, first=start, last=last.number
+                tenant_id, _NUMBERS, device_id=device, first=start, last=counted[-1]
             )
-            found.missing += last.number - start + 1 - int(numbers[0]["found"])
+            found.missing += counted[-1] - start + 1 - int(numbers[0]["found"])
         # A session that went on at another device
         for events in sorted((one for one in parts if one), key=lambda one: one[0]["occurred_at"]):
             found.events.extend(events)
+        # An imported event can have two numbers, when the vendor added something to its moment.
+        found.events = list({one["event_id"]: one for one in found.events[::-1]}.values())[::-1]
         return found
 
     async def action(
@@ -280,6 +290,8 @@ class History:
     ) -> list[dict[str, Any]]:
         """Return these events of one person, oldest first and without their previews. An event
         that belongs to no session, only to a device, has the session ID ''."""
+        if not event_ids:  # what a vendor says about its hook is no event
+            return []
         who = {"user_id": user_id, "session_ids": _array(session_ids or [""])}
         rows = await self.find(tenant_id, _STEPS, **who, event_ids=_array(event_ids))
         actions = sorted({row["action"] for row in rows if row["event_type"] == "action_decided"})

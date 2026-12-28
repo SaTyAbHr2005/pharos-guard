@@ -25,7 +25,7 @@ from ..incidents import FORGET as FORGET_INCIDENTS
 from ..incidents import forget
 from ..queue import Batch, Delivery, Queue, QueueError
 from ..settings import read_settings
-from . import sequences
+from . import sequences, vendor_events
 
 _log = logging.getLogger("pharos.worker")
 _AT_ONCE = 40  # batches, so that all of them fit into the memory
@@ -249,10 +249,12 @@ async def _main() -> None:
     # Incidents first. The evidence of one that is gone can then go in the same hour.
     work = [partial(forget, database), *([cleaner.tidy] if cleaner else [])]
     tidying = asyncio.create_task(keep_tidy(*work))
+    moving = asyncio.create_task(vendor_events.run(database, queue, stop))
     try:
         await Worker(database, queue, history).run(stop)
     finally:
         tidying.cancel()
+        moving.cancel()
         if cleaner:
             await cleaner.close()
         await queue.close()

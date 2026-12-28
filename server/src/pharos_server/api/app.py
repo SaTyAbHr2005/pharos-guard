@@ -37,12 +37,14 @@ from . import (
     evidence,
     files,
     incidents,
+    internal,
     overview,
     policies,
     privacy,
     reports,
     sessions,
     stops,
+    vendors,
 )
 
 _log = logging.getLogger("pharos.api")
@@ -57,6 +59,7 @@ class Services:
         names = settings.decision_clients.split(",")
         self.decision_clients = frozenset(one.strip() for one in names if one.strip())
         self.dashboard_url = settings.dashboard_url
+        self.vendor_token = settings.vendor_token  # without it nobody can call /internal
         self.detectors = DetectorService()
         self.orders = orders_service(settings.orders_model) if settings.orders_model else None
         self.database = Database(settings.database_url)
@@ -133,6 +136,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(evidence.router, prefix="/api/v1")
     app.include_router(privacy.router, prefix="/api/v1")
     app.include_router(policies.router, prefix="/api/v1")
+    app.include_router(vendors.router, prefix="/api/v1")
+    app.include_router(internal.router)
 
     @app.get("/health/live")
     async def live() -> dict[str, str]:
