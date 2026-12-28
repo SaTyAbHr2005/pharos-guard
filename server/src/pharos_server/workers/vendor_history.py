@@ -62,6 +62,9 @@ SELECT user_id, device_id, groups FROM vendor_person($1, $2, $3, $4, NULL, $5, $
 _ERASED = """
 SELECT max(decided_at) FROM erasures
 WHERE tenant_id = $1 AND user_id = $2 AND status IN ('approved', 'done')"""
+_GONE = """
+SELECT until FROM vendor_gone
+WHERE tenant_id = $1 AND vendor = $2 AND account = vendor_account($1, $2, $3)"""
 _SAVE = """
 INSERT INTO vendor_imports AS old (tenant_id, vendor, cursors, events) VALUES ($1, $2, $3::jsonb, $4)
 ON CONFLICT (tenant_id, vendor) DO UPDATE
@@ -281,19 +284,25 @@ class _Run:
         if self._worker._stop.is_set():
             raise StoppedError
         user = about.get("user") if isinstance(about.get("user"), dict) else {}
+        account = _text(user.get("id"))
         async with self._worker._database.company(self._tenant_id) as connection:
+            # Somebody who was forgotten here must not be made again for something old.
+            gone = await connection.fetchval(_GONE, self._tenant_id, VENDOR, account)
+            if gone and (_moment(about.get("updated_at")) or gone) <= gone:
+                return
             # Without a user it belongs to nobody who is known.
             person = await connection.fetchrow(
                 _PERSON,
                 self._tenant_id,
                 VENDOR,
-                _text(user.get("id")),
+                account,
                 _text(user.get("email_address")) or None,
                 new_id("usr"),
                 new_id("dev"),
             )
             # What was deleted for this person must not come back from the vendor.
             erased = await connection.fetchval(_ERASED, self._tenant_id, person["user_id"])
+            erased = max((one for one in (erased, gone) if one), default=None)
         session = {"id": _text(about.get("id")), "surface": _text(surface) or None}
         told = _Conversation(self, session, dict(person), _moment(state.get("done")))
         since = self._since(state)

@@ -70,6 +70,19 @@ def event(number=1, **changes):
     return value | changes
 
 
+def prompt(number=1, **changes):
+    value = json.loads(
+        (ROOT / "contracts/examples/event/valid-vendor-prompt.json").read_text(encoding="utf-8")
+    )
+    value |= {
+        "event_id": new_id("evt"),
+        "device_sequence": number,
+        "tenant_id": COMPANY,
+        "actor": value["actor"] | {"user_id": USER, "device_id": DEVICE},
+    }
+    return value | changes
+
+
 # The way into the queue
 
 
@@ -129,7 +142,7 @@ def move(table, queue=None):
 
 
 def test_events_go_into_the_queue_in_their_order():
-    events = [event(n) for n in range(1, 4)]
+    events = [prompt(n) for n in range(1, 4)]
     table = Table(*events)
     count, queue = move(table)
     (batch,) = queue.batches
@@ -142,7 +155,7 @@ def test_events_go_into_the_queue_in_their_order():
 
 
 def test_an_event_stays_until_the_queue_has_it():
-    table = Table(event())
+    table = Table(prompt())
     with pytest.raises(QueueError):
         move(table, Queue(away=True))
     assert len(table.rows) == 1
@@ -152,7 +165,7 @@ def test_an_event_stays_until_the_queue_has_it():
 
 
 def test_a_deletion_cuts_a_batch():
-    table = Table(*(event(n) for n in range(1, 5)), cut=NOW + timedelta(seconds=2))
+    table = Table(*(prompt(n) for n in range(1, 5)), cut=NOW + timedelta(seconds=2))
     queue = Queue()
     assert move(table, queue)[0] == 2 and move(table, queue)[0] == 2
     assert [len(one.events) for one in queue.batches] == [2, 2]
@@ -162,16 +175,20 @@ def test_a_deletion_cuts_a_batch():
 @pytest.mark.parametrize(
     "wrong",
     [
-        [], None, "x", {}, {"actor": []}, event(tenant_id=new_id("ten")), event(imported=True),
-        event(actor=event()["actor"] | {"user_id": new_id("usr")}),
-        event(actor=event()["actor"] | {"device_id": new_id("dev")}),
-        event(actor=event()["actor"] | {"identity_source": "enrolled"}),
-        event(event_type="something"), event(device_sequence=0),
+        [], None, "x", {}, {"actor": []}, prompt(tenant_id=new_id("ten")), prompt(imported=True),
+        prompt(actor=prompt()["actor"] | {"user_id": new_id("usr")}),
+        prompt(actor=prompt()["actor"] | {"device_id": new_id("dev")}),
+        prompt(actor=prompt()["actor"] | {"identity_source": "enrolled"}),
+        prompt(event_type="something"), prompt(device_sequence=0), prompt(session=None),
+        prompt(event_type="connector_changed"), prompt(event_type="edge_health"),
+        "[" * 3000 + "]" * 3000, '{"x":1' + "0" * 5000 + "}",
     ],
-    ids=range(12),
+    ids=range(17),
 )  # fmt: skip
 def test_the_listener_cannot_invent_other_events(wrong, caplog):
-    table = Table(event(), wrong)
+    table = Table(prompt(), wrong)
+    if isinstance(wrong, str) and len(wrong) > 1:
+        table.rows[1]["event"] = wrong
     count, queue = move(table)
     assert count == 2 and table.rows == [] and len(queue.batches[0].events) == 1
     assert "is wrong" in caplog.text and USER not in caplog.text
@@ -179,7 +196,7 @@ def test_the_listener_cannot_invent_other_events(wrong, caplog):
 
 def test_the_loop_goes_on_after_a_problem(monkeypatch):
     monkeypatch.setattr(vendor_events, "_LONG_PAUSE", 0.0)
-    table, queue = Table(event()), Queue(away=True)
+    table, queue = Table(prompt()), Queue(away=True)
 
     async def go():
         stop = asyncio.Event()

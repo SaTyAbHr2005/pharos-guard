@@ -16,12 +16,16 @@ import pytest
 from conftest import ROOT, Program, dev, free_port, wait_for
 from test_live import sql, story
 
+from pharos_server import approvals
+from pharos_server.approvals import MOST_OPEN
 from pharos_server.bundles import Engine
 from pharos_server.compliance import Records
+from pharos_server.contracts import Approval
 from pharos_server.database import Database
 from pharos_server.ids import new_id
 from pharos_server.queue import Queue
-from pharos_server.workers.vendor_history import Source, Worker
+from pharos_server.signin import Device
+from pharos_server.workers.vendor_history import _GONE, Source, Worker
 
 sys.path.insert(0, str(ROOT / "testbed/src"))
 from pharos_testbed import vendor_cloud as sim  # noqa: E402
@@ -29,6 +33,7 @@ from pharos_testbed import vendor_cloud as sim  # noqa: E402
 pytestmark = pytest.mark.live
 REASON = "It is a test of the connection"
 POLICIES, RULES = ROOT / "policies/builtin", ROOT / "deploy/settings.example.json"
+EXAMPLE = ROOT / "contracts/examples/approval/valid-pending.json"
 CRM = {
     "type": "third_party",
     "toolset_name": "crm",
@@ -77,6 +82,12 @@ class Vendor:
             PHAROS_API_URL=server.url,
         )
 
+    def knows_the_rules(self):
+        """Say if the program has the new rules by now. It looks for them from time to time."""
+        cloud, talk = self.cloud(), sim.Conversation(account()).says("Hello")
+        use = sim.call("find_customer", {"week": 1}, **CRM)
+        return cloud.send(cloud.tool_call(talk.calls(use))).action == "allow"
+
     def cloud(self, company="acme"):
         address = f"{self.outer}/claude-enterprise/{self.companies[company]}"
         return sim.Cloud(self.secrets[company], address)
@@ -99,6 +110,7 @@ def vendor(server, built_decision, tmp_path_factory):
     try:
         for tenant_id in made.companies.values():
             dev.admin("publish", tenant_id, str(POLICIES), str(folder / "rules.json"))
+        wait_for(lambda: made.knows_the_rules(), 60)
         yield made
         for tenant_id in made.companies.values():
             dev.admin("publish", tenant_id, str(POLICIES), str(RULES))
@@ -264,7 +276,8 @@ def test_an_approval_works_once(vendor, people):
     talk = sim.Conversation(account(priya)).says("Send the customers to the website.")
     find = sim.call("find_customer", {"week": 51}, **CRM)
     assert cloud.send(cloud.prompt(talk)).action == "allow"
-    assert cloud.send(cloud.prompt(talk.calls(find).result(find, "a list"))).action == "allow"
+    found = cloud.send(cloud.tool_call(talk.calls(find)))
+    assert found.action == "allow", found.reason
     name = secrets.token_hex(8)  # another action in each run
     talk.calls(sim.call("upload", {"name": name}, **WEB))
     denied = cloud.send(cloud.tool_call(talk))
@@ -289,8 +302,9 @@ def test_another_company_sees_nothing(vendor, people):
     noor = people["noor"]
     query = {"user_id": user_id}
     assert noor.get(f"/api/v1/sessions/{session}", REASON, **query).status_code == 404
-    listed = noor.get("/api/v1/sessions", limit=200, **query).json()
-    assert listed["sessions"] == []
+    assert noor.get("/api/v1/sessions", **query).status_code == 403
+    listed = people["gita"].get("/api/v1/sessions", limit=200, **query)  # with a role
+    assert listed.status_code == 200 and listed.json()["sessions"] == []
     # The same account at the other company is another person.
     other = vendor.cloud("globex")
     assert other.send(other.prompt(sim.Conversation(who).says("Hello"))).action == "allow"
@@ -438,7 +452,54 @@ def test_the_cleaner_deletes_what_a_vendor_left(server, people):
     tidy()
     for table in ("vendor_sessions", "vendor_people", "vendor_events"):
         assert sql(f"SELECT 1 FROM {table} WHERE user_id = $1", ids[fresh][0]) == []  # noqa: S608
+
+    # The records of the vendor still have this account. The history worker sees that it is gone.
+    async def until(connection):
+        return await connection.fetchval(_GONE, tenant_id, "claude_enterprise", fresh)
+
+    assert as_role("app", tenant_id, until) is not None
+    assert as_role("app", people["gita"].tenant_id, until) is None
     assert link(tenant_id, fresh)[0] != ids[fresh][0]  # who comes back is somebody new
+
+
+def test_a_vendor_does_not_take_the_places_of_the_own_computers(server, people):
+    priya = people["priya"]
+    tenant_id = priya.tenant_id
+    me = priya.get("/api/v1/me/activity").json()["person"]
+    name = "user_" + secrets.token_hex(12)
+    user_id, device_id, _ = link(tenant_id, name, me["email"])
+    computer = priya.enroll()
+    assert user_id == me["id"] == computer.user_id
+    sql("DELETE FROM approvals WHERE requested_by = $1", user_id)
+    for _ in range(MOST_OPEN):
+        sql(
+            """INSERT INTO approvals (tenant_id, approval_id, requested_by, device_id, session_id,
+                   action_id, action_hash, summary, context, policy_ids, approvers, requested_at,
+                   expires_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, 'x', '{}', '{}', '{security}', now(),
+                   now() + interval '1 day')""",
+            *(tenant_id, new_id("apr"), user_id, device_id, new_id("ses"), new_id("act")),
+            "sha256:" + secrets.token_hex(32),
+        )
+
+    async def ask(connection, device):
+        wanted = Approval.model_validate(
+            json.loads(EXAMPLE.read_text(encoding="utf-8"))
+            | {"approval_id": new_id("apr"), "action_hash": "sha256:" + secrets.token_hex(32)}
+        )
+        words = {"what": "x", "why": "x", "next": "x"}
+        tool = {"kind": "shell", "name": "Bash", "mcp_server": None}
+        about = {"agent": "x", "tool": tool, "effects": [], "labels": [], "message": words}
+        return await approvals.ask(connection, device, wanted, approvals.Context(**about))
+
+    def as_device(one):
+        device = Device(tenant_id, one, user_id, (), b"")
+        return as_role("app", tenant_id, lambda connection: ask(connection, device))
+
+    with pytest.raises(approvals.TooManyApprovalsError):
+        as_device(device_id)
+    assert as_device(computer.id)["status"] == "pending"
+    sql("DELETE FROM approvals WHERE requested_by = $1", user_id)
 
 
 # The records

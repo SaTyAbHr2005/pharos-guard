@@ -144,12 +144,16 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-113 | Tests keep the server busy | One at a time for a company, two in all, at most 50,000 events and 45 seconds | M22 |
 | T-114 | Somebody on the internet sends a forged, old or repeated request | A signature over the raw body, 5 minutes, and each ID only once for all copies of the program. An own header can be checked before the body is read. The answer says only allow or deny | M23 |
 | T-115 | Large or many requests from the internet use up the memory | Nothing is read before the company, the headers and the time are right. Then 64 MiB for one body and a limit for all together. **Who knows the address and the company ID can still send bodies up to the limit, when no own header is set** | M23 |
-| T-116 | The program on the internet is taken over | Its own database user reads only policies, stops and its own tables, and cannot read events, change policies or approve. It has no signing key and no key for the history. **It can still answer allow, and invent events of vendor sessions** | M23 |
+| T-116 | The program on the internet is taken over | Its own database user reads only policies, stops and its own tables, and cannot read events, change policies or approve. It has no signing key and no key for the history. **It can still answer allow, and invent events and requests for approval of accounts at the vendor** | M23 |
 | T-117 | A denied message goes through when it is sent again | Only what was let through is left out of the next check | M23 |
 | T-118 | An MCP server takes the name of a trusted one | Its name counts only when the vendor has connected to it itself, and then the host is the name | M23 |
 | T-119 | Somebody names the session of a colleague to read or change its labels | A session belongs to the account and the name together | M23 |
 | T-120 | The vendor's choice is "allow on failure", and Pharos is away | The history shows each request that went through unchecked, and opens an incident. **Without the history nobody notices** | M23 |
 | T-121 | The key for the history leaks | It is only in the file of one worker, and never in a log or the database. The guide asks for a key that can only read. **Whoever has it can read every conversation** | M23 |
+| T-122 | The records of a vendor bring a deleted person back | A hash of the account says up to when nothing may be read. It goes after 91 days, and the worker never reads further back than 90 | M23 |
+| T-123 | Strangers keep the listener busy with requests that they never finish | Memory only for what has arrived, and the few places for large bodies only after the signature. **Who sends a lot of real data can still use up the part for bodies without a signature. The own header stops that, so a company should set one** | M23 |
+| T-124 | An agent writes a call that Pharos cannot read, so that the vendor counts a failure | Broken letters and names that are there twice are read. More than 10,000 levels are a deny | M23 |
+| T-125 | Somebody changes the address in the own profile, so that the account of a colleague at the vendor belongs to them | An address that the login service calls unverified does not count. **A login service that says nothing about it has to forbid such changes** | M23 |
 
 When a module adds a new way in, add a row here.
 

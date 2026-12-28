@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import time
 
@@ -157,3 +158,31 @@ def test_safe_addresses():
         "": False,
     }.items():
         assert is_safe(address) is safe, address
+
+
+@pytest.mark.parametrize(("verified", "kept"), [(True, "a@b.c"), (None, "a@b.c"), (False, "")])
+def test_an_address_that_nobody_checked_is_not_kept(verified, kept):
+    """Accounts at a vendor are joined by it, so nobody may write the one of a colleague."""
+    asked = []
+
+    class Tables:
+        @contextlib.asynccontextmanager
+        async def company(self, tenant_id):
+            yield self
+
+        async def execute(self, query, *values):
+            asked.append(values)
+
+        async def fetchval(self, query, *values):
+            return "usr_1"
+
+        async def fetchrow(self, query, *values):
+            return {"user_id": "usr_1", "security_role": False}
+
+    claims = {"sub": "x", "name": "A", "email": "a@b.c", "azp": "x"}
+    if verified is not None:
+        claims["email_verified"] = verified
+    one = SignIn.__new__(SignIn)
+    one._database = Tables()
+    asyncio.run(one._remember("ten_1", claims))
+    assert asked[0][4] == kept

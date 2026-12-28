@@ -53,6 +53,7 @@ class Database:
 
     def __init__(self):
         self.people, self.row, self.incidents, self.history = {}, None, {}, []
+        self.gone = {}
         self.erased, self.days, self.busy, self.given_back = {}, 400, False, 0
 
     @contextlib.asynccontextmanager
@@ -83,6 +84,8 @@ class Database:
     async def fetchval(self, query, *values):
         if "FROM vendor_person" in query:
             return (await self.fetchrow(vendor_history._PERSON, *values))["device_id"]
+        if query == vendor_history._GONE:
+            return self.gone.get(values[2])
         if "FROM erasures" in query:
             return self.erased.get(values[1])
         if "SELECT 1 FROM incidents" in query:
@@ -299,6 +302,18 @@ def test_what_was_deleted_does_not_come_back():
     person = {"user_id": new_id("usr"), "device_id": new_id("dev")}
     world.database.people["user_1"] = person
     world.database.erased[person["user_id"]] = ago(hours=5)
+    world.run()
+    assert len(world.queue.events) == 3
+
+
+def test_somebody_who_was_forgotten_does_not_come_back():
+    world = World(local_sessions=False, remote_sessions=False)
+    world.vendor.add_chat(PRIYA, *chat(ago(hours=9)), updated_at=sim.stamp(ago(hours=8)))
+    world.database.gone["user_1"] = ago(hours=5)
+    world.run()
+    assert world.queue.events == [] and "user_1" not in world.database.people
+    # Who uses the vendor again is somebody new, and only what is new counts.
+    world.vendor.add_chat(PRIYA, *chat(ago(hours=9)), *chat(ago(hours=1)))
     world.run()
     assert len(world.queue.events) == 3
 

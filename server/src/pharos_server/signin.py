@@ -147,6 +147,10 @@ class SignIn:
         groups = sorted(_names(claims.get("groups")))
         roles = frozenset(_names(claims.get("roles")))
         name, email = _text(claims.get("name")), _text(claims.get("email"))
+        if claims.get("email_verified") is False:
+            # Somebody can have written the address of a colleague into the own profile. The
+            # accounts at a vendor are joined by it.
+            email = ""
         subject = claims["sub"]
         if not _is_text(subject) or subject.startswith(_OWN_SUBJECTS):
             raise NotSignedIn

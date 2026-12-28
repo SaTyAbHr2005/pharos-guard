@@ -42,6 +42,9 @@ _WITH_EVENTS = (
     "DELETE FROM vendor_events WHERE tenant_id = $1 AND created_at < $2",
     "DELETE FROM vendor_requests WHERE tenant_id = $1 AND received_at < $2",
 )
+# The history worker reads at most 90 days back.
+_OLD_GONE = """
+DELETE FROM vendor_gone WHERE tenant_id = $1 AND until < now() - interval '91 days'"""
 # Requests that ended go with the log, which names them.
 _OLD_ERASURES = """
 DELETE FROM erasures WHERE tenant_id = $1 AND status NOT IN ('waiting', 'approved')
@@ -72,6 +75,11 @@ _AFTER_PEOPLE = (
        WHERE tenant_id = $1 AND user_id = ANY ($2) AND revoked_at IS NULL""",
     "DELETE FROM chat_accounts WHERE tenant_id = $1 AND user_id = ANY ($2)",
     "DELETE FROM chat_codes WHERE tenant_id = $1 AND user_id = ANY ($2)",
+    # The records of the vendor still have the account, and nothing of it may come back.
+    """INSERT INTO vendor_gone (tenant_id, vendor, account, until)
+       SELECT tenant_id, vendor, vendor_account(tenant_id, vendor, vendor_user_id), now()
+       FROM vendor_people WHERE tenant_id = $1 AND user_id = ANY ($2) AND vendor_user_id <> ''
+       ON CONFLICT (tenant_id, vendor, account) DO UPDATE SET until = excluded.until""",
     # The account at the vendor is then somebody new, as for a login.
     "DELETE FROM vendor_people WHERE tenant_id = $1 AND user_id = ANY ($2)",
 )
@@ -167,6 +175,7 @@ class Cleaner:
             if kind == "events":
                 for query in _WITH_EVENTS:
                     await connection.execute(query, tenant_id, before)
+                await connection.execute(_OLD_GONE, tenant_id)
             if kind == "access_log":
                 await connection.execute(_OLD_ERASURES, tenant_id, before)
             await connection.execute(_RAN, tenant_id, kind, deleted)

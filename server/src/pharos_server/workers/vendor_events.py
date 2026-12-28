@@ -16,13 +16,16 @@ from typing import Any
 import asyncpg
 
 from ..api.callers import write_time
-from ..contracts import ContractError, Event, from_value
+from ..contracts import MAX_MESSAGE_SIZE, ContractError, Event, from_value
 from ..database import Database
 from ..queue import Batch, Queue, QueueError
 
 _log = logging.getLogger("pharos.vendors")
 MOST_EVENTS = 500  # in one batch, as for a device
 MOST_BYTES = 1 << 20
+# All that the listener writes. A computer also tells how its connectors are, and the listener
+# must not say that something is protected.
+_KINDS = ("prompt_submitted", "action_decided", "action_finished", "approval_updated")
 _PAUSE = 1.0  # seconds, when there was nothing
 _LONG_PAUSE = 5.0  # after a problem
 
@@ -56,7 +59,7 @@ async def run(database: Database, queue: Queue, stop: asyncio.Event) -> None:
         try:
             if await once(database, queue):
                 pause = 0.0
-        except (QueueError, asyncpg.PostgresError, asyncpg.InterfaceError, OSError) as problem:
+        except Exception as problem:  # noqa: BLE001 - its text could be private
             _log.warning("events of vendors wait: %s", type(problem).__name__)
             pause = _LONG_PAUSE
         try:
@@ -71,7 +74,7 @@ async def once(database: Database, queue: Queue) -> int:
     for tenant_id in await database.companies_with_vendor_work():
         try:
             moved += await _move(database, queue, tenant_id)
-        except asyncpg.PostgresError as problem:  # the other companies go on
+        except (asyncpg.PostgresError, QueueError) as problem:  # the other companies go on
             problems.append(problem)
     if problems and not moved:
         raise problems[0]
@@ -89,7 +92,7 @@ async def _move(database: Database, queue: Queue, tenant_id: str) -> int:
         times = [row["created_at"] for row in rows]
         if cut := await connection.fetchval(_CUT, tenant_id, min(times), max(times)):
             rows = [row for row in rows if row["created_at"] <= cut]
-        found = [json.loads(row["event"]) for row in rows]
+        found = [_read(row["event"]) for row in rows]
         asked = sorted({one for one in map(_device, found) if one})
         owners = {
             row["device_id"]: row["user_id"]
@@ -111,6 +114,14 @@ async def _move(database: Database, queue: Queue, tenant_id: str) -> int:
         return len(rows)
 
 
+def _read(text: str) -> Any:
+    """Return None for what nobody can read, such as 3,000 levels or a very long number."""
+    try:
+        return json.loads(text)
+    except (ValueError, RecursionError):
+        return None
+
+
 def _device(value: Any) -> str | None:
     try:
         return str(value["actor"]["device_id"])
@@ -129,8 +140,12 @@ def checked(value: Any, tenant_id: str, owners: dict[str, str]) -> dict[str, Any
     except ContractError:
         return None
     actor = event.actor
+    size = len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
     if (
-        event.tenant_id != tenant_id
+        event.event_type not in _KINDS
+        or event.session is None
+        or size > MAX_MESSAGE_SIZE
+        or event.tenant_id != tenant_id
         or actor.identity_source != "vendor"
         or owners.get(actor.device_id) != actor.user_id
         or event.imported

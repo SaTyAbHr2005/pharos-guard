@@ -220,9 +220,13 @@ async def _store(connection: Any, device: Device, wanted: Approval, context: Con
                count(*) FILTER (WHERE requested_at
                    > statement_timestamp() - interval '24 hours') AS new
            FROM approvals WHERE tenant_id = $1 AND requested_by = $2
-           AND requested_at > statement_timestamp() - interval '8 days'""",
+           AND requested_at > statement_timestamp() - interval '8 days'
+           -- A vendor and the own computers must not take each other's places.
+           AND device_id IN (SELECT device_id FROM devices WHERE tenant_id = $1 AND kind = (
+               SELECT kind FROM devices WHERE tenant_id = $1 AND device_id = $3))""",
         device.tenant_id,
         device.user_id,
+        device.device_id,
     )
     if made["open"] >= MOST_OPEN or made["new"] >= MOST_NEW:
         raise TooManyApprovalsError
