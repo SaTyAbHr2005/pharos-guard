@@ -5,6 +5,7 @@
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
@@ -196,6 +197,12 @@ export interface Cloud {
   close: () => Promise<void>;
 }
 
+// The settings are read once in each process, and a worker can run safety.spec.ts before or after
+// this. So both need the same key.
+const KEY: string = JSON.parse(
+  readFileSync(new URL("../../deploy/local/dev.json", import.meta.url), "utf8"),
+).PHAROS_DASHBOARD_KEY;
+
 /** Start both. Each worker needs a port of its own. */
 export async function start(port: number): Promise<Cloud> {
   let vendors = VENDORS.good;
@@ -217,7 +224,7 @@ export async function start(port: number): Promise<Cloud> {
   Object.assign(process.env, {
     PHAROS_API_URL: `http://127.0.0.1:${(api.address() as AddressInfo).port}`,
     PHAROS_DASHBOARD_URL: address,
-    PHAROS_DASHBOARD_KEY: randomBytes(32).toString("hex"),
+    PHAROS_DASHBOARD_KEY: KEY,
     PHAROS_DASHBOARD_CLIENT_SECRET: randomBytes(32).toString("hex"),
     NEXT_TELEMETRY_DISABLED: "1",
   });
