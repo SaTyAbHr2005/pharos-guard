@@ -67,7 +67,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M21 | [Privacy controls and My activity](#m21-privacy-controls-and-my-activity) | M20 | Done 26 December 2026 |
 | M22 | [Policy editor, simulation and Stage 3 check](#m22-policy-editor-simulation-and-stage-3-check) | M21 | In progress |
 | **Stage 4** | **Enterprise reach** | | |
-| M23 | [Claude apps for Enterprise](#m23-claude-apps-for-enterprise) | M22 | In progress |
+| M23 | [Claude apps for Enterprise](#m23-claude-apps-for-enterprise) | M22 | Done 28 December 2026 |
 | M24 | [Copilot Studio](#m24-copilot-studio) | M23 | Not started |
 | M25 | [GitHub Copilot and Cursor](#m25-github-copilot-and-cursor) | M22 | Not started |
 | M26 | [ChatGPT Enterprise logs](#m26-chatgpt-enterprise-logs) | M22 | Not started |
@@ -699,17 +699,19 @@ A connector tested only against a simulator must say so in the README.
 
 **Tasks**
 
-- [ ] M23.1 Read the source pages again and build a simulator from them
-- [ ] M23.2 Check signatures and refuse old or repeated requests
-- [ ] M23.3 Answer `prompt`, `tool_call` and `file` events from `pharos-decision`
-- [ ] M23.4 Keep session labels on the server
-- [ ] M23.5 Import history through the Compliance API
+- [x] M23.1 Read the source pages again and build a simulator from them
+- [x] M23.2 Check signatures and refuse old or repeated requests
+- [x] M23.3 Answer `prompt`, `tool_call` and `file` events from `pharos-decision`
+- [x] M23.4 Keep session labels on the server
+- [x] M23.5 Import history through the Compliance API
 
 **Done when**
 
 - A forged, old or repeated request is refused.
 - 95% of answers take less than 300 ms at 260 requests a second (target, see D-009).
 - The README says whether a real Enterprise account was used.
+
+**Result (28 December 2026):** no real Enterprise account was used, only a [pretend cloud](../testbed/src/pharos_testbed/vendor_cloud.py). Forged, old and repeated requests are refused, also when eight arrive at once. In six runs, 95% of the answers took 101 to 108 ms at 260 requests a second. On a busy laptop earlier versions missed the goal, and the [report](benchmarks/vendor-cloud.md) says so. The [guide](vendor-cloud.md) shows how to connect it.
 
 ## M24: Copilot Studio
 
