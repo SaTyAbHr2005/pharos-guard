@@ -380,6 +380,9 @@
           ]
         }
       }
+    },
+    "imported": {
+      "const": true
     }
   },
   "allOf": [
@@ -445,9 +448,6 @@
           },
           "content": {
             "type": "object"
-          },
-          "verdict": {
-            "type": "object"
           }
         }
       }
@@ -486,9 +486,6 @@
             "type": "object"
           },
           "content": {
-            "type": "object"
-          },
-          "verdict": {
             "type": "object"
           }
         }
@@ -756,6 +753,42 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "imported"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verdict": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "if": {
+          "properties": {
+            "event_type": {
+              "enum": [
+                "prompt_submitted",
+                "action_decided"
+              ]
+            }
+          },
+          "required": [
+            "event_type"
+          ]
+        },
+        "then": {
+          "properties": {
+            "verdict": {
+              "type": "object"
             }
           }
         }

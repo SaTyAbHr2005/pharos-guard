@@ -22,7 +22,7 @@ import (
 )
 
 // Version is the version that all messages share. Readers accept every 1.x.
-const Version = "1.1"
+const Version = "1.2"
 
 const (
 	maxDepth       = 64
@@ -77,7 +77,7 @@ func check(name string, data []byte) error {
 	if len(data) > limit {
 		return fmt.Errorf("%s: larger than %d bytes", name, limit)
 	}
-	if err := checkJSON(data); err != nil {
+	if err := checkJSON(data, maxDepth); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
 	schemas, err := compiled()
@@ -105,7 +105,7 @@ func check(name string, data []byte) error {
 
 // checkJSON refuses what JSON readers disagree about, before anything is
 // parsed into memory. The decoder itself refuses repeated names and broken Unicode.
-func checkJSON(data []byte) error {
+func checkJSON(data []byte, levels int) error {
 	decoder := jsontext.NewDecoder(bytes.NewReader(data))
 	for started := false; ; started = true {
 		if started && decoder.StackDepth() == 0 {
@@ -118,13 +118,25 @@ func checkJSON(data []byte) error {
 		if err != nil {
 			return fmt.Errorf("not strict JSON at byte %d", decoder.InputOffset())
 		}
-		if decoder.StackDepth() > maxDepth {
-			return fmt.Errorf("more than %d levels", maxDepth)
+		if decoder.StackDepth() > levels {
+			return fmt.Errorf("more than %d levels", levels)
 		}
 		if token.Kind() == '0' && !fitsFloat(token.String()) {
 			return errors.New("a number does not fit in 64 bits")
 		}
 	}
+}
+
+// CheckInput says whether an action can hold this as the input of a tool. It is
+// two levels deep in an action.
+func CheckInput(data []byte) error {
+	if err := checkJSON(data, maxDepth-2); err != nil {
+		return err
+	}
+	if jsontext.Value(data).Kind() != '{' {
+		return errors.New("not an object")
+	}
+	return nil
 }
 
 func fitsFloat(literal string) bool {

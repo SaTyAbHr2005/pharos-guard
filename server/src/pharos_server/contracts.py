@@ -37,6 +37,13 @@ def _different(values: list[str]) -> list[str]:
     return values
 
 
+def _only_true(value: bool) -> bool:
+    # Literal[True] would take the number 1 as well.
+    if not value:
+        raise ValueError("this field is true or missing")
+    return value
+
+
 def _self_or_groups(values: list[str]) -> list[str]:
     if "self" in values and len(values) > 1:
         raise ValueError("self cannot be combined with a group")
@@ -126,7 +133,7 @@ class Actor(_Model):
     user_id: UserId
     device_id: DeviceId
     groups: Groups
-    identity_source: Literal["os_user", "enrolled"]
+    identity_source: Literal["os_user", "enrolled", "vendor"]
 
 
 class Agent(_Model):
@@ -400,8 +407,8 @@ class Basis(_Model):
 
 _ACTION_EVENTS = {  # event type: its checkpoint, and the parts that must be present
     "session_started": ("agent_startup", ()),
-    "prompt_submitted": ("input", ("action_id", "content", "verdict")),
-    "action_decided": ("pre_tool_call", ("action_id", "tool", "content", "verdict")),
+    "prompt_submitted": ("input", ("action_id", "content")),
+    "action_decided": ("pre_tool_call", ("action_id", "tool", "content")),
     "action_finished": ("post_tool_call", ("action_id", "tool", "outcome")),
     "output_sent": ("output", ()),
     "session_ended": ("agent_shutdown", ()),
@@ -443,11 +450,20 @@ class Event(Contract):
     details: ApprovalUpdated | ConnectorChanged | EdgeHealth | None
     # Optional, so it may be missing, but it may not be null.
     basis: Basis = Field(default=None)
+    imported: Annotated[bool, AfterValidator(_only_true)] = Field(default=None)
 
     @model_validator(mode="after")
     def _parts_match_type(self) -> Self:
         if (self.verdict is None) != (self.enforcement is None):
             raise ValueError("verdict and enforcement belong together")
+        if self.imported and self.verdict is not None:
+            raise ValueError("nobody could stop an imported event")
+        if (
+            self.event_type in ("prompt_submitted", "action_decided")
+            and not self.imported
+            and self.verdict is None
+        ):
+            raise ValueError("this event type needs a verdict")
         if self.event_type in _ACTION_EVENTS:
             checkpoint, needed = _ACTION_EVENTS[self.event_type]
             present = all(getattr(self, part) for part in ("session", "agent", *needed))
@@ -537,6 +553,11 @@ class PathLabel(_Model):
     label: Label
 
 
+class SensitivityLabel(_Model):
+    label_id: Annotated[str, Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")]
+    label: Label
+
+
 class McpTool(_Model):
     server: Name
     tool: Name
@@ -555,6 +576,8 @@ class Settings(_Model):
     mcp_tools: Annotated[list[McpTool], Field(max_length=10000)]
     detector_timeout_ms: Annotated[int, Field(ge=10, le=2000)]
     ask_detectors: bool = True
+    sensitivity_labels: Annotated[list[SensitivityLabel], Field(max_length=1000)] = []
+    unread_files: Label | None = None
     approval_request_hours: Hours
     approval_use_hours: Hours
 

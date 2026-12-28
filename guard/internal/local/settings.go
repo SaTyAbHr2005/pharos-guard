@@ -74,6 +74,13 @@ func CheckSettings(settings contracts.Settings) error {
 		}
 		seen[name{tool.Server, tool.Tool}] = true
 	}
+	labels := map[string]bool{}
+	for i, one := range settings.SensitivityLabels {
+		if labels[one.LabelID] {
+			return fmt.Errorf("/sensitivity_labels/%d is a label that is already listed", i)
+		}
+		labels[one.LabelID] = true
+	}
 	// Local settings follow the same rules as the ones from a server. Everything
 	// around them is invented and always correct.
 	_, err := contracts.Encode(contracts.Bundle{

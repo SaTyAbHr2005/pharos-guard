@@ -243,6 +243,7 @@ type Event struct {
 	Outcome        *Outcome       `json:"outcome"`
 	Details        jsontext.Value `json:"details"` // its shape depends on EventType
 	Basis          *Basis         `json:"basis,omitzero"`
+	Imported       bool           `json:"imported,omitzero"` // read afterwards from the records of a vendor
 }
 
 // ApprovalDecision is one approver's answer.
@@ -319,6 +320,12 @@ type PathLabel struct {
 	Label   string `json:"label"`
 }
 
+// SensitivityLabel gives a label to every file with this label of Microsoft Purview.
+type SensitivityLabel struct {
+	LabelID string `json:"label_id"`
+	Label   string `json:"label"`
+}
+
 // MCPTool states what one MCP tool does.
 type MCPTool struct {
 	Server  string   `json:"server"`
@@ -329,13 +336,15 @@ type MCPTool struct {
 
 // Settings are the company's settings for its devices.
 type Settings struct {
-	TrustedDomains       []string    `json:"trusted_domains"`
-	PathLabels           []PathLabel `json:"path_labels"`
-	MCPTools             []MCPTool   `json:"mcp_tools"`
-	DetectorTimeoutMS    int64       `json:"detector_timeout_ms"`
-	AskDetectors         *bool       `json:"ask_detectors,omitzero"` // nil means yes
-	ApprovalRequestHours int64       `json:"approval_request_hours"`
-	ApprovalUseHours     int64       `json:"approval_use_hours"`
+	TrustedDomains       []string           `json:"trusted_domains"`
+	PathLabels           []PathLabel        `json:"path_labels"`
+	MCPTools             []MCPTool          `json:"mcp_tools"`
+	DetectorTimeoutMS    int64              `json:"detector_timeout_ms"`
+	AskDetectors         *bool              `json:"ask_detectors,omitzero"` // nil means yes
+	ApprovalRequestHours int64              `json:"approval_request_hours"`
+	ApprovalUseHours     int64              `json:"approval_use_hours"`
+	SensitivityLabels    []SensitivityLabel `json:"sensitivity_labels,omitzero"`
+	UnreadFiles          *string            `json:"unread_files,omitzero"` // the label of a file whose own label could not be read
 }
 
 // Bundle holds the policies and settings that a device downloads.

@@ -88,7 +88,7 @@ func TestEveryRequiredFieldIsNeeded(t *testing.T) {
 				t.Fatal(err)
 			}
 			for field, value := range fields {
-				if field == "extensions" || field == "basis" { // optional
+				if field == "extensions" || field == "basis" || field == "imported" { // optional
 					continue
 				}
 				delete(fields, field)
@@ -103,14 +103,36 @@ func TestEveryRequiredFieldIsNeeded(t *testing.T) {
 }
 
 func TestLimits(t *testing.T) {
-	if err := checkJSON([]byte(strings.Repeat("[", maxDepth) + strings.Repeat("]", maxDepth))); err != nil {
+	if err := checkJSON([]byte(strings.Repeat("[", maxDepth)+strings.Repeat("]", maxDepth)), maxDepth); err != nil {
 		t.Errorf("%d levels were refused: %v", maxDepth, err)
 	}
-	if checkJSON([]byte(strings.Repeat("[", maxDepth+1)+strings.Repeat("]", maxDepth+1))) == nil {
+	if checkJSON([]byte(strings.Repeat("[", maxDepth+1)+strings.Repeat("]", maxDepth+1)), maxDepth) == nil {
 		t.Errorf("%d levels were accepted", maxDepth+1)
 	}
 	if _, err := Decode[Action]([]byte(strings.Repeat(" ", maxMessageSize+1))); err == nil || !strings.Contains(err.Error(), "larger") {
 		t.Errorf("a message that is too large gave %v", err)
+	}
+}
+
+func TestCheckInput(t *testing.T) {
+	action := func(input string) []byte {
+		data := string(examples(t, "action", "valid-shell-command.json")["valid-shell-command.json"])
+		start := strings.Index(data, `"input":`) + len(`"input":`)
+		return []byte(data[:start] + input + data[start+strings.Index(data[start:], "}")+1:])
+	}
+	deep := func(levels int) string {
+		return strings.Repeat(`{"a":`, levels) + "1" + strings.Repeat("}", levels)
+	}
+	for input, good := range map[string]bool{
+		`{}`: true, `{"a": [1, "x"]}`: true, deep(maxDepth - 2): true, deep(maxDepth - 1): false, `[]`: false, `"{}"`: false, `null`: false, ``: false,
+		`{"a": 1, "a": 2}`: false, `{"a": 1e999}`: false, `{"a": "\ud800"}`: false, "{\"a\": \"\xff\"}": false, `{} {}`: false,
+	} {
+		if err := CheckInput([]byte(input)); (err == nil) != good {
+			t.Errorf("%.20s gave %v", input, err)
+		}
+		if _, err := Decode[Action](action(input)); (err == nil) != good {
+			t.Errorf("an action with %.20s gave %v", input, err)
+		}
 	}
 }
 

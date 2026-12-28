@@ -157,6 +157,36 @@
         },
         "ask_detectors": {
           "type": "boolean"
+        },
+        "sensitivity_labels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "label_id",
+              "label"
+            ],
+            "properties": {
+              "label_id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+              },
+              "label": {
+                "$ref": "common.schema.json#/$defs/label"
+              }
+            }
+          },
+          "maxItems": 1000
+        },
+        "unread_files": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/label"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     }

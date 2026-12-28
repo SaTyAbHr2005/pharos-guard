@@ -132,7 +132,7 @@ def build(
     """Return the payload of a new bundle. A ContractError says which rule it breaks."""
     created = (created_at or datetime.now(UTC)).astimezone(UTC)
     value = {
-        "schema_version": "1.1",
+        "schema_version": "1.2",
         "tenant_id": tenant_id,
         "bundle_version": version,
         "created_at": created.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",

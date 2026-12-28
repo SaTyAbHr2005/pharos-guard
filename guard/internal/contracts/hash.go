@@ -33,7 +33,7 @@ func ActionHash(action Action, files map[string]string) (string, error) {
 	if files == nil {
 		files = map[string]string{}
 	}
-	if err := checkJSON(action.Tool.Input); err != nil {
+	if err := checkJSON(action.Tool.Input, maxDepth); err != nil {
 		return "", err
 	}
 	if err := checkIntegers(action.Tool.Input); err != nil {

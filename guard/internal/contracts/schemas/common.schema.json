@@ -248,7 +248,8 @@
         "identity_source": {
           "enum": [
             "os_user",
-            "enrolled"
+            "enrolled",
+            "vendor"
           ]
         }
       }

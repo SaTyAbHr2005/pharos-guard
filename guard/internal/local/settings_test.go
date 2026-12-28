@@ -13,6 +13,8 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/words"
 )
 
+const purview = `{"label_id": "1a2b3c4d-0000-4000-8000-0000000000aa", "label": "secret"}`
+
 const fullSettings = `{
   "port": 1024,
   "trusted_domains": ["example.com", "*.example.net"],
@@ -79,6 +81,9 @@ func TestSettingsRefused(t *testing.T) {
 		{"tool without effects", `"effects": ["read"], `, ``, "/settings/mcp_tools/0/effects"},
 		{"tool with an unknown effect", `["read"]`, `["hunter"]`, "/settings/mcp_tools/0/effects/0"},
 		{"tool without labels", `, "labels": []`, ``, "/mcp_tools/1/labels is missing"},
+		{"sensitivity label twice", `"detector_timeout_ms": 10,`, `"detector_timeout_ms": 10, "sensitivity_labels": [` + purview + `, ` + purview + `],`, "/sensitivity_labels/1 is a label that is already listed"},
+		{"sensitivity label is no GUID", `"detector_timeout_ms": 10,`, `"detector_timeout_ms": 10, "sensitivity_labels": [{"label_id": "secret", "label": "secret"}],`, "/settings/sensitivity_labels/0/label_id"},
+		{"unread files unknown", `"detector_timeout_ms": 10,`, `"detector_timeout_ms": 10, "unread_files": "hunter",`, "/settings/unread_files"},
 		{"timeout missing", `"detector_timeout_ms": 10,`, ``, "/settings/detector_timeout_ms"},
 		{"timeout too short", `: 10,`, `: 9,`, "/settings/detector_timeout_ms"},
 		{"timeout too long", `: 10,`, `: 2001,`, "/settings/detector_timeout_ms"},
