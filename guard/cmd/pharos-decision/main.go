@@ -10,15 +10,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	stdlog "log"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/cloud"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/decision"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
@@ -49,26 +51,81 @@ func run(ctx context.Context, setting func(string) string, out io.Writer) error 
 	if address == "" {
 		address = defaultAddress
 	}
+	log := slog.New(slog.NewTextHandler(out, nil))
+	var core *cloud.Core // nil without vendors
+	var closeDatabase func()
+	var outer *http.Server
+	work, end := context.WithCancel(context.Background())
+	var background sync.WaitGroup
+	defer func() {
+		end()
+		background.Wait()
+		if core != nil {
+			limited, cancel := context.WithTimeout(context.Background(), shutdownTime)
+			defer cancel()
+			core.Close(limited)
+			closeDatabase()
+		}
+	}()
+	if setting("PHAROS_VENDORS_FILE") != "" || setting("PHAROS_VENDOR_DATABASE_URL") != "" {
+		found, database, err := openCore(setting, log)
+		if err != nil {
+			return err
+		}
+		core, closeDatabase = found, database.Close
+		background.Go(func() { core.Run(work) })
+	}
+	if path := setting("PHAROS_VENDORS_FILE"); path != "" {
+		file, err := openVendorFile(path, log)
+		if err != nil {
+			return err
+		}
+		vendors, err := newVendors(core, file, setting("PHAROS_VENDOR_MEMORY_MB"), log)
+		if err != nil {
+			return err
+		}
+		outer = vendors.server(setting("PHAROS_VENDOR_ADDRESS"))
+		background.Go(func() {
+			core.Know(work, file.companies())
+			file.watch(work, func(companies []string) { core.Know(work, companies) })
+		})
+	}
 	server := &http.Server{
-		Addr: address, Handler: handler(token, slog.New(slog.NewTextHandler(out, nil))),
+		Addr: address, Handler: handler(token, core, log),
 		ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 60 * time.Second,
 		IdleTimeout: time.Minute, MaxHeaderBytes: 8 << 10,
 		// Its messages can hold parts of a request.
-		ErrorLog: log.New(io.Discard, "", 0),
+		ErrorLog: stdlog.New(io.Discard, "", 0),
 	}
-	failed := make(chan error, 1)
-	go func() { failed <- server.ListenAndServe() }()
+	servers := []*http.Server{server}
+	if outer != nil {
+		servers = append(servers, outer)
+	}
+	failed := make(chan error, len(servers))
+	for _, one := range servers {
+		go func() { failed <- one.ListenAndServe() }()
+	}
+	var err error
 	select {
-	case err := <-failed:
-		return err
+	case err = <-failed: // without one of them, the program is of no use
 	case <-ctx.Done():
 	}
+	// Who is asking just now still gets an answer.
 	limited, cancel := context.WithTimeout(context.Background(), shutdownTime)
 	defer cancel()
-	return server.Shutdown(limited)
+	var ending sync.WaitGroup
+	for _, one := range servers {
+		ending.Go(func() {
+			if one.Shutdown(limited) != nil {
+				_ = one.Close() // somebody is too slow
+			}
+		})
+	}
+	ending.Wait()
+	return err
 }
 
-func handler(token string, log *slog.Logger) http.Handler {
+func handler(token string, core *cloud.Core, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/bundles/check", func(w http.ResponseWriter, r *http.Request) {
 		body, ok := read(w, r)
@@ -113,6 +170,13 @@ func handler(token string, log *slog.Logger) http.Handler {
 		}
 		log.Info("decided again", "asked", result.Asked, "changed", len(result.Changed), "ms", time.Since(start).Milliseconds())
 		answer(w, http.StatusOK, result)
+	})
+	mux.HandleFunc("POST /v1/claude-enterprise/history", func(w http.ResponseWriter, r *http.Request) {
+		body, ok := read(w, r)
+		if !ok {
+			return
+		}
+		history(w, r, core, body, log)
 	})
 	want := sha256.Sum256([]byte("Bearer " + token))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -217,9 +281,13 @@ func answer(w http.ResponseWriter, status int, value any) {
 	if status >= http.StatusBadRequest {
 		kind = "application/problem+json"
 	}
+	secure(w, kind)
+	w.WriteHeader(status)
+	_, _ = w.Write(data) // the caller is gone when this fails
+}
+
+func secure(w http.ResponseWriter, kind string) {
 	w.Header().Set("Content-Type", kind)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_, _ = w.Write(data) // the caller is gone when this fails
 }

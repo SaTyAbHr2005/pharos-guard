@@ -49,8 +49,17 @@ var (
 // ReadFrame reads a request. An error means that it cannot be read. For the vendor
 // that is a failure, and a failure can let the request through. So nothing that a
 // person or an agent can write into a conversation leads to an error, except more
-// than 10,000 levels. The parts point into body, which must not change any more.
+// than 10,000 levels. That is ErrDeep, and it has to become a no. The parts point into
+// body, which must not change any more.
 func ReadFrame(body []byte) (Frame, error) {
+	frame, err := readFrame(body)
+	if err == ErrNotJSON && tooDeep(body) {
+		err = ErrDeep
+	}
+	return frame, err
+}
+
+func readFrame(body []byte) (Frame, error) {
 	if len(body) > MaxBody {
 		return Frame{}, ErrTooLarge
 	}

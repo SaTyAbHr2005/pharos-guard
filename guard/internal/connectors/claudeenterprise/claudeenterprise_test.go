@@ -490,6 +490,18 @@ func TestFramesThatCannotBeRead(t *testing.T) {
 			t.Errorf("%s: got %v", name, err)
 		}
 	}
+	deep := strings.Repeat("[", 10_001) + strings.Repeat("]", 10_001)
+	for name, one := range map[string]struct {
+		body []byte
+		want error
+	}{
+		"deep content": {user(deep), ErrDeep}, "a deep input": {toolCall(`{"type":"tool_use","input":{"x":` + deep + `}}`), ErrDeep},
+		"brackets in a text": {[]byte(`{"type":"` + strings.Repeat(`[\"`, 20_000)), ErrNotJSON},
+	} {
+		if _, err := ReadFrame(one.body); err != one.want {
+			t.Errorf("%s gave %v", name, err)
+		}
+	}
 	if _, err := ReadFrame(make([]byte, MaxBody+1)); err != ErrTooLarge {
 		t.Errorf("a large request gave %v", err)
 	}

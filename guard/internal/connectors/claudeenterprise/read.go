@@ -16,6 +16,7 @@ var (
 	ErrTooLarge = errors.New("the request is larger than 64 MiB")
 	ErrNotJSON  = errors.New("the request is not the JSON that was expected")
 	ErrTwice    = errors.New("a field of the request is there twice")
+	ErrDeep     = errors.New("the request has more than 10,000 levels")
 	ErrMissing  = errors.New("the request lacks a field that Pharos needs")
 )
 
@@ -31,6 +32,29 @@ type reader struct {
 // request through. Broken letters are replaced, and field refuses a name twice.
 func newReader(body []byte) *reader {
 	return &reader{body, jsontext.NewDecoder(bytes.NewBuffer(body), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))}
+}
+
+const maxLevels = 10_000 // of the JSON package
+
+// tooDeep says whether the levels are the reason that a body cannot be read.
+func tooDeep(body []byte) bool {
+	level, quoted := 0, false
+	for i := 0; i < len(body); i++ {
+		switch one := body[i]; {
+		case quoted && one == '\\':
+			i++
+		case one == '"':
+			quoted = !quoted
+		case quoted:
+		case one == '{' || one == '[':
+			if level++; level > maxLevels {
+				return true
+			}
+		case one == '}' || one == ']':
+			level--
+		}
+	}
+	return false
 }
 
 func (r *reader) next() jsontext.Kind { return r.decoder.PeekKind() }

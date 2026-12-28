@@ -171,6 +171,7 @@ services:
       PHAROS_VENDOR_FINGERPRINT_KEY: ${PHAROS_VENDOR_FINGERPRINT_KEY:?run scripts/dev.py}
       PHAROS_SIGNING_KEYS: ${PHAROS_SIGNING_KEYS:-}
       PHAROS_VENDOR_MEMORY_MB: 256
+      GOMEMLIMIT: 850MiB # below mem_limit, so that it tidies up in time
     ports: ["127.0.0.1:47607:47607"]
     depends_on:
       postgres: { condition: service_healthy }
