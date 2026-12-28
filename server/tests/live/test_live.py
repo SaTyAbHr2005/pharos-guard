@@ -461,12 +461,31 @@ def attempts_on_policies():
     }
 
 
+def attempts_on_vendors():
+    """Nobody who is signed in may use the routes of pharos-decision, not even for the own company.
+    test_live_vendors.py tries them with the right token."""
+
+    def send(path):
+        return lambda p: httpx.post(
+            p.server.url + path,
+            json={},
+            headers={"Authorization": f"Bearer {p.token}"},
+            timeout=20,
+        )
+
+    paths = ("/internal/detect", "/internal/detect/orders", "/internal/approvals")
+    return {
+        "GET /api/v1/vendors": lambda p: p.get("/api/v1/vendors"),
+        **{f"POST {path}": send(path) for path in paths},
+    }
+
+
 OWN = {"GET /api/v1/me", "GET /api/v1/overview", "GET /api/v1/agents", "GET /api/v1/files"}
 OWN |= {"GET /api/v1/reports", "GET /api/v1/approvals", "GET /api/v1/chat-account"}
 OWN |= {"GET /api/v1/incidents", "GET /api/v1/stops", "GET /api/v1/data-map"}
 OWN |= {"GET /api/v1/me/activity", "GET /api/v1/me/looks"}
 OWN |= {"GET /api/v1/policies", "GET /api/v1/policies/versions", "GET /api/v1/policies/silent"}
-OWN |= {"GET /api/v1/policy-changes"}
+OWN |= {"GET /api/v1/policy-changes", "GET /api/v1/vendors"}
 
 
 def company_of(person):
@@ -576,6 +595,7 @@ def test_no_endpoint_shows_another_company(server, people, decision_program):
     tries |= attempts_on_incidents(incident_id, stop_id, evidence_id, session, device.user_id)
     tries |= attempts_on_privacy(device.user_id)
     tries |= attempts_on_policies()
+    tries |= attempts_on_vendors()
     # A new endpoint without an entry above fails here.
     assert set(tries) == endpoints()
     for name, attempt in tries.items():
@@ -631,6 +651,7 @@ def test_the_databases_separate_companies_by_themselves(server, people):
     tables += ["approvals", "approval_decisions", "approval_news", "chat_accounts", "chat_codes"]
     tables += ["incident_history", "incident_news", "stops", "evidence"]
     tables += ["access_log", "retention", "erasures", "policy_words", "policy_changes"]
+    tables += ["vendor_people", "vendor_events", "vendor_connections", "vendor_imports"]
 
     async def ask():
         connection = await asyncpg.connect(api["PHAROS_DATABASE_URL"])
@@ -666,6 +687,9 @@ def test_the_databases_separate_companies_by_themselves(server, people):
                 "UPDATE policy_changes SET made_by = 'x'",
                 "UPDATE policy_changes SET decided_at = now()",
                 "UPDATE devices SET revoked_at = NULL",
+                "DELETE FROM vendor_people",
+                "INSERT INTO vendor_events (tenant_id, event) VALUES ('ten_x', '{}')",
+                "SELECT * FROM vendor_sessions",
                 "INSERT INTO tenants VALUES ('ten_x', 'x', 'x', 'x', 'x')",
             ):
                 with pytest.raises(asyncpg.InsufficientPrivilegeError):
