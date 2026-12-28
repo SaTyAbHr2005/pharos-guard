@@ -13,7 +13,9 @@ import {
   STOPPED_BY_TEAM,
   type State,
   stateOf,
+  stoppedWithOthers,
   toolWords,
+  WITH_OTHERS,
 } from "./words";
 
 export interface Entry {
@@ -53,7 +55,7 @@ export function entries(steps: Step[], policies: Record<string, PolicyWords>): E
 /** Tools without a plain word of their own are only the same with the same name. */
 function sameTool(one: Step | undefined, other: Step): boolean {
   const [a, b] = [one?.tool, other.tool];
-  if (a?.kind !== b?.kind) return false;
+  if (a?.kind !== b?.kind || one?.imported !== other.imported) return false;
   return !hasName(other) || (a?.name === b?.name && a?.mcp_server === b?.mcp_server);
 }
 
@@ -88,6 +90,7 @@ export function reasonsOf(step: Step, policies: Record<string, PolicyWords>): Re
   if (step.decision === "allow" && step.reason_code === "approved") {
     found.push({ id: "approved", title: null, ...APPROVED });
   }
+  if (stoppedWithOthers(step)) found.push({ id: "with_others", title: null, ...WITH_OTHERS });
   if (found.length > 0 || step.decision !== "deny") return found;
   const code = step.reason_code ?? "";
   const words = Object.hasOwn(REASONS, code) ? REASONS[code] : undefined;
@@ -108,6 +111,15 @@ export function reasonsOf(step: Step, policies: Record<string, PolicyWords>): Re
 export const stoppedByTeam = (steps: Step[]): boolean =>
   steps.findLast((step) => step.decision !== null)?.policy_ids.includes(STOP_ID) ?? false;
 
+/** Say whether every step was read afterwards from the records of a vendor. */
+export const allImported = (steps: Step[]): boolean =>
+  steps.length > 0 && steps.every((step) => step.imported);
+
+/** Where a session ran. The name of the app never decides it. Null when the server did not say. */
+export function placeOf({ in_cloud }: Pick<Story, "in_cloud">): "cloud" | "computer" | null {
+  return in_cloud === undefined ? null : in_cloud ? "cloud" : "computer";
+}
+
 export interface Part {
   text: string;
   mark: State | null;
@@ -122,8 +134,10 @@ export function sentence(story: Story, who: string, part = story.truncated): Par
   const actions = story.steps.filter((step) => step.kind === "action");
   const number = (test: (step: Step) => boolean) => actions.filter(test).length;
   const done = number(happened);
-  const open = number((step) => step.result === "unknown");
-  const stopped = number((step) => step.result === "stopped");
+  const open = number((step) => step.result === "unknown" && !step.imported);
+  const untold = number((step) => Boolean(step.imported) && !happened(step));
+  const stopped = number((step) => step.result === "stopped" && !stoppedWithOthers(step));
+  const others = number(stoppedWithOthers);
   const held = number((step) => step.answer === "held_back");
   const cleaned = number((step) => step.answer === "cleaned");
   const agreed = number((step) => step.asked && happened(step));
@@ -153,6 +167,9 @@ export function sentence(story: Story, who: string, part = story.truncated): Par
       `Pharos allowed ${open.toLocaleString("en")}${more} ${things}, and nothing says how ${go} went. `,
     );
   }
+  if (untold > 0) {
+    say(`Nothing says how ${count(untold, done > 0 ? "more action" : "action")} went. `);
+  }
   if (agreed > 0) {
     say(`Pharos asked before ${count(agreed, "action")}`, "confirmed");
     say(who === "You" ? ", and you agreed. " : ", and the person agreed. ");
@@ -161,6 +178,7 @@ export function sentence(story: Story, who: string, part = story.truncated): Par
     say(`Pharos stopped ${count(stopped, "action")}`, "stopped");
     say(". ");
   }
+  if (others > 0) say(`${count(others, "more action")} did not run because of that. `);
   if (held > 0) {
     say(`Pharos held back ${count(held, "answer")}`, "stopped");
     say(" of a tool. ");
@@ -178,7 +196,9 @@ export function sentence(story: Story, who: string, part = story.truncated): Par
   }
   if (stopped + held + refused === 0) {
     if (!story.session.stopped) {
-      if (actions.length > 0 && agreed + asked + cleaned === 0) say("No stop is recorded.");
+      // About what was read afterwards, that would sound like a check.
+      const checked = actions.some((step) => !step.imported);
+      if (checked && agreed + asked + cleaned === 0) say("No stop is recorded.");
     } else
       say(
         part

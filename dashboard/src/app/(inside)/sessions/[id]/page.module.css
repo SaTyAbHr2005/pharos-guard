@@ -12,6 +12,15 @@
   border-radius: 6px;
   background: var(--stopped-bg);
 }
+.late {
+  display: grid;
+  gap: 0.35rem;
+  max-width: 47.5rem;
+  margin-top: 1rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 6px;
+  background: var(--sunken);
+}
 .switches {
   display: flex;
   flex-wrap: wrap;

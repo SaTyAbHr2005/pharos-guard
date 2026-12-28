@@ -175,6 +175,15 @@ The main screen.
 - Missing events are said between dashed lines above the first step: "2 events of this computer are missing between the first and the last step, or still on the way." The server knows how many are missing, not where.
 - Under 1024 wide the facts come after the story, so that the story starts on the first screen.
 
+**A session in the cloud of a vendor** looks the same, with these differences:
+
+- The device is "In the cloud of the vendor", and there is no ID of a computer. The server says it (`in_cloud`), and the name of the app never decides it. When an older server does not say it, the place is called "Device" and shows the ID.
+- **What was read afterwards never looks like it was checked.** Each such step says "Read afterwards. Nobody could stop it". When all steps on the page are like that, a box on `sunken` at the top says it once, the steps do not repeat it, and the sentence does not say that no stop is recorded.
+- A stopped message says that it comes again with each new message, until the person edits it or starts a new conversation.
+- A stopped tool call says that the app runs all calls of an answer or none. A call that was fine and did not run because of another one says "Did not run". It is not counted as stopped, and cannot be reported.
+
+An app that nobody knows keeps the name that it gave itself, with spaces. One without a name is "an unknown app".
+
 ### Opening the session of somebody else
 
 Before the story there is a page of its own: whose session it is, one field for the reason, and the sentence "Your name, the time and this reason are kept." No text of the session is loaded before that.
@@ -291,7 +300,7 @@ Only for `pharos-security`, in the navigation too, between Overview and Sessions
 2. The filters "Open", with the number, "Mine" and "Closed". "Mine" are the open ones that the reader works on.
 3. One entry for each incident, the most severe first, as the server sorts them. It answers in one look: since when, what (the title, which is the link), who, how much belongs to it, who works on it, and how bad. A closed one says its result.
 
-An incident of a computer and not of a person says "A computer".
+An incident of a computer and not of a person says "A computer". One about a vendor that did not ask Pharos says "A connection to a vendor cloud".
 
 ### One incident
 
@@ -343,13 +352,14 @@ An incident of a computer and not of a person says "A computer".
 - **Work on it** has the buttons that fit now: "Take it over" or "Give it to nobody", "Say that work has started" or "Set it back to new", and four results that close it. Taking it over also says that work has started. One press is enough, because all of this can be changed back, and pressing twice changes nothing more. A closed one has "Open it again". What happened stands above the buttons and gets the focus.
 - **The history** is a quiet list, the newest first, with the field for a note above it. Nothing in it can be changed, and the hint of the field says so.
 - **An incident about the reader is read only.** In the place of the buttons it says: "This incident is about you, so only somebody else can change it. You can read all of it."
+- **A vendor that did not ask Pharos** (`gap.vendor_unchecked`) has no session and no full text. In their place stands "What to do now": look at the connection on the page of the agents, and at the setting for failures at the vendor.
 - On a phone the order is: facts, why, what happened, the full text, work on it, stop it, history. A link at the top leads to "Work on it".
 
 ### The stop switch
 
 It is serious, so it is never loud and never near another button. It stands on the page of an incident, under the sentence of a session that a person of the security team has opened, and in the list of stops.
 
-- "Stop this session" and "Stop Claude Code for Priya" look like the button "This was wrong": text with a thin border. They open a small form in their place. It says first what happens: "Nothing more runs in this session, reading too. It takes up to 15 seconds, or longer when the computer is offline. A command that runs already goes on." Then come the reason (10 to 300 letters) and one button in `stopped` with the same words. There is no second question.
+- "Stop this session" and "Stop Claude Code for Priya" look like the button "This was wrong": text with a thin border. They open a small form in their place. It says first what happens: "Nothing more runs in this session, reading too. It takes up to 15 seconds, or longer when the computer is offline. In the cloud of a vendor it counts from the next message or tool call. A command that runs already goes on." Then come the reason (10 to 300 letters) and one button in `stopped` with the same words. There is no second question.
 - When it is about the reader, the form says before the button: "This is about you. Only somebody else in the security team can let it go on."
 - Afterwards the same place says "Stopped", by whom, since when and why, and has "Let it go on", which asks for a reason too. For a stop about the reader there is no such button, but the sentence: "This stop is about you, so only somebody else can let it go on."
 
@@ -493,6 +503,33 @@ The button sends a normal form, and the browser saves the file while it arrives.
 
 One block for each connector: its name, one sentence about what its level means, and a bar of its devices by level. The level is a word with a sign: a full shield, a half shield or an eye. A partly protected agent is never shown as safe.
 
+**Connections to vendor clouds** are a part of their own below, only for `pharos-admin` and `pharos-security`. For others it is not there, and nothing is asked for. One block for each vendor, in the order of the questions that somebody has:
+
+```
+ Claude for Enterprise
+ . Requests arrive.
+ The last one came at 09:15 today. The last answer took 42 ms.
+
+ Asked today 1,204    Stopped today 7    Refused today 2
+ Today is the day in UTC. It began at 05:30 in your time.
+
+ What to look at
+ +- 2 requests were refused today. ... What to do: ... ---+
+
+ What Pharos cannot see
+ If the vendor lets a request through when Pharos does not answer ...
+
+ Tools without a description
+ create_ticket                                   12 times
+ mcp.crm.example.com
+   { "server": "mcp.crm.example.com", ... }      [ Copy the line ]
+```
+
+- **Does it work** is one line with a sign: "Requests arrive.", "Nothing has come for 14 hours." after 6 hours, or "Nothing has come yet.". It never says "protected". A silence also says that nobody may have worked.
+- **What to look at** has one entry on `asked-bg` for each thing that is wrong: what it is, what it means, and what to do. When there is none, the part is not there. No praise.
+- **What Pharos cannot see** is always there: whether the vendor lets requests through on a failure, and whether it only tries the checks out. It says where to look.
+- **Tools without a description** are the names that nobody described in `mcp_tools`, the most used first. After ten the list is closed. Each one opens to its line for `mcp_tools` and a button that copies it. **The line does not say what the tool does**, but `FILL THIS IN`, which the server refuses. So nobody publishes a guess. Letters outside of plain English are written as `\u202e` in the line. A server that the vendor has not checked says that anybody can use its name.
+
 ## 6. Motion
 
 Motion answers one question: where am I, and what changed?
@@ -503,7 +540,7 @@ Motion answers one question: where am I, and what changed?
 | Story opens | The strokes of the rhythm rise from left to right | 400 ms in total |
 | Scrolling a story | The beam follows the step that is being read | Tied to the scroll position |
 | Opening a step | Height and opacity | 180 ms |
-| Approvals, one request, Slack, incidents, stops, My activity, data map, privacy, policies | None. A decision is made in quiet, and a map is read in quiet | |
+| Approvals, one request, Slack, incidents, stops, My activity, data map, privacy, policies, agents | None. A decision is made in quiet, and a map is read in quiet | |
 | Overview | The strokes rise | 500 ms, once |
 
 Easing: `cubic-bezier(0.2, 0, 0, 1)`. Only `transform` and `opacity` are animated, except the height of an opening step.
@@ -528,7 +565,7 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 | Part | Source |
 |---|---|
 | Button, text input, text area, select, switch | Astryx, with our theme |
-| Page frame, navigation, messages, rhythm, story step, group of steps, reason, report of a wrong stop, sentence and decision of a request, code for Slack, severity, course and evidence of an incident, stop switch, data map, request to delete data, steps and test of a change, form and preview of a policy, form for a copy, lines of the access log, protection level, sea chart with beam, bars of the overview | Our own. They are made on the server and need little or no script |
+| Page frame, navigation, messages, rhythm, story step, group of steps, reason, report of a wrong stop, sentence and decision of a request, code for Slack, severity, course and evidence of an incident, stop switch, data map, request to delete data, steps and test of a change, form and preview of a policy, form for a copy, lines of the access log, protection level, connection to a vendor cloud, line for a tool, sea chart with beam, bars of the overview | Our own. They are made on the server and need little or no script |
 
 ## 9. Experience
 
@@ -566,6 +603,9 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 | The policies changed while somebody read a change | "The policies have changed since you opened this page. Nothing was published." with the new state |
 | Somebody else decided about a change first | "Somebody else has already decided, so your answer did not count." with the answer |
 | Nothing was tidied up | "Old data may still be there.", since when, and which program has to run |
+| No vendor cloud | "No vendor cloud has asked Pharos yet." and who can set it up |
+| The connections did not come | "The connections could not be loaded right now." The agents above are there |
+| The line for a tool could not be copied | "It could not be copied. Select the line and copy it yourself." |
 | A preview is gone | "The text was not kept, or it is gone after 30 days." The server cannot tell the two apart |
 | No access, or no such session | "There is nothing here for you." The same page for both, because the difference would be information. A request for approval has the same page |
 | The server does not answer | What is wrong, a button to try again, and "Your agents are still protected. Each computer keeps its policies." |
@@ -577,13 +617,13 @@ The base is [Astryx](https://github.com/meta/astryx) (MIT), with a theme made fr
 | | Own sessions | All sessions | Agents of the company | Reports, incidents and stops | Requests for approval | Data map | Privacy | Policies |
 |---|---|---|---|---|---|---|---|---|
 | Everybody | yes, and may report a stop. Also My activity | no | no, only of their own devices | no | the own ones, and those that their groups decide | the own one | no | no |
-| `pharos-security` | the same | yes, each with a reason | yes | yes | the same, and those for the group `security` | the company | no | yes, tests and decides, but makes no change |
-| `pharos-admin` | the same | no | yes | no | like everybody | the company | only what is kept | yes, makes changes, and decides about those of others |
+| `pharos-security` | the same | yes, each with a reason | yes, and the connections to vendor clouds | yes | the same, and those for the group `security` | the company | no | yes, tests and decides, but makes no change |
+| `pharos-admin` | the same | no | yes, and the connections to vendor clouds | no | like everybody | the company | only what is kept | yes, makes changes, and decides about those of others |
 | `pharos-privacy` | the same | no | no, only of their own devices | no | like everybody | the company | yes, with the access log | no |
 
 A quiet line under the title always says what is shown: "Your own sessions" or "All sessions of Acme".
 
-**Text from an agent is hostile until it is shown.** Prompts, commands, paths, names, the notes of reports, incidents and requests to delete, evidence, places on the data map, names in the access log, and the targets and reasons of requests and stops, and the titles, words, texts, notes and answers of policies and their changes are plain text everywhere. Signs that change the direction of text or cannot be seen are shown as a visible code, such as `U+202E`, so that an address cannot look like another one. Many in a row are one code with their number. Nothing in them becomes a link.
+**Text from an agent is hostile until it is shown.** Prompts, commands, paths, names, the notes of reports, incidents and requests to delete, evidence, places on the data map, names in the access log, names of tools and servers in the cloud of a vendor and problems of its history, and the targets and reasons of requests and stops, and the titles, words, texts, notes and answers of policies and their changes are plain text everywhere. Signs that change the direction of text or cannot be seen are shown as a visible code, such as `U+202E`, so that an address cannot look like another one. Many in a row are one code with their number. Nothing in them becomes a link.
 
 ## 10. Quality bar
 

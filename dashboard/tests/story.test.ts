@@ -1,11 +1,23 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { byType, byWeight, entries, manyWords, reasonsOf, sentence } from "@/story";
+import type { Step } from "@/server/api";
+import {
+  allImported,
+  byType,
+  byWeight,
+  entries,
+  manyWords,
+  placeOf,
+  reasonsOf,
+  sentence,
+} from "@/story";
 import {
   agentName,
+  canReport,
   FEWER_CHECKS,
   HELD_BACK,
   REASONS,
+  resultWords,
   STOP_ID,
   STOPPED_BY_TEAM,
   stateOf,
@@ -231,6 +243,66 @@ describe("the reasons", () => {
   });
 });
 
+describe("a session in the cloud of a vendor", () => {
+  const late = (more: Partial<Step> = {}) =>
+    step("action", { decision: null, reason_code: null, imported: true, ...more });
+  const beside = () => step("action", { result: "stopped" }); // allowed, and did not run
+
+  it("makes no claim about what was read afterwards", () => {
+    const only = [
+      step("prompt", { imported: true }),
+      late(),
+      late({ result: "unknown" }),
+      late({ result: null }),
+    ];
+    expect(allImported(only)).toBe(true);
+    expect(say(story(only), "Priya")).toBe(
+      "Priya asked Claude Code for something. It did 1 thing. Nothing says how 2 more actions went.",
+    );
+    expect(resultWords(only[2] as Step)).toBe("Nothing says how it went");
+    expect(allImported([...only, step("action")])).toBe(false);
+    expect(allImported([])).toBe(false);
+    expect(say(story([...only, step("action")]), "Priya")).toContain("No stop is recorded.");
+  });
+
+  it("does not put what was read afterwards together with what was checked", () => {
+    const steps = [step("action"), step("action"), late(), late(), late()];
+    expect(entries(steps, {}).map((one) => one.steps.length)).toEqual([1, 1, 3]);
+  });
+
+  it("says that one stopped call stopped the others of its answer", () => {
+    const steps = [step("prompt"), stopped({ action_id: "a" }), beside(), beside()];
+    expect(say(story(steps), "Priya")).toBe(
+      "Priya asked Claude Code for something. Pharos stopped 1 action. 2 more actions did not run because of that.",
+    );
+    const other = { ...beside(), action_id: "b" };
+    expect([resultWords(other), stateOf(other), canReport(other)]).toEqual([
+      "Did not run",
+      "quiet",
+      false,
+    ]);
+    expect(reasonsOf(other, POLICIES).map((one) => one.id)).toEqual(["with_others"]);
+    expect(canReport(steps[1] as Step)).toBe(true);
+  });
+
+  it("has names for the apps", () => {
+    expect(["claude_ai", "cowork", "office", "unknown"].map(agentName)).toEqual([
+      "claude.ai",
+      "Claude Cowork",
+      "Claude for Microsoft 365",
+      "an unknown app",
+    ]);
+  });
+
+  it("believes the server about the place, and not the name of the app", () => {
+    const { session } = story([]);
+    const cloudApp = { ...session, agent: "claude_ai" };
+    expect(placeOf(story([], { in_cloud: true }))).toBe("cloud"); // Claude Code
+    expect(placeOf(story([], { in_cloud: false, session: cloudApp }))).toBe("computer");
+    expect(placeOf(story([], { session: cloudApp }))).toBeNull(); // an older server
+  });
+});
+
 describe("the words", () => {
   it("say what an agent wanted when it was stopped", () => {
     expect(titleOf(stopped(), "You")).toBe("Wanted to run a command");
@@ -240,7 +312,7 @@ describe("the words", () => {
   });
 
   it("do not break with names that nobody knows", () => {
-    expect(agentName("something_new")).toBe("something_new");
+    expect(agentName("something_new")).toBe("something new");
     expect(agentName("constructor")).toBe("constructor");
     expect(toolWords("toString").did).toBe("Used a tool");
     expect(titleOf(step("action", { tool: null }), "You")).toBe("Used a tool");

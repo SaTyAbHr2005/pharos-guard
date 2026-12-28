@@ -60,8 +60,9 @@ export function StopSwitch({
             {session
               ? "Nothing more runs in this session, reading too."
               : `${agent} does nothing more for ${own ? "you" : plain(name)}, not even reading.`}{" "}
-            It takes up to 15 seconds, or longer when the computer is offline. A command that runs
-            already goes on.
+            It takes up to 15 seconds, or longer when the computer is offline. In the cloud of a
+            vendor it counts from the next message or tool call. A command that runs already goes
+            on.
           </p>
           {own && (
             <p>

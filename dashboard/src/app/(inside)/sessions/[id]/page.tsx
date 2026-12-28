@@ -13,7 +13,7 @@ import {
 } from "@/server/api";
 import { open } from "@/server/cookies";
 import { one, zone } from "@/server/person";
-import { entries, sentence, stoppedByTeam } from "@/story";
+import { allImported, entries, placeOf, sentence, stoppedByTeam } from "@/story";
 import { plain } from "@/text";
 import { clock, exact, length, weekday } from "@/time";
 import { Hostile } from "@/ui/hostile";
@@ -22,7 +22,17 @@ import { Rhythm } from "@/ui/rhythm";
 import { Sentence } from "@/ui/sentence";
 import large from "@/ui/sentence.module.css";
 import { StoryEntry } from "@/ui/story-entry";
-import { agentName, canReport, count, labelName, resultWords, stateOf, titleOf } from "@/words";
+import {
+  AFTERWARDS,
+  agentName,
+  canReport,
+  count,
+  labelName,
+  resultWords,
+  stateOf,
+  stoppedWithOthers,
+  titleOf,
+} from "@/words";
 import { StopSwitch } from "../../stops/switch";
 import css from "./page.module.css";
 import { ReasonForm } from "./reason";
@@ -54,8 +64,12 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
   const { session, steps } = story;
   const own = session.user.id === me.value.user.id;
   const who = own ? "You" : session.user.name;
+  const late = allImported(steps);
+  const place = placeOf(story);
   const strokes = steps.map((step) => {
-    const words = [titleOf(step, who), resultWords(step)].filter(Boolean).join(". ");
+    const words = [titleOf(step, who), resultWords(step), !late && step.imported && AFTERWARDS]
+      .filter(Boolean)
+      .join(". ");
     return { state: stateOf(step), words: `${plain(words)}, ${clock(step.at, zoneName)}` };
   });
   // Only for an own stop: nobody reports for somebody else.
@@ -75,6 +89,7 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
   // Who may see the request is decided by the API. Others cannot open this story at all.
   const after = (step: Step) => (
     <>
+      {(place === "cloud" || steps.some(stoppedWithOthers)) && <InCloud step={step} />}
       {step.approval_id && (
         <p className="small">
           <Link href={`/approvals/${encodeURIComponent(step.approval_id)}`} prefetch={false}>
@@ -113,6 +128,21 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
             <p>Nothing more runs in it. Ask the security team. Only they can let it go on.</p>
           </div>
         )}
+        {late && (
+          <div className={css.late}>
+            <p>
+              <strong>
+                {story.truncated || cursor ? "This part" : "This session"} was read afterwards from
+                the records of the vendor.
+              </strong>{" "}
+              Nobody could stop anything in it.
+            </p>
+            <p>
+              The same conversation can also be here as another session, with what Pharos decided
+              while it went on.
+            </p>
+          </div>
+        )}
         {stops?.ok && (
           <section className={css.switches} aria-label="Stop it">
             {[
@@ -142,7 +172,8 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
         {steps.length > 1 && <Rhythm strokes={strokes} />}
         {story.events_missing > 0 && (
           <p className={css.gap}>
-            {count(story.events_missing, "event")} of this computer{" "}
+            {count(story.events_missing, "event")} of{" "}
+            {place === "cloud" ? "this person in the cloud" : `this ${place ?? "device"}`}{" "}
             {story.events_missing === 1 ? "is" : "are"} missing between the first and the last step,
             or still on the way. They may belong to this session or to another one at the same time.
           </p>
@@ -157,6 +188,7 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
               zone={zoneName}
               policies={story.policies}
               started={session.started_at}
+              mixed={!late}
               after={after}
             />
           ))}
@@ -170,12 +202,32 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
         )}
       </div>
 
-      <Facts story={story} zoneName={zoneName} />
+      <Facts story={story} place={place} zoneName={zoneName} />
     </article>
   );
 }
 
-function Facts({ story, zoneName }: { story: Story; zoneName: string }) {
+/** What is different in the cloud of a vendor when something was stopped. */
+function InCloud({ step }: { step: Step }) {
+  if (step.decision !== "deny") return null;
+  if (step.kind === "prompt") {
+    return (
+      <p className="small">
+        The app sends the whole conversation each time. So this is stopped again with each new
+        message, until the person edits it or starts a new conversation.
+      </p>
+    );
+  }
+  if (step.kind !== "action" || step.result !== "stopped") return null;
+  return (
+    <p className="small">
+      The app runs all tool calls of an answer or none. So no other one of this answer ran.
+    </p>
+  );
+}
+
+function Facts(given: { story: Story; place: ReturnType<typeof placeOf>; zoneName: string }) {
+  const { story, place, zoneName } = given;
   const { session } = story;
   const used = new Set(story.steps.flatMap((step) => step.policy_ids));
   const policies = Object.entries(story.policies).filter(
@@ -222,12 +274,24 @@ function Facts({ story, zoneName }: { story: Story; zoneName: string }) {
             ))}
           </>
         )}
-        <dt>{session.device_ids.length === 1 ? "Computer" : "Computers"}</dt>
-        {session.device_ids.map((device) => (
-          <dd key={device} className={css.id}>
-            {device}
-          </dd>
-        ))}
+        {place === "cloud" ? (
+          <>
+            <dt>Device</dt>
+            <dd>In the cloud of the vendor</dd>
+          </>
+        ) : (
+          <>
+            <dt>
+              {place ? "Computer" : "Device"}
+              {session.device_ids.length === 1 ? "" : "s"}
+            </dt>
+            {session.device_ids.map((device) => (
+              <dd key={device} className={css.id}>
+                {device}
+              </dd>
+            ))}
+          </>
+        )}
       </dl>
     </aside>
   );

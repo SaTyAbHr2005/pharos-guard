@@ -8,6 +8,7 @@ import {
   evidenceWords,
   historyWords,
   incidentProblem,
+  isUnchecked,
   RESULTS,
   sessionsOf,
   statusWords,
@@ -52,6 +53,13 @@ const STOP = "stp_01MAH2YB2WMTB8V4HKF3WM3TB9";
 const PRIYA = { id: "usr_01MAH2YAZDHSNH30P2FYN1FW2C", name: "Priya Test" };
 const SAM = { id: "usr_01MAH2YAZDHSNH30P2FYN1FW2D", name: "Sam Test" };
 const REASON = "Looking at the alert";
+
+it("knows an incident about a vendor that did not ask", () => {
+  expect(isUnchecked("gap.vendor_unchecked")).toBe(true);
+  expect(isUnchecked("gap.vendor_unchecked@1")).toBe(true);
+  expect(isUnchecked("gap.vendor_unchecked_twice")).toBe(false);
+  expect(isUnchecked("gap.events_lost@1")).toBe(false);
+});
 
 let made = 0;
 const tried = (more: Partial<IncidentStep> = {}): IncidentStep => ({

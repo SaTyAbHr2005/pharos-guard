@@ -100,7 +100,8 @@ export default async function StopsPage() {
                   for you.
                 </strong>{" "}
                 The agent does nothing more, not even reading. It takes up to 15 seconds, or longer
-                when a computer is offline. Commands that run already go on.
+                when a computer is offline. In the cloud of a vendor it counts from the next message
+                or tool call. Commands that run already go on.
               </p>
             }
             agents={agents.map((id) => ({ id, name: plain(agentName(id)) }))}

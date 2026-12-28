@@ -66,6 +66,8 @@ export interface Step {
   degraded: boolean;
   duration_ms: number | null;
   labels_added: string[];
+  /** Read afterwards from the records of a vendor. It has no decision */
+  imported?: boolean;
 }
 
 export interface PolicyWords {
@@ -174,7 +176,8 @@ export interface IncidentSummary {
 }
 
 export interface IncidentList {
-  incidents: IncidentSummary[];
+  /** A rule is its ID and its version, such as gap.events_lost@1 */
+  incidents: (IncidentSummary & { rules: string[] })[];
   /** How many are not closed */
   open: number;
   next_cursor: string | null;
@@ -271,6 +274,8 @@ export interface Story {
   /** The reports of the reader, by the ID of the action */
   reports: Record<string, OwnReport>;
   events_missing: number;
+  /** It came from the cloud of a vendor and not from a computer. An older server does not say it */
+  in_cloud?: boolean;
   truncated: boolean;
   next_cursor: string | null;
 }
@@ -290,6 +295,19 @@ export interface Agents {
     devices: Record<Level, number>;
     last_seen_at: string | null;
   }[];
+}
+
+/** How the connection to the cloud of a vendor is doing. */
+export interface Vendor {
+  /** The ID of the connector */
+  vendor: string;
+  last_request_at: string | null;
+  last_verdict_ms: number | null;
+  today: { requests: number; denied: number; refused: number; unknown_types: number };
+  /** Tools without a line in mcp_tools. Strangers chose these names */
+  tools_unknown: { server: string; tool: string; count: number }[];
+  /** Null when it is off */
+  history: { last_run_at: string | null; problem: string | null; events: number } | null;
 }
 
 /** Which agents touched which kinds of data, and where data went. It names no person. */
@@ -655,6 +673,7 @@ export const getMe = cache(() => get<Me>("/me"));
 export const getOverview = (days: number, zone: string) =>
   get<Overview>("/overview", { days, zone });
 export const getAgents = () => get<Agents>("/agents");
+export const getVendors = () => get<{ vendors: Vendor[] }>("/vendors");
 export const getSessions = (query: Query) => get<SessionList>("/sessions", query);
 export const getStory = (id: string, query: Query, reason?: string) =>
   get<Story>(`/sessions/${encodeURIComponent(id)}`, query, reason);

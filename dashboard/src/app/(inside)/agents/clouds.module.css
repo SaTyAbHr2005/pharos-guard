@@ -1,0 +1,150 @@
+.clouds,
+.cloud {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  overflow-wrap: anywhere;
+}
+.clouds {
+  padding-top: 2rem;
+  border-top: 1px solid var(--hair);
+}
+.cloud h3 {
+  font-size: 1.125rem;
+  line-height: 1.45;
+}
+.cloud h4 {
+  margin: 0 0 0.35rem;
+  font-size: 1rem;
+  font-weight: 650;
+}
+.state {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  font-weight: 650;
+}
+.state svg {
+  flex: none;
+  margin-top: 0.15rem;
+}
+.state[data-state="asked"] {
+  color: var(--asked);
+}
+.numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 2.5rem;
+}
+.numbers dt {
+  color: var(--ink-quiet);
+  font-size: 0.875rem;
+}
+.numbers dd {
+  font-family: var(--font-title), sans-serif;
+  font-stretch: 112%;
+  font-weight: 600;
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+.wrong {
+  display: grid;
+  gap: 0.5rem;
+}
+.wrong li {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 6px;
+  background: var(--asked-bg);
+}
+.cloud code {
+  font-family: var(--font-code), monospace;
+  font-size: 0.875rem;
+}
+.words {
+  margin: 0.75rem 0;
+}
+.words summary,
+.more > summary {
+  padding: 0.5rem 0;
+  cursor: pointer;
+}
+.words dl {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+}
+.words dl div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+}
+.words dt {
+  flex: 0 0 11rem;
+  max-width: 100%;
+}
+.tools {
+  border-top: 1px solid var(--hair);
+}
+.tools li {
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--hair);
+}
+.tools summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 1rem;
+  align-items: baseline;
+  cursor: pointer;
+}
+.tools summary:hover .name {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.tools details > p {
+  margin-top: 0.5rem;
+}
+.name {
+  font-weight: 600;
+}
+/* The summary is a grid, so the sign that it opens is drawn here. */
+.name::before {
+  content: "";
+  display: inline-block;
+  margin-right: 0.5rem;
+  border-block: 0.3rem solid transparent;
+  border-left: 0.4rem solid var(--ink-quiet);
+}
+.tools details[open] > summary .name::before {
+  transform: rotate(90deg);
+}
+.server {
+  grid-column: 1 / -1;
+  padding-left: 0.9rem;
+}
+.cloud .code {
+  display: block;
+  margin-top: 0.5rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 6px;
+  background: var(--sunken);
+  line-height: 1.57;
+  user-select: all;
+}
+.copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin-top: 0.5rem;
+}
+@media (max-width: 639px) {
+  .tools summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tools summary > .name ~ * {
+    padding-left: 0.9rem;
+  }
+}

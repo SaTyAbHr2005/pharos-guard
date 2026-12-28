@@ -180,9 +180,7 @@ function Facts(given: { approval: Approval; me: Me; own: boolean; zoneName: stri
         <div>
           <dt>Tool</dt>
           <dd>
-            <Hostile>
-              {tool.mcp_server ? `${tool.name} of ${agentName(tool.mcp_server)}` : tool.name}
-            </Hostile>
+            <Hostile>{tool.mcp_server ? `${tool.name} of ${tool.mcp_server}` : tool.name}</Hostile>
           </dd>
         </div>
       )}

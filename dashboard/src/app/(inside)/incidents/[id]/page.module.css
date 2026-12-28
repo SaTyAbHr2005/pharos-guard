@@ -47,6 +47,12 @@
 .rules p + p {
   margin-top: 0.1rem;
 }
+.next {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.4rem;
+  list-style: decimal;
+}
 .times {
   columns: 9rem;
   margin-top: 0.25rem;

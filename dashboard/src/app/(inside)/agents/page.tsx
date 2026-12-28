@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import { getAgents, type Level } from "@/server/api";
+import { getAgents, getMe, getVendors, type Level } from "@/server/api";
 import { zone } from "@/server/person";
 import { exact, weekday } from "@/time";
 import { Command, Message, Problem } from "@/ui/message";
 import { Sign } from "@/ui/signs";
 import { agentName, count, LEVELS } from "@/words";
+import { Clouds } from "./clouds";
 import css from "./page.module.css";
 
 export const metadata: Metadata = { title: "Agents" };
@@ -12,9 +13,12 @@ export const metadata: Metadata = { title: "Agents" };
 const ORDER: Level[] = ["protected", "partly_protected", "monitor_only"];
 
 export default async function AgentsPage() {
-  const [found, zoneName] = await Promise.all([getAgents(), zone()]);
+  const [found, me, zoneName] = await Promise.all([getAgents(), getMe(), zone()]);
   if (!found.ok) return <Problem status={found.status} again="/agents" />;
   const { connectors, scope } = found.value;
+  const may =
+    me.ok && me.value.roles.some((role) => role === "pharos-admin" || role === "pharos-security");
+  const clouds = may ? await getVendors() : null;
   return (
     <div className={css.page}>
       <header>
@@ -32,12 +36,13 @@ export default async function AgentsPage() {
       )}
       <ul className={css.list}>
         {connectors.map(({ connector, devices, last_seen_at }) => {
+          const inCloud = connector === "claude_enterprise";
           const total = ORDER.reduce((sum, level) => sum + devices[level], 0);
           return (
             <li key={connector}>
               <h2>{agentName(connector)}</h2>
               <p className="small quiet">
-                {count(total, "computer")}
+                {inCloud ? "In the cloud of the vendor" : count(total, "computer")}
                 {last_seen_at && (
                   <>
                     , last heard{" "}
@@ -57,7 +62,9 @@ export default async function AgentsPage() {
                   <div key={level} data-level={level}>
                     <dt>
                       <Sign of={level} /> {LEVELS[level].name}
-                      <span className="quiet"> · {count(devices[level], "computer")}</span>
+                      {!inCloud && (
+                        <span className="quiet"> · {count(devices[level], "computer")}</span>
+                      )}
                     </dt>
                     <dd>{LEVELS[level].means}</dd>
                   </div>
@@ -67,6 +74,7 @@ export default async function AgentsPage() {
           );
         })}
       </ul>
+      {clouds && <Clouds found={clouds} zoneName={zoneName} />}
     </div>
   );
 }

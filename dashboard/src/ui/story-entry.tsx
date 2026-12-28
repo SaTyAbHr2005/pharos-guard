@@ -4,7 +4,7 @@ import { byType, byWeight, type Entry, hasName, manyWords, reasonsOf } from "@/s
 import { short, start } from "@/text";
 import { clock, exact } from "@/time";
 import {
-  agentName,
+  AFTERWARDS,
   count,
   effectWords,
   happened,
@@ -25,13 +25,15 @@ interface Given {
   zone: string;
   policies: Record<string, PolicyWords>;
   started: string;
+  /** Say it at each step that was read afterwards, because others were not */
+  mixed: boolean;
   /** What the page adds at the end of a step */
   after: (step: Step) => ReactNode;
 }
 
 /** One line of the story. A group of normal actions is one line too. */
 export function StoryEntry(given: Given) {
-  const { entry, zone } = given;
+  const { entry, zone, mixed } = given;
   const [step] = entry.steps;
   if (!step) return null;
   const last = entry.first + entry.steps.length - 1;
@@ -48,6 +50,7 @@ export function StoryEntry(given: Given) {
             {manyWords(entry)}
             <Vendor step={step} />
           </span>
+          {mixed && step.imported && <Result state="quiet">{AFTERWARDS}</Result>}
           <Peek>{entry.steps.map((one) => one.preview ?? "").join("  ")}</Peek>
         </summary>
         <ul className={css.group}>
@@ -64,12 +67,14 @@ export function StoryEntry(given: Given) {
   );
 }
 
-function OneStep({ step, at, who, zone, policies, after }: Given & { step: Step; at: number }) {
+function OneStep(given: Given & { step: Step; at: number }) {
+  const { step, at, who, zone, policies, after, mixed } = given;
   const state = stateOf(step);
   const reasons = reasonsOf(step, policies);
   const talk = step.kind === "prompt" || step.kind === "answer";
   const edge = step.kind === "started" || step.kind === "ended";
   const result = resultWords(step);
+  const late = mixed && step.imported;
   const head = (
     <>
       <span className={css.title}>
@@ -84,6 +89,7 @@ function OneStep({ step, at, who, zone, policies, after }: Given & { step: Step;
       </span>
       {!talk && !edge && step.preview && <Peek>{step.preview}</Peek>}
       {result && <Result state={state}>{result}</Result>}
+      {late && <Result state="quiet">{AFTERWARDS}</Result>}
     </>
   );
   // What needs attention is open from the start, and so are the words of people.
@@ -102,7 +108,10 @@ function OneStep({ step, at, who, zone, policies, after }: Given & { step: Step;
         <Sign of={state} />
       </span>
       {edge ? (
-        <p className={`${css.body} quiet`}>{titleOf(step, who)}</p>
+        <p className={`${css.body} quiet`}>
+          {titleOf(step, who)}
+          {late && `. ${AFTERWARDS}`}
+        </p>
       ) : talk ? (
         <div className={css.body}>
           <p className={css.head}>{head}</p>
@@ -158,7 +167,7 @@ function Vendor({ step }: { step: Step }) {
   return (
     <span className="quiet">
       {" "}
-      <Hostile>{mcp_server ? `${name} of ${agentName(mcp_server)}` : name}</Hostile>
+      <Hostile>{mcp_server ? `${name} of ${mcp_server}` : name}</Hostile>
     </span>
   );
 }

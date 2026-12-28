@@ -39,7 +39,7 @@ export async function changeStop(_: Changed | null, form: FormData): Promise<Cha
   if (sent.ok) {
     return done(
       made
-        ? "It is stopped. It takes up to 15 seconds until the computer knows it."
+        ? "It is stopped. A computer knows it after up to 15 seconds."
         : "It can go on as soon as the computer knows it.",
     );
   }

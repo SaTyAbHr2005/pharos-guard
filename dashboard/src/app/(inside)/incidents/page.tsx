@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { statusWords } from "@/incident";
-import { getIncidents, getMe, getStops, type IncidentSummary } from "@/server/api";
+import { isUnchecked, statusWords } from "@/incident";
+import { getIncidents, getMe, getStops, type IncidentList } from "@/server/api";
 import { one, zone } from "@/server/person";
 import { clock, day, exact } from "@/time";
 import { Hostile } from "@/ui/hostile";
@@ -109,7 +109,11 @@ export default async function IncidentsPage({ searchParams }: PageProps<"/incide
 }
 
 /** One incident. The whole line opens it. */
-function Line(given: { incident: IncidentSummary; reader: string; zoneName: string }) {
+function Line(given: {
+  incident: IncidentList["incidents"][number];
+  reader: string;
+  zoneName: string;
+}) {
   const { incident, reader, zoneName } = given;
   const { incident_id, title, severity, person, owner, sessions, events, first_at } = incident;
   return (
@@ -124,7 +128,15 @@ function Line(given: { incident: IncidentSummary; reader: string; zoneName: stri
         </Link>
       </p>
       <p className="small">
-        <Hostile>{person ? (person.id === reader ? "You" : person.name) : "A computer"}</Hostile>
+        <Hostile>
+          {incident.rules.every(isUnchecked)
+            ? "A connection to a vendor cloud"
+            : person
+              ? person.id === reader
+                ? "You"
+                : person.name
+              : "A computer"}
+        </Hostile>
         <span className="quiet">
           {" · "}
           {sessions > 0 && `${count(sessions, "session")}, `}

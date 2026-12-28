@@ -6,6 +6,7 @@ import {
   didWords,
   evidenceWords,
   historyWords,
+  isUnchecked,
   sessionsOf,
   statusWords,
   stepTitle,
@@ -57,6 +58,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
   const own = person?.id === reader;
   const who = own ? "You" : (person?.name ?? "The person");
   const shared = { incident, who, own, zoneName };
+  const unchecked = rules.every((rule) => isUnchecked(rule.id));
   // The page of the stops knows all of them, also those from other places.
   const all = stops.ok ? stops.value : incident.stops;
   return (
@@ -98,7 +100,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
                 {person ? (
                   <Hostile>{own ? "You" : person.name}</Hostile>
                 ) : (
-                  "Nobody. It is about a computer"
+                  `Nobody. It is about a ${unchecked ? "connection to a vendor cloud" : "computer"}`
                 )}
               </dd>
             </div>
@@ -146,8 +148,29 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
           </ul>
         </section>
 
-        <Course {...shared} />
-        <Evidence {...shared} />
+        {unchecked && (
+          <section>
+            <h2>What to do now</h2>
+            <ol className={css.next}>
+              <li>
+                <Link href="/agents#clouds" prefetch={false}>
+                  Look at the connection
+                </Link>
+                . It says when the vendor asked last, and what went wrong.
+              </li>
+              <li>
+                Look at the setting for failures in the settings of the hook at the vendor. With
+                “allow”, requests go on without a check while Pharos does not answer. Pharos cannot
+                see this choice.
+              </li>
+              <li>
+                If somebody changed or stopped the hook, ask the admins of the vendor account.
+              </li>
+            </ol>
+          </section>
+        )}
+        {(incident.steps.length > 0 || !unchecked) && <Course {...shared} />}
+        {(incident.evidence.length > 0 || !unchecked) && <Evidence {...shared} />}
       </div>
 
       <div className={css.side}>

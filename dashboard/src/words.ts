@@ -15,10 +15,20 @@ const AGENTS: Record<string, string> = {
   openai_agents: "OpenAI Agents SDK",
   browser: "AI chat websites",
 };
+/** Apps that the cloud of a vendor asks about. An app says its name itself. */
+const CLOUD_APPS: Record<string, string> = {
+  claude_ai: "claude.ai",
+  cowork: "Claude Cowork",
+  claude_tag: "Claude Tag",
+  claude_in_chrome: "Claude in Chrome",
+  office: "Claude for Microsoft 365",
+  unknown: "an unknown app",
+};
+const NAMES = { ...AGENTS, ...CLOUD_APPS };
 
-/** The name of an agent or a connector. An unknown one keeps its own name. */
+/** The name of an agent or a connector. An unknown one keeps its own name, with spaces. */
 export const agentName = (id: string): string =>
-  (Object.hasOwn(AGENTS, id) ? AGENTS[id] : id) ?? id;
+  (Object.hasOwn(NAMES, id) ? NAMES[id] : undefined) ?? id.replaceAll("_", " ");
 
 const LABELS: Record<string, string> = {
   confidential: "Confidential data",
@@ -63,6 +73,10 @@ const SOMETHING = TOOLS.other as ToolWords;
 export const toolWords = (kind: string | undefined): ToolWords =>
   (kind && Object.hasOwn(TOOLS, kind) ? TOOLS[kind] : undefined) ?? SOMETHING;
 
+/** A tool call that was fine. The app did not run it, because another one of its answer was stopped. */
+export const stoppedWithOthers = (step: Step): boolean =>
+  step.kind === "action" && step.result === "stopped" && step.decision === "allow";
+
 /** What a step looks like. Everything that is not special is "quiet". */
 export type State = "quiet" | "stopped" | "asked" | "confirmed" | "failed" | "talk";
 
@@ -70,6 +84,7 @@ export function stateOf(step: Step): State {
   if (step.answer === "held_back") return "stopped";
   if (step.answer === "cleaned") return "asked";
   if (step.reason_code === "approved" && step.result === "ran") return "confirmed";
+  if (stoppedWithOthers(step)) return "quiet";
   if (step.kind !== "action") {
     // A message can be stopped too, for example when it holds a password.
     if (step.decision === "deny") return "stopped";
@@ -98,7 +113,13 @@ const RESULTS: Record<Result, string | null> = {
   unknown: "Allowed. Nothing says how it went",
 };
 
+/** What was read from the records of a vendor. */
+export const AFTERWARDS = "Read afterwards. Nobody could stop it";
+
 export function resultWords(step: Step): string | null {
+  if (stoppedWithOthers(step)) return "Did not run";
+  // Pharos did not allow it. It only read about it.
+  if (step.imported && step.kind === "action" && !happened(step)) return "Nothing says how it went";
   if (step.kind === "prompt" && step.decision === "deny") return "Stopped";
   if (step.answer === "held_back") return "Ran. The agent did not get the answer";
   if (step.answer === "cleaned") return "Ran. The answer was cleaned";
@@ -233,6 +254,13 @@ export const FEWER_CHECKS = {
   next: "If you see this again, tell the person who manages Pharos.",
 };
 
+/** Why a tool call did not run that no policy stops. */
+export const WITH_OTHERS = {
+  what: "This tool call did not run.",
+  why: "Pharos stopped another one of the same answer, and the app runs all of them or none.",
+  next: "Look at the one that was stopped. Without it, the agent can try the others again.",
+};
+
 /** Why an action ran that a policy stops. */
 export const APPROVED = {
   what: "An approval allowed this action.",
@@ -245,7 +273,7 @@ export const APPROVED = {
  * its answer was held back. The API decides in the end.
  */
 export function canReport(step: Step): boolean {
-  if (step.action_id === null) return false;
+  if (step.action_id === null || stoppedWithOthers(step)) return false;
   if (step.kind === "prompt") return step.decision === "deny";
   return (
     step.kind === "action" &&
