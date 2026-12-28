@@ -1461,7 +1461,7 @@ The answers 401, 404, 409, 413, 422 and 503 have no content but `{ "title", "sta
 |---|---|
 | `prompt`: a new `text` of a `user` | A message, `prompt_submitted`. New `attachment` blocks are part of it: their text is read as well, and `file_name` is a mention |
 | `prompt`: a new `tool_result` | The answer of a tool, `action_finished`. A deny keeps it from Claude |
-| `prompt`: a new `tool_use` | Nothing to decide, because it has run. Its effects give labels to the session |
+| `prompt`: a new `tool_use` | Nothing to decide, because it has run. Its effects give labels to the session. These parts come without `tool_info`, so the names of Claude Code count here too, but only to add labels |
 | `tool_call` | One action, `action_decided`, for each `tool_use`. **When one is denied, none runs** |
 | `file` | A message with one mention, the name of the file. Its label comes from `path_labels`, from `sensitivity_labels` and from its text, when it was sent and is a text |
 
@@ -1476,8 +1476,8 @@ The answers 401, 404, 409, 413, 422 and 503 have no content but `{ "title", "sta
 | `tool_info` | `kind` and names |
 |---|---|
 | `type` `third_party` | `mcp_tool`. The server is the host of `origin` when `verified_origin` is true, otherwise `unverified:` and `toolset_name` |
-| `tool_type` in the list of connectors, section 7 | The kind for exactly this type: search, fetch, shell, file, code or browser |
-| `type` `client` | The tools of Claude Code by name, and `mcp__<server>__<tool>` with `unverified:` before the server |
+| `tool_type` in the list of connectors, section 7 | The kind for exactly this type: search, fetch or shell. Every other type has an unknown effect, because the vendor does not say what one call does |
+| `type` `client` | The tools of Claude Code that Pharos can inspect, by name, and `mcp__<server>__<tool>` with `unverified:` before the server. A tool that Claude Code calls harmless, such as `TodoWrite`, is `claude:unknown` here, because a name alone proves nothing (D-079) |
 | Everything else | `mcp_tool` of the server `claude:application`, `claude:platform` or `claude:unknown`. The company can say in `mcp_tools` what it does. Until then its effect is unknown |
 
 **The person.** `actor.id` stands for one account. When exactly one person of the company has this email address, it is this person, with the groups from the company's login. Otherwise Pharos makes a person of its own, with the groups that the vendor names. Without `actor.id`, everything belongs to one person per company that is called "Unknown". Each person gets one device of the kind `vendor` for this connector, which has no key and can never sign in. It is not among the devices of `GET /me/activity`. `GET /sessions/{id}` has `in_cloud`, true when the session came from such a device. A step that was read afterwards has `imported: true`. A call that Pharos allowed but that did not run because another one was denied has `decision` `allow` and `result` `stopped`.
@@ -1510,7 +1510,7 @@ The answers 401, 404, 409, 413, 422 and 503 have no content but `{ "title", "sta
 |---|---|---|
 | `POST /v1/claude-enterprise/history` | `{ "tenant_id", "session": { "id", "surface" }, "person": { "user_id", "device_id", "groups" }, "messages" }`: at most 1,000 messages, each `{ "id", "role", "created_at", "content" }` in the shape of a chat of the Compliance API | `{ "events" }` without `device_sequence` |
 
-**Requests of `pharos-decision` to the API**, with a token of its own (`PHAROS_VENDOR_TOKEN`). They are not for devices or people, and the reverse proxy must not pass them on.
+**Requests of `pharos-decision` to the API**, with a token of its own (`PHAROS_VENDOR_TOKEN`). They are not for devices or people. **They are outside of `/api/v1`, like the health checks,** so a reverse proxy that passes on only `/api/v1` keeps them inside.
 
 | Endpoint | Takes | Answers |
 |---|---|---|
