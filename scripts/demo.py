@@ -4,16 +4,20 @@ Run it while "py -3.11 scripts/dev.py serve" runs. The events are made up, and
 they arrive in the same way as those of a real computer: enrolled and signed.
 Only one of them holds an answer of the agent, because no connector records
 answers yet.
+Two sessions come from a pretend vendor cloud: one that pharos-decision checked, and one that was
+read afterwards from its records. They need the policies of "scripts/dev.py publish".
 The store worker makes the incidents from these events by itself, with its own rules.
 It prints the IDs of the sessions, requests for approval and incidents as JSON, which the
 browser tests use.
 """
 
+import asyncio
 import hashlib
 import importlib.util
 import json
 import secrets
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -34,6 +38,15 @@ def helpers():
 
 live = helpers()
 new_id = live.new_id
+
+sys.path.insert(0, str(ROOT / "testbed/src"))
+from pharos_testbed import vendor_cloud as vendor  # noqa: E402
+
+from pharos_server.bundles import Engine  # noqa: E402
+from pharos_server.compliance import Records  # noqa: E402
+from pharos_server.database import Database  # noqa: E402
+from pharos_server.queue import Queue  # noqa: E402
+from pharos_server.workers.vendor_history import Source, Worker  # noqa: E402
 
 BASH = {"kind": "shell", "name": "Bash", "mcp_server": None}
 READ = {"kind": "file_read", "name": "Read", "mcp_server": None}
@@ -457,6 +470,93 @@ def level(device, connector: str, name: str) -> None:
     device.send([device.event("connector_changed", details=details)]).raise_for_status()
 
 
+def cloud_session(company: str, person) -> str:
+    """Talk to the pretend claude.ai, which asks pharos-decision each time."""
+    dev = live.dev
+    known = json.loads(dev.VENDORS.read_text(encoding="utf-8"))[company]["claude_enterprise"]
+    address = f"http://127.0.0.1:{dev.VENDOR_PORT}/claude-enterprise/{company}"
+    cloud = vendor.Cloud(known["signing_secrets"][0], address, known["organization"])
+
+    def ask(request) -> None:
+        if cloud.send(request).action is None:
+            raise SystemExit("pharos-decision does not answer the cloud. Run dev.py publish")
+
+    begin = live.now(-1)
+    talk = vendor.Conversation(person)
+    ask(cloud.prompt(talk.says("Which customers wrote to us last week?")))
+    crm = {
+        "type": "third_party",
+        "toolset_name": "crm",
+        "origin": "https://mcp.crm.example.com",
+        "verified_origin": True,
+    }
+    use = vendor.call("find_customer", {"week": 51}, **crm)
+    ask(cloud.tool_call(talk.calls(use)))
+    ask(cloud.prompt(talk.result(use, "Three customers wrote.")))
+    made_up = "ghp_" + "a1B2c3D4e5F6" * 3
+    ask(cloud.prompt(talk.answers("Three of them.").says(f"Log in there with {made_up}")))
+    return begin
+
+
+def past_session(company: str, person) -> None:
+    """Let the pretend vendor remember a session, and read its records once."""
+    records = vendor.Records("sk-" + secrets.token_hex(20))
+    at = datetime.now(UTC) - timedelta(days=1)
+    use = vendor.used("search_files", {"query": "travel"})
+    records.add_session(
+        "remote",
+        person,
+        vendor.message("user", at, vendor.text("Find the rules for travel.")),
+        vendor.message("assistant", at + timedelta(seconds=9), use),
+        vendor.message(
+            "user", at + timedelta(seconds=11), vendor.returned(use, "travel-rules.pdf")
+        ),
+        updated_at=vendor.stamp(datetime.now(UTC)),
+    )
+    values = live.dev.environment("history")
+
+    async def read(address: str) -> None:
+        database = Database(values["PHAROS_DATABASE_URL"])
+        queue = Queue(
+            values["PHAROS_NATS_URL"], values["PHAROS_NATS_USER"], values["PHAROS_NATS_PASSWORD"]
+        )
+        engine = Engine("http://127.0.0.1:47616", values["PHAROS_DECISION_TOKEN"])
+        parts = {"chats": False, "local_sessions": False, "remote_sessions": True}
+        source = Source(key=records.key, days=29, **parts)
+        worker = Worker(
+            database, queue, engine, {company: source}, lambda key: Records(key, address)
+        )
+        await database.open()
+        try:
+            await worker.once(company)
+        finally:
+            await worker.close()
+            await engine.close()
+            await queue.close()
+            await database.close()
+
+    with records.serve() as address:
+        asyncio.run(read(address))
+
+
+def cloud(company: str, person) -> dict:
+    """Make both sessions of the vendor, and return their IDs."""
+    about = person.get("/api/v1/me/activity").raise_for_status().json()["person"]
+    account = vendor.Somebody("user_" + about["id"], about["email"], ("finance",))
+    begin = cloud_session(company, account)
+    past_session(company, account)
+
+    def newest(agent: str, **query):
+        listed = person.get("/api/v1/sessions", agent=agent, limit=1, **query)
+        found = listed.raise_for_status().json()["sessions"]
+        return found[0]["id"] if found else None
+
+    return {
+        "live": live.wait_for(lambda: newest("claude_ai", **{"from": begin})),
+        "imported": live.wait_for(lambda: newest("cowork_remote")),
+    }
+
+
 def main() -> int:
     """Send everything."""
     dev = live.dev
@@ -480,6 +580,7 @@ def main() -> int:
         "leos": salaries(leo),
         "approvals": waiting(priya),
         "team_stop": team_stop(priya),
+        "cloud": cloud(company, people["priya"]),
     }
     # One to work on, and one about the person of the security team who looks at it.
     leaks = {"open": leak(priya), "own": leak(sam)}
