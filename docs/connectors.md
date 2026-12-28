@@ -540,12 +540,14 @@ The names and inputs of the tools of each app are **not** part of the format. Ty
 |---|---|
 | `GET /activities` | Newest first. `limit` up to 5,000, `activity_types[]`, `created_at.gte` and so on. `before_id` = the last `first_id` gives what is newer. `has_more` says when to stop. Ready after about a minute, and the same one can come twice |
 | `GET /apps/chats` | With `order_by=updated_at` the oldest change first. `after_id` = the last `last_id`. A chat comes again when it has changed. `deleted_at` means that there is no content |
-| `GET /apps/chats/{id}/messages` | The chat and `chat_messages`: `id`, `role`, `created_at`, `content` with `text`, `tool_use` (`id`, `name`, `input`) and `tool_result` (`tool_use_id`), and `files` with `filename` |
+| `GET /apps/chats/{id}/messages` | The chat and `chat_messages`: `id`, `role`, `created_at`, `content` with `text`, `tool_use` (`id`, `name`, `input`) and `tool_result` (`tool_use_id`), and `files` with `filename`. A chat has `user` with `id` and `email_address`, or null. `limit` up to 1,000, `after_id` and `has_more`. `input` of a `tool_use` is a text with JSON |
 | `GET /apps/sessions/local` | Newest first, `limit` up to 500, `updated_at.gte`, `page` = `next_page` until it is null. A session has `id`, `user.id`, `user.email_address`, `product_surface`, `created_at`, `updated_at` |
-| `GET /apps/sessions/local/{id}/messages` | `data` with `id`, `role`, `created_at`, `provenance` and `content`. Here `input` of a `tool_use` is a **text** with JSON, and not JSON at all when `truncated` is true. `tool_result` has `name`, `is_error` and a list of texts. `page` tokens end after 24 hours |
+| `GET /apps/sessions/local/{id}/messages` | `data` with `id`, `role`, `created_at`, `provenance` and `content`. Here `input` of a `tool_use` is a **text** with JSON, and not JSON at all when `truncated` is true. `tool_result` has `name`, `is_error` and a list of texts. `page` tokens end after 24 hours. `provenance.type` can be `content_unavailable` or `synthetic_marker`: a note of the vendor and no message. With `client_asserted`, nobody has checked who wrote it |
 | `GET /apps/sessions/remote`, `.../remote/{id}/messages` | Sessions in the vendor's cloud. `user` is null for a session of an agent. `order_by=updated_at` and `updated_at.gte` find new activity, and each run has to start 2 hours before the last one |
 | Limit | 600 requests a minute for the whole company, shared by all its keys. A 429 has `retry-after` |
 | Again or not | 429, 502, 503, 504 and 529 later. 500 only when `x-should-retry` is not `false`. 400, 401, 403 and 404 never |
+| Cut | Each input and each text of an answer of a tool ends after 10,000 bytes, in a chat after 10,000 characters. `tool_use_input_max_bytes` and `tool_result_max_bytes` = -1 give up to about 1 MiB. For a chat the names end with `_max_chars`, and -1 has no limit. A cut block has `truncated` |
+| How far back | For remote sessions, the first `updated_at.gte` has to be in the last 30 days |
 | Left out | Hidden reasoning, pictures, system prompts, content that the company's retention removed |
 
 Activities that say something about the hook. All have `id`, `created_at`, `actor` and `surface`:
