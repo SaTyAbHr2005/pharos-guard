@@ -71,10 +71,14 @@ The last column says which module adds each command. A command exists only when 
 | The model that looks for orders | `py -3.11 scripts/get_model.py` once (270 MB). The server tests need it | M16 |
 | How good this model is, and four others | `py -3.11 server/evals/injection.py get <folder>`, then `score <folder> horizon seen`. An attacker who may ask: `py -3.11 server/evals/injection_adaptive.py server/models/orders`. The [results](benchmarks/orders.md) | M16 |
 | Dashboard, its words and its sign-in | `npm test` in `dashboard/` | M10 |
-| Dashboard in a real browser, wide and 360 px, light and dark, with axe | While `dev.py serve` runs: `npm run build`, then `npm run browser` in `dashboard/`. It takes about 40 seconds. On Windows it uses the installed Edge | M10 |
+| Dashboard in a real browser, wide and 360 px, light and dark, with axe | While `dev.py serve` runs: `npm run build`, then `npm run browser` in `dashboard/`. It takes about three minutes. On Windows it uses the installed Edge | M10 |
 | Incidents, stops, evidence and alerts with the real services | `py -3.11 -m pytest server/tests/live/test_incidents.py server/tests/live/test_live_stops.py server/tests/live/test_live_evidence.py server/tests/live/test_live_alerts.py -m live`, with Docker | M20 |
 | How many incidents each task of the pretend company makes | `py -3.11 -m pytest tests/test_incidents.py -s` in `testbed/`. About 45 seconds. It needs Go | M20 |
 | From an attack to one incident, its evidence and the stop | `py -3.11 -m pytest server/tests/live/test_edge.py -m live -k incident_from`, with Docker and Go | M20 |
+| A pretend vendor cloud and the real services | `py -3.11 -m pytest server/tests/live/test_live_vendors.py -m live`, with Docker and Go. About two minutes | M23 |
+| The listener for vendor clouds with a real PostgreSQL | `go test ./internal/cloud ./cmd/pharos-decision` in `guard/`. `PHAROS_TEST_POSTGRES` names an own database with "test" in its name and a user that may make roles. Without it, these tests are skipped | M23 |
+| Its speed, and 64 MiB of tiny blocks | The same with `PHAROS_LOAD=1` and `-run 'TestLoad\|TestTinyBlocks' -v`. The [results](benchmarks/vendor-cloud.md) | M23 |
+| Strange requests of a vendor | `go test -run=NONE -fuzz=FuzzReadFrame -fuzztime=1m -fuzzminimizetime=10x ./internal/connectors/claudeenterprise` in `guard/` | M23 |
 | Every benchmark, compared with the published results | `py -3.11 scripts/measure.py`. About ten minutes. The [report](benchmarks/stage2.md) | M17 |
 | AgentDojo with a real server and all detectors | `py -3.11 scripts/dev.py up`, then `py -3.11 server/evals/agentdojo_with_server.py report.json`. About 20 minutes, with Docker | M17 |
 
