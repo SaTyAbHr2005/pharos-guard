@@ -1502,7 +1502,54 @@ The answers 401, 404, 409, 413, 422 and 503 have no content but `{ "title", "sta
 
 **History.** A worker reads the Compliance API for each company in `PHAROS_HISTORY_FILE`: `{ "<company ID>": { "claude_enterprise": { "key", "days", "chats", "local_sessions", "remote_sessions" } } }`. `days` (1 to 90) is how far the first run goes back, and the last three are true or false. **This key is in a file of its own, because the listener on the internet must never have it.** The worker sends conversations to `pharos-decision`, which turns them into events with `imported`. An event ID follows from the ID of the message, so reading twice changes nothing. **Who was deleted or forgotten does not come back:** a hash of the account stays in `vendor_gone` for 91 days, and nothing up to that moment is read again. Imported events open no incident and have no part in a test of a policy. The worker also reads the activities about the hook: a request that went through unchecked, or a stopped hook, opens the incident `gap.vendor_unchecked`.
 
-`GET /vendors` answers `{ "vendors": [{ "vendor", "last_request_at", "last_verdict_ms", "today": { "requests", "denied", "refused", "unknown_types" }, "tools_unknown": [{ "server", "tool", "count" }], "history": { "last_run_at", "problem", "events" } }] }`. `today` is the day in UTC. `history` is null when it was never on. After it was switched off, its last run stays there. `tools_unknown` has at most 50 names without a line in `mcp_tools`, so that an admin can add them.
+`GET /vendors` answers `{ "vendors": [{ "vendor", "last_request_at", "last_verdict_ms", "today": { "requests", "denied", "refused", "unknown_types", "late" }, "tools_unknown": [{ "server", "tool", "count" }], "history": { "last_run_at", "problem", "events" } }] }`. `today` is the day in UTC. `late` counts answers that came too late for the vendor. `history` is null when it was never on. After it was switched off, its last run stays there. `tools_unknown` has at most 50 names without a line in `mcp_tools`, so that an admin can add them.
+
+### Copilot Studio
+
+The agents of Copilot Studio ask the same listener before each tool (connectors, section 8). It has two more paths, `POST /copilot-studio/{company ID}/validate` and `POST /copilot-studio/{company ID}/analyze-tool-execution`. The parameter `api-version` is not checked.
+
+**What happens to a request, in this order**
+
+1. The company has to be in the vendor file, otherwise 404.
+2. **The token is checked before anything of the body is read**, otherwise 401: signature, issuer, tenant, audience, app, and the time with 5 minutes of tolerance. A token of a user is refused. When the keys of the vendor cannot be reached and none are known, it is 503.
+3. `validate` answers now. It is 503 when the company has no policies that can be used.
+4. **After a right token, there is no error any more.** A body that is too large (more than 16 MiB), cannot be read or lacks something is a block, because an error could let the tool run. Only without any policies it is 503.
+5. `agent.tenantId` has to be the tenant of the vendor file, otherwise it is a block.
+6. Everything else gets a verdict.
+
+**Time.** The vendor waits less than one second. Pharos works for at most 700 ms and then lets the risk rule of section 11 count. After 740 ms no verdict is stored any more. After 800 ms the listener answers with a block, whatever happens inside. An answer that was sent more than 900 ms after the request arrived is **late**, and nobody knows if the tool ran. It is counted, and opens the incident `gap.vendor_late`.
+
+**What is asked about**
+
+| Part of a request | Becomes |
+|---|---|
+| Messages with the role `user` in `chatHistory`, and `userMessage` when it is not one of them | A message, `prompt_submitted` |
+| Each answer in `previousToolOutputs` | `action_finished`. It belongs to the oldest open call of the same tool in the session |
+| The tool with `inputValues` | One action, `action_decided` |
+
+**When one part is denied, the tool does not run.** Pharos keeps a keyed hash of each message and answer of the last request that it let through. What has such a hash is not checked again (D-082). **The labels of messages and answers stay with the session also after a block**, because the model has read them already. `thought`, the messages of the agent and all descriptions are not stored and change nothing.
+
+**Names.** The `kind` is always `mcp_tool`. The server is `copilot:<environment ID>/<agent ID>`, and the tool is `<name> [<tool ID>]`. Only together do they say which tool it is, because anybody who builds an agent can choose a name. The company describes tools in `mcp_tools`. Without that, the effect is unknown.
+
+**The person** is `user.id` with `user.tenantId`. When somebody of the company's login has the same two (`oid` and `tid` in the token of the login), it is this person (D-083). Without a user, everything belongs to "Unknown". **The session** is this person and `conversationId` together.
+
+**The answer** to a block has `reasonCode` 1 (a policy), 2 (waits for an approval), 3 (a stop of the security team) or 4 (something did not work), the `reason` of at most 500 characters, and `diagnostics` with `{ "verdict_id" }`. An allow is only `{ "blockAction": false }`.
+
+**In the vendor file**
+
+```json
+{
+  "ten_01MAH2YAY8G7WRS80YJJNESXWN": {
+    "copilot_studio": {
+      "tenant": "11111111-1111-1111-1111-111111111111",
+      "audiences": ["https://pharos.example.com"],
+      "apps": ["22222222-2222-2222-2222-222222222222"]
+    }
+  }
+}
+```
+
+There are 1 to 3 audiences and 1 to 10 apps.
 
 **More requests to `pharos-decision`**
 
@@ -1789,6 +1836,7 @@ Every table has `tenant_id`, and every query filters on it. PostgreSQL and Click
 | `gap.bundle_rejected` | A device refused a policy bundle | `high` |
 | `gap.events_lost` | A device had to drop events | `medium` |
 | `gap.vendor_unchecked` | A vendor let a request through without an answer of Pharos, or stopped asking | `high` |
+| `gap.vendor_late` | An answer came too late, so a vendor may have run the tool without it | `high` |
 | `gap.connector_removed` | A connector was removed, or its protection level fell | `medium` |
 
 What belongs to a device and not to a session is grouped by device: while such an incident is open, the same rule for the same device is added to it. After it was closed, a new one is opened.
@@ -1813,7 +1861,7 @@ A rule is a JSON file in `server/src/pharos_server/workers/rules/`, named after 
 |---|---|
 | `effects`, `events` | It has one of these effects, or it is one of `prompt_submitted`, `session_started` and `session_ended`. One of the two is needed, or one of the next two |
 | `reason_codes`, `enforcement` | Its verdict has one of these reasons, or it was carried out in one of these ways (section 8) |
-| `device` | A device says this about itself: `bundle_rejected`, `events_lost` or `connector_removed`. `vendor_unchecked` is what a vendor says, see the worker for the history. It has nothing else beside `says`, and is the only step |
+| `device` | A device says this about itself: `bundle_rejected`, `events_lost` or `connector_removed`. `vendor_unchecked` is what a vendor says, see the worker for the history. `vendor_late` is what `pharos-decision` counted. It has nothing else beside `says`, and is the only step |
 | `targets`, `kinds` | The target of that effect fits a pattern such as `*.zip`, or has one of these kinds |
 | `labels` | The session has one of these labels, or the action reads something with one |
 | `brings` | This action itself reads something with one of these labels |

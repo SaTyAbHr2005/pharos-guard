@@ -93,6 +93,9 @@ To change a choice, add a new entry and mark the old one `Superseded by D-xxx`. 
 | [D-078](#d-078-only-what-was-let-through-is-not-looked-at-again) | Only what was let through is not looked at again | Default |
 | [D-079](#d-079-a-name-from-the-vendor-is-only-a-name) | A name from the vendor is only a name | Default |
 | [D-080](#d-080-history-is-marked-and-never-becomes-a-verdict) | History is marked and never becomes a verdict | Default |
+| [D-081](#d-081-an-answer-in-time-comes-before-a-complete-one) | An answer in time comes before a complete one | Default |
+| [D-082](#d-082-recent-messages-are-known-one-by-one) | Recent messages are known one by one | Default |
+| [D-083](#d-083-people-of-microsoft-are-joined-by-their-object-id) | People of Microsoft are joined by their object ID | Default |
 
 ---
 
@@ -996,6 +999,36 @@ Both are only in the memory of the edge. When it starts again, there are more qu
 **Meaning:** what the Compliance API gives is stored as events with `imported`. They are in the sessions of a person and in the data map. They open no incident and are not used to test policies.
 
 **Why:** nobody could stop these actions, so a verdict would be made up. The same conversation can also be there from the live checks (F-19), and would count twice.
+
+## D-081: An answer in time comes before a complete one
+
+**Date:** 29 December 2026
+
+**Meaning:** Copilot Studio waits less than a second, and then the tool can run. So each step inside Pharos has a share of 700 ms. What has no answer by then counts as not checked, and the risk rule decides. After 800 ms the listener answers with a block by itself. Answers that still come late are counted and open an incident.
+
+**Why:** a perfect answer after one second is worth nothing, because the vendor has already gone on.
+
+**Cost:** when detectors or the database are slow, harmless tools are blocked. A company that sees this often has to give Pharos more power, and not more time.
+
+## D-082: Recent messages are known one by one
+
+**Date:** 29 December 2026
+
+**Meaning:** Copilot Studio sends only the recent part of a conversation, so its beginning changes. The hashes of D-078 are about everything from the start and would never fit. Here, Pharos keeps a keyed hash for each message and each answer of a tool in the last request that was let through.
+
+**Why:** otherwise every request would look new, and the same message would be in the story many times.
+
+**Cost:** a message that comes back after it had left the recent part is checked and written down again.
+
+## D-083: People of Microsoft are joined by their object ID
+
+**Date:** 29 December 2026
+
+**Meaning:** the request names a user only by the object ID and the tenant in Entra. Pharos keeps `oid` and `tid` from the company's own login, when its tokens have them, and joins the two. Without them, the user is a person of its own with the ID as the name.
+
+**Why:** Microsoft warns about using an email address or a name for this, because both can change. The object ID never does.
+
+**Cost:** a company with another login service has to pass both claims on.
 
 ---
 

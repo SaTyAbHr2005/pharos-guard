@@ -68,7 +68,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M22 | [Policy editor, simulation and Stage 3 check](#m22-policy-editor-simulation-and-stage-3-check) | M21 | In progress |
 | **Stage 4** | **Enterprise reach** | | |
 | M23 | [Claude apps for Enterprise](#m23-claude-apps-for-enterprise) | M22 | Done 28 December 2026 |
-| M24 | [Copilot Studio](#m24-copilot-studio) | M23 | Not started |
+| M24 | [Copilot Studio](#m24-copilot-studio) | M23 | In progress |
 | M25 | [GitHub Copilot and Cursor](#m25-github-copilot-and-cursor) | M22 | Not started |
 | M26 | [ChatGPT Enterprise logs](#m26-chatgpt-enterprise-logs) | M22 | Not started |
 | M27 | [Agent libraries](#m27-agent-libraries) | M22 | Not started |
@@ -717,7 +717,7 @@ A connector tested only against a simulator must say so in the README.
 
 **Goal:** check tool calls planned by Copilot Studio agents.
 
-**Depends on:** M23. **Answer first:** Q-4, F-11. **Read first:** connectors section 8.
+**Depends on:** M23. **Answer first:** Q-4. **Read first:** connectors section 8.
 
 **Tasks**
 

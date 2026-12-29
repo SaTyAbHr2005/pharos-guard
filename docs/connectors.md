@@ -571,16 +571,57 @@ Activities that say something about the hook. All have `id`, `created_at`, `acto
 
 ## 8. Microsoft Copilot Studio
 
-**Source:** [security webhooks](https://learn.microsoft.com/en-us/microsoft-copilot-studio/external-security-webhooks-interface-developers)
+**Sources**, all read on 29 December 2026: [the interface](https://learn.microsoft.com/en-us/microsoft-copilot-studio/external-security-webhooks-interface-developers), [the setup](https://learn.microsoft.com/en-us/microsoft-copilot-studio/external-security-provider) (marked as a preview), [claims of a token](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference), [checking a token](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens), [checking its claims](https://learn.microsoft.com/en-us/entra/identity-platform/claims-validation), and the public key service itself. Everything here is **Verified** and nothing is Tested, because there was no account (Q-4). The connector ID is `copilot_studio`.
+
+### What the vendor does
 
 | Topic | Fact |
 |---|---|
-| Endpoints we provide | `POST /validate` and `POST /analyze-tool-execution?api-version=2025-05-01` |
-| Request | `plannerContext`, `toolDefinition`, `inputValues`, `conversationMetadata` |
-| Answer | `blockAction`, with optional `reasonCode`, `reason` and `diagnostics` |
-| Time limit | Under 1 second. **A late answer counts as allow** |
-| Login | Microsoft Entra bearer token |
-| Unclear | The page uses both `previousToolsOutputs` and `previousToolOutputs` (F-11) |
+| Asks | Each time the agent wants to run a tool. Only agents with generative orchestration ask. Classic agents never do |
+| Endpoints we provide | `POST {base}/validate` when an admin saves the setup, and `POST {base}/analyze-tool-execution`. Both have `?api-version=2025-05-01`. A new version must not be refused |
+| Headers | `Authorization: Bearer`, and `x-ms-correlation-id`, a GUID to follow a request |
+| Time limit | Less than 1,000 ms |
+| No answer in time, or an error | The admin chooses under "Set error behavior". The first choice is **allow** |
+| After a block | The agent stops at once and tells the user that the message is blocked. If the user sees `reason` is not written there (F-22) |
+| Set up | For each environment by hand. There is no setting for the whole company, so a new environment is not covered |
+
+**Answer:** HTTP 200 with `blockAction` (true or false), and when wanted `reasonCode` (a whole number of our own), `reason` (a text) and `diagnostics` (a text that holds JSON). `/validate` answers `{ "isSuccessful": true, "status": "OK" }`. An error is another HTTP status with `errorCode`, `message`, `httpStatus` and `diagnostics`.
+
+**The request**
+
+| Field | Fact |
+|---|---|
+| `plannerContext.userMessage` | The message that started this. Required |
+| `plannerContext.thought` | Why the agent chose the tool |
+| `plannerContext.chatHistory` | **Recent** messages: `id`, `role` such as `user` and `assistant`, `content`, `timestamp` |
+| `plannerContext.previousToolOutputs` | **Recent** answers of tools: `toolId`, `toolName`, `outputs`, `timestamp`. An output has `name`, `description`, `type`, `value`. The table of the page calls the list `previousToolsOutputs`, and the example has `outputs` as one object and not as a list. **Pharos reads both names and both forms** |
+| `toolDefinition` | `id`, `type` such as `PrebuiltToolDefinition`, `name`, `description`, `inputParameters`, `outputParameters`. The person who builds the agent writes the name and the description |
+| `inputValues` | An object with the input |
+| `conversationMetadata` | `agent` (`id`, `tenantId`, `environmentId`, `version`, `isPublished`), `user` (`id` is the object ID in Entra, `tenantId`; both can be missing), `trigger`, `conversationId`, `planId`, `planStepId`, `parentAgentComponentId` |
+
+There is no signature over the body and no ID that counts only once. TLS and the token are all.
+
+### The token
+
+Microsoft Entra gives it to an app that the company registers itself. The app has no secret, only a federated credential that names our address.
+
+| Check | Fact |
+|---|---|
+| Signature | RS256, with a key from `https://login.microsoftonline.com/{tenant}/discovery/v2.0/keys`, chosen by `kid`. A key has an `issuer`, which has to fit, with `{tenantid}` replaced by the tenant. Keys change, and once in 24 hours is a good time to look |
+| `iss` | `https://login.microsoftonline.com/{tenant}/v2.0` in version 2.0 and `https://sts.windows.net/{tenant}/` in version 1.0. Both were read from the public metadata |
+| `tid` | The tenant |
+| `aud` | Version 2.0: the client ID of our API. Version 1.0: that or its URI. The page asks for the base URL without a path as the scope, such as `https://pharos.example.com` |
+| `azp` or `appid` | The app that asks, in version 2.0 or 1.0. The company says which one may |
+| `idtyp`, `scp` | `idtyp` is `app` for an app that acts by itself, when the token has it. `scp` is only in a token of a user |
+| `exp`, `nbf` | When it counts |
+
+Which version comes and which of these claims it has was not seen (F-21).
+
+### Pharos design
+
+- The base address is `https://<server>/copilot-studio/<company ID>`. See [contracts.md](contracts.md#copilot-studio).
+- **Abilities:** `can_block_tool_call`, `sees_tool_result` and `user_cannot_disable` are `yes`. `can_block_prompt`, `can_rewrite_tool_call`, `can_ask_user`, `can_rewrite_tool_result` and `covers_all_tools` are `no`. `sees_prompt` is `yes`, but only when a tool follows. `strict_on_failure` is `unknown`, because the admin chooses it at the vendor. So the level is `partly_protected`.
+- The messages and answers of tools have reached the model before Pharos sees them. A block keeps the agent from acting on them.
 
 ---
 
@@ -638,7 +679,6 @@ Answer each one before the code that needs it. Then update the section above, ch
 
 | ID | Question | How to find out | Needed by |
 |---|---|---|---|
-| F-11 | Copilot Studio: `previousToolsOutputs` or `previousToolOutputs`? | Read the sample code or capture a real request | M24 |
 | F-12 | Claude Code: do managed hooks also run with `--bare` and `--safe-mode`, in the desktop app and in VS Code? Can a person without admin rights avoid them? | Install once as an administrator and try each | A level of `protected` |
 | F-13 | Codex: does the system-wide `hooks.json` run without a question, and can a person without admin rights avoid it? | Install once as an administrator and try | A level above `partly_protected` cannot be reached for Codex, so only the facts |
 | F-14 | Windows: does the entry in the Run key start the edge at a real sign-in, does the window close, and does Windows 11 delay it? | `pharos-edge autostart on` on a test machine, sign out and in, `pharos-edge status` | Saying in the README that it works |
@@ -648,6 +688,8 @@ Answer each one before the code that needs it. Then update the section above, ch
 | F-18 | Teams: what does a workflow answer, and does the card look right? | [chat.md](chat.md) with a work account of Microsoft 365 | The same |
 | F-19 | Claude apps for Enterprise: is the `session_id` of a request the ID of the chat or session in the Compliance API? | Compare one conversation in both, with a real account | Joining a live session with its history. Until then they are two |
 | F-20 | Claude apps for Enterprise: which `tool_name`, `tool_info` and inputs do claude.ai and Cowork really send? | A real account in shadow mode, and the names in the dashboard | Effects for these tools without a line in the settings |
+| F-21 | Copilot Studio: is the token of version 1.0 or 2.0, and does it have `idtyp`? | A real environment, and the log of the listener, which says why a token was refused | A shorter list of what is accepted |
+| F-22 | Copilot Studio: does the user see `reason`? | A real environment and a blocked tool | Promising that people read why something was stopped |
 
 ## 13. Chat services
 
