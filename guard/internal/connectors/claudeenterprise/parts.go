@@ -15,20 +15,6 @@ import (
 // size. What comes after them is put together into one part.
 const maxParts = 50_000
 
-// Part is one piece of a conversation. The input of a tool is a piece of the
-// request itself, so nobody may change it.
-type Part struct {
-	Hash     [16]byte        // of everything that Pharos reads from the block, and of its role
-	Role     string          // user or assistant
-	Kind     string          // text, attachment, tool_use, tool_result, file or ignored
-	Text     string          // the text, the answer of a tool, or the text of a file
-	FileName string          // of an attachment or a file
-	Tool     *contracts.Tool // of a call and of an answer
-	IsError  *bool
-	Label    string   // of a file: "" none, "found", "unread" or "not_applicable"
-	LabelIDs []string // of a file, in small letters
-}
-
 // The fields of a block. In the history a call has "name", and in a live request
 // "tool_name".
 var (

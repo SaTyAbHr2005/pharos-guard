@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/clouds"
 )
 
 // MaxBody is the most that the vendor sends.
@@ -17,27 +19,12 @@ const (
 	maxProduct = 64
 )
 
-// Person is who asks, as the vendor says it. ID is "" when nobody is named.
-type Person struct {
-	ID, Email   string
-	Groups      []string
-	GroupsKnown bool
-}
-
-// Frame is one request of the vendor.
-type Frame struct {
-	Kind         string // prompt, tool_call, file or unknown
-	RequestID    string
-	Organization string // the company at the vendor, or ""
-	Person       Person
-	Product      string // from source.application, with small letters, digits and _
-	Client       string // mobile, desktop, web, cli, ide or ""
-	// IsTest says that the app calls itself config-test. An app says this about
-	// itself, so a test is checked like every other request.
-	IsTest    bool
-	SessionID string // "" when nobody named one
-	Parts     []Part // in order. For a tool_call only the calls, and at least one
-}
+// These are the same for every vendor.
+type (
+	Person = clouds.Person
+	Frame  = clouds.Frame
+	Part   = clouds.Part
+)
 
 var (
 	frameFields  = []string{"type", "request_id", "tenant_id", "actor", "source", "session_id", "file"}
