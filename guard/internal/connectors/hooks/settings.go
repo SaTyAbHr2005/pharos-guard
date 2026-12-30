@@ -25,6 +25,7 @@ const MaxSettings = 2 << 20
 
 var (
 	errOff      = errors.New("the settings of the agent switch all hooks off. Remove that first")
+	errForeign  = errors.New("the file with the hooks of Pharos also holds others, or belongs to somebody else. Move those to another file first. Nothing was changed")
 	errSettings = errors.New("the settings of the agent are not valid JSON, or too large, so Pharos does not touch them")
 	// ErrInstalled means that there is nothing to do.
 	ErrInstalled = errors.New("the connector is already installed")
@@ -40,6 +41,62 @@ type Layout struct {
 	// Program returns the program that a hook starts. It is empty when the hook
 	// was not made by Pharos.
 	Program func(Handler) string
+	// Whole replaces all of that for an agent that reads a file of Pharos alone.
+	Whole *Whole
+}
+
+// Whole is a settings file that holds nothing but the hooks of Pharos.
+type Whole struct {
+	Text func(program string) ([]byte, error)
+	// Program returns the program of Pharos that this text starts, or nothing, and
+	// whether nobody added another hook.
+	Program func(text []byte) (program string, alone bool)
+}
+
+func (w *Whole) install(path, program string) (Record, error) {
+	before, exists, err := ReadSettings(path)
+	if err != nil {
+		return Record{}, err
+	}
+	if len(bytes.TrimSpace(before)) > 0 {
+		if program, alone := w.Program(before); program == "" || !alone {
+			return Record{}, errForeign
+		}
+		return Record{}, ErrInstalled
+	}
+	text, err := w.Text(program)
+	if err != nil {
+		return Record{}, err
+	}
+	return Record{Path: path, SHA256: sum(text), Created: !exists}, Replace(path, before, text, 0o600)
+}
+
+func (w *Whole) uninstall(path string) error {
+	text, exists, err := ReadSettings(path)
+	if err != nil {
+		return err
+	}
+	program, alone := w.Program(text)
+	switch {
+	case !exists || program == "":
+		return ErrNotInstalled
+	case !alone:
+		return errForeign
+	}
+	return os.Remove(path)
+}
+
+func (w *Whole) installed(path string) (program string, all bool) {
+	text, exists, err := ReadSettings(path)
+	if err != nil || !exists {
+		return "", false
+	}
+	program, _ = w.Program(text)
+	want, err := w.Text(program)
+	if program == "" || err != nil || !bytes.Equal(text, want) {
+		return "", false
+	}
+	return program, true
 }
 
 // Event is one moment at which the agent asks. Where something can still be
@@ -106,6 +163,9 @@ type Record struct {
 
 // Install adds the hooks to a settings file. Every other setting stays as it is.
 func (l Layout) Install(path, program string) (Record, error) {
+	if l.Whole != nil {
+		return l.Whole.install(path, program)
+	}
 	before, exists, err := ReadSettings(path)
 	if err != nil {
 		return Record{}, err
@@ -138,6 +198,9 @@ func (l Layout) Install(path, program string) (Record, error) {
 // Uninstall takes the hooks out again. When nobody changed the file since then,
 // it becomes exactly what it was. Otherwise only the hooks of Pharos disappear.
 func (l Layout) Uninstall(path string, record *Record) error {
+	if l.Whole != nil {
+		return l.Whole.uninstall(path)
+	}
 	now, exists, err := ReadSettings(path)
 	if err != nil {
 		return err
@@ -179,6 +242,9 @@ func (l Layout) Uninstall(path string, record *Record) error {
 // Installed says whether a settings file holds every hook of Pharos, and which
 // program they start.
 func (l Layout) Installed(path string) (program string, all bool) {
+	if l.Whole != nil {
+		return l.Whole.installed(path)
+	}
 	text, exists, err := ReadSettings(path)
 	if err != nil || !exists || checkSettings(text) != nil {
 		return "", false
