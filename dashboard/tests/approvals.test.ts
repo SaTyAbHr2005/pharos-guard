@@ -252,8 +252,12 @@ describe("deciding", () => {
 
   const closed = (decisions: Approval["decisions"]) => {
     answers(409);
-    answers(200, { user: SAM, company: { id: "ten_x", name: "Acme" }, roles: [] });
-    answers(200, request({ status: "approved", decisions }));
+    // Both are asked for at the same time, so either can come first.
+    const me = { user: SAM, company: { id: "ten_x", name: "Acme" }, roles: [] };
+    const found = request({ status: "approved", decisions });
+    const look = async (address: URL) =>
+      Response.json(address.pathname.endsWith("/me") ? me : found);
+    api.mockImplementationOnce(look).mockImplementationOnce(look);
   };
 
   it("counts once when somebody presses twice", async () => {
