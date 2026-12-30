@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
@@ -304,6 +305,46 @@ func AddMissed(folder, session string) error {
 		return named(session, err)
 	}
 	return file.Close()
+}
+
+const agentsKept = 30 * 24 * time.Hour
+
+var plainID = regexp.MustCompile(`\A[A-Za-z0-9-]{8,64}\z`)
+
+// KeepMain remembers the main session of a sub-agent, for a vendor that says it only
+// when the sub-agent starts. The first answer counts. Both IDs are the vendor's.
+func KeepMain(folder, agent, session string) error {
+	if !filepath.IsAbs(folder) || !plainID.MatchString(agent) || !plainID.MatchString(session) {
+		return errors.New("the sub-agent cannot be remembered")
+	}
+	below := filepath.Join(folder, "agents")
+	for _, place := range []string{folder, below} {
+		if err := makeFolder(place); err != nil && !errors.Is(err, fs.ErrExist) {
+			return named(place, err)
+		}
+	}
+	old, err := os.ReadDir(below)
+	if err != nil {
+		return named(below, err)
+	}
+	for _, one := range old {
+		if info, err := one.Info(); err == nil && time.Since(info.ModTime()) > agentsKept {
+			_ = os.Remove(filepath.Join(below, one.Name())) // the next sub-agent tries again
+		}
+	}
+	return create(filepath.Join(below, agent), func(temporary string) error { return writeNew(temporary, []byte(session)) })
+}
+
+// MainOf returns what KeepMain has kept, or nothing.
+func MainOf(folder, agent string) string {
+	if !plainID.MatchString(agent) {
+		return ""
+	}
+	data, err := readPrivate(filepath.Join(folder, "agents", agent), 64)
+	if err != nil || !plainID.Match(data) {
+		return ""
+	}
+	return string(data)
 }
 
 // WasMissed says whether AddMissed was called for this session. When that
