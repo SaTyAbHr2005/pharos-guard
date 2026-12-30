@@ -91,12 +91,7 @@ func (o *office) open(t *testing.T) {
 func enrolled(t *testing.T) (machine, *office) {
 	t.Helper()
 	m := newMachine(t)
-	free, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := "http://" + free.Addr().String()
-	free.Close()
+	address := fmt.Sprintf("http://127.0.0.1:%d", freePort(t))
 	made, err := enrollAt(m.files.Folder, address)
 	if err != nil {
 		t.Fatal(err)

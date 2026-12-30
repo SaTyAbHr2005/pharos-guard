@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -60,12 +59,7 @@ func (m machine) withServers(t *testing.T) machine {
 		servers[name] = map[string]any{"command": os.Args[0], "env": map[string]string{asServer: name, serverLog: m.serverLog(name)}}
 		tools += fmt.Sprintf(`{"server":%q,"tool":"read","effects":["read"],"labels":[]},{"server":%q,"tool":"slow","effects":["read"],"labels":[]},`, name, name)
 	}
-	free, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := json.Marshal(map[string]any{"servers": servers, "http_port": free.Addr().(*net.TCPAddr).Port})
-	free.Close()
+	data, err := json.Marshal(map[string]any{"servers": servers, "http_port": freePort(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

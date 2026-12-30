@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -78,6 +79,25 @@ type machine struct {
 	files *local.Files
 }
 
+var lastPort atomic.Int32
+
+func init() { lastPort.Store(20000 + rand.Int32N(8000)) }
+
+// freePort returns a port that no other test gets. The system gives out ports from 32768 on by
+// itself, so a connection of another test cannot take this one before a program listens there.
+func freePort(t testing.TB) int {
+	t.Helper()
+	for range 1000 {
+		port := int(lastPort.Add(1))
+		if free, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+			free.Close()
+			return port
+		}
+	}
+	t.Fatal("no port is free")
+	return 0
+}
+
 func newMachine(t testing.TB) machine {
 	t.Helper()
 	home := t.TempDir()
@@ -85,12 +105,7 @@ func newMachine(t testing.TB) machine {
 	if _, err := local.Open(folder); err != nil {
 		t.Fatal(err)
 	}
-	free, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := free.Addr().(*net.TCPAddr).Port
-	free.Close()
+	port := freePort(t)
 	settings := filepath.Join(folder, "settings.json")
 	data, err := os.ReadFile(settings)
 	if err != nil {
@@ -130,7 +145,9 @@ func (m machine) run(t testing.TB, log io.Writer) *exec.Cmd {
 	line, err := bufio.NewReader(out).ReadString('\n')
 	late.Stop()
 	if err != nil || !strings.HasPrefix(line, "Pharos is running") {
-		t.Fatalf("the edge said %q, %v", line, err)
+		edge.Process.Kill()
+		edge.Wait() // it writes nothing more after this
+		t.Fatalf("the edge said %q, %v, and its log is: %v", line, err, log)
 	}
 	return edge
 }
