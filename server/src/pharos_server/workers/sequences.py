@@ -55,8 +55,12 @@ class Step(BaseModel):
     enforcement: tuple[Literal["enforced", "downgraded", "not_enforceable"], ...] = ()
     # What a device says about itself. It belongs to no session and to no action.
     # vendor_unchecked is what a vendor says. Only workers/vendor_history.py looks for it.
+    # vendor_late is what pharos-decision counted, see workers/vendor_late.py.
     device: tuple[
-        Literal["bundle_rejected", "events_lost", "connector_removed", "vendor_unchecked"], ...
+        Literal[
+            "bundle_rejected", "events_lost", "connector_removed", "vendor_unchecked", "vendor_late"
+        ],
+        ...,
     ] = ()
     result: Literal["ran", "stopped", "any"] = "ran"
     session: Literal["same", "other", "any"] = "same"  # compared with the step before

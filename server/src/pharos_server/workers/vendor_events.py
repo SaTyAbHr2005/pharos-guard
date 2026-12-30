@@ -19,6 +19,7 @@ from ..api.callers import write_time
 from ..contracts import MAX_MESSAGE_SIZE, ContractError, Event, from_value
 from ..database import Database
 from ..queue import Batch, Queue, QueueError
+from . import vendor_late
 
 _log = logging.getLogger("pharos.vendors")
 MOST_EVENTS = 500  # in one batch, as for a device
@@ -77,6 +78,7 @@ async def once(database: Database, queue: Queue) -> int:
     for tenant_id in await database.companies_with_vendor_work():
         try:
             moved += await _move(database, queue, tenant_id)
+            await vendor_late.tell(database, tenant_id)
         except (asyncpg.PostgresError, QueueError) as problem:  # the other companies go on
             problems.append(problem)
     if problems and not moved:

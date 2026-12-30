@@ -13,10 +13,10 @@ from .policies import Reader
 router = APIRouter()
 
 _MOST_TOOLS = 50
-_NUMBERS = ("requests", "denied", "refused", "unknown_types")
+_NUMBERS = ("requests", "denied", "refused", "unknown_types", "late")
 _VENDORS = """
 SELECT COALESCE(one.vendor, history.vendor) AS vendor, one.last_request_at, one.last_verdict_ms,
-    one.day, one.requests, one.denied, one.refused, one.unknown_types, one.tools_unknown,
+    one.day, one.requests, one.denied, one.refused, one.unknown_types, one.late, one.tools_unknown,
     history.vendor IS NOT NULL AS has_history, history.last_run_at, history.problem, history.events
 FROM (SELECT * FROM vendor_connections WHERE tenant_id = $1) AS one
 FULL JOIN (SELECT * FROM vendor_imports WHERE tenant_id = $1) AS history USING (vendor)

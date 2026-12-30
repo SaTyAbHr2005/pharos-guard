@@ -1,0 +1,15 @@
+{
+  "format": 2,
+  "id": "gap.vendor_late",
+  "version": 1,
+  "title": "Pharos answered a vendor too late",
+  "why": "The vendor waits only for a moment. After that it can run the tool without an answer, so nobody knows if a block still counted.",
+  "severity": "high",
+  "within_minutes": 1440,
+  "steps": [
+    {
+      "says": "An answer came after the vendor had stopped waiting",
+      "device": ["vendor_late"]
+    }
+  ]
+}

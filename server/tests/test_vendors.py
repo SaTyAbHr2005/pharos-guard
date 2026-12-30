@@ -32,7 +32,7 @@ from pharos_server.queue import QueueError
 from pharos_server.settings import Settings, SettingsError
 from pharos_server.signin import Device, NotSignedIn, Person, SignIn
 from pharos_server.story import build, exported
-from pharos_server.workers import sequences, vendor_events
+from pharos_server.workers import sequences, vendor_events, vendor_late
 from pharos_server.workers.store import summaries
 
 COMPANY, DEVICE, USER = new_id("ten"), new_id("dev"), new_id("usr")
@@ -117,6 +117,8 @@ class Table:
     async def fetch(self, query, *values):
         if query == vendor_events._NEXT:
             return self.rows[: vendor_events.MOST_EVENTS]
+        if query == vendor_late._NEW:
+            return []
         assert query == vendor_events._DEVICES
         return [{"device_id": DEVICE, "user_id": USER}] if DEVICE in values[1] else []
 
@@ -540,7 +542,7 @@ def test_how_the_connections_are_doing(pages):
     row = {
         "vendor": "claude_enterprise", "last_request_at": NOW, "last_verdict_ms": 12.5,
         "day": datetime.now(UTC).date(), "requests": 5, "denied": 1, "refused": 2,
-        "unknown_types": 3, "tools_unknown": json.dumps(tools), "has_history": True,
+        "unknown_types": 3, "late": 4, "tools_unknown": json.dumps(tools), "has_history": True,
         "last_run_at": NOW, "problem": None, "events": 7,
     }  # fmt: skip
     pages.outside.database = Company(row)
@@ -550,7 +552,7 @@ def test_how_the_connections_are_doing(pages):
         "vendor": "claude_enterprise",
         "last_request_at": "2026-12-28T10:00:00.000Z",
         "last_verdict_ms": 12.5,
-        "today": {"requests": 5, "denied": 1, "refused": 2, "unknown_types": 3},
+        "today": {"requests": 5, "denied": 1, "refused": 2, "unknown_types": 3, "late": 4},
         "history": {"last_run_at": "2026-12-28T10:00:00.000Z", "problem": None, "events": 7},
     }
     assert len(unknown) == 50 and unknown[:2] == [
@@ -703,6 +705,9 @@ def test_what_the_listener_may_do():
     tables = set(re.findall(r"CREATE TABLE (\w+)", text))
     ruled = set(re.findall(r"'(vendor_\w+)'", text.split("FOREACH")[1].split("LOOP")[0]))
     assert tables == ruled and len(tables) == 6
+    later = (MIGRATION.parent / "0014_vendor_steps.sql").read_text(encoding="utf-8")
+    assert "TO pharos_vendor;" not in later  # no table of it is open in another way
+    text += re.sub(r"--.*", "", later)
     for function in re.findall(r"CREATE FUNCTION .*?\$\$.*?\$\$;", text, re.S):
         assert "SECURITY DEFINER SET search_path = pg_catalog, pg_temp" in function
         name = re.match(r"CREATE FUNCTION (\w+)", function)[1]
