@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -106,6 +107,16 @@ func ran(t *testing.T, action contracts.Action, result any) contracts.Action {
 	action.ActionID, action.Checkpoint = newID(t, "act"), "post_tool_call"
 	action.Result = &contracts.Result{Value: text(result)}
 	return action
+}
+
+// settle waits until nobody looks for orders in a text any more.
+func (s setup) settle() {
+	s.orders.lock.Lock()
+	open := slices.Concat(slices.Collect(maps.Values(s.orders.open))...)
+	s.orders.lock.Unlock()
+	for _, done := range open {
+		<-done
+	}
 }
 
 func (s setup) decide(t *testing.T, action contracts.Action) contracts.Verdict {

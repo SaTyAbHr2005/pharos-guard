@@ -262,6 +262,7 @@ func TestDecidingAgainIsWhatTheEdgeDoes(t *testing.T) {
 			for set, s := range edges {
 				id := newID(t, "ses")
 				s.rules.Store(usual[set])
+				s.settle() // the step before can still ask the old ones
 				s.detectors = nil
 				for _, step := range c.before {
 					step(s, id) // with the built-in policies, so every edge knows the same
