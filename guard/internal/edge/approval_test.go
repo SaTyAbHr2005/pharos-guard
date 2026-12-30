@@ -687,6 +687,9 @@ func TestSummary(t *testing.T) {
 }
 
 func TestFilesOfAnAction(t *testing.T) {
+	limit := hashTime
+	hashTime = time.Minute // this is not about the time, and other tests can keep the disk busy
+	defer func() { hashTime = limit }()
 	s := start(t, nil)
 	folder := t.TempDir()
 	o := office{setup: s, folder: folder, session: newID(t, "ses")}
