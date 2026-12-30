@@ -1,0 +1,22 @@
+{
+  "captured": {
+    "version": "1.0.129",
+    "date": "2026-12-30",
+    "changed": "paths, times and IDs were replaced",
+    "model": "a stand-in, so the content of the calls was chosen by a test"
+  },
+  "message": {
+    "sessionId": "00000000-0000-4000-8000-000000000001",
+    "timestamp": 1798632865000,
+    "cwd": "C:\\work\\payroll",
+    "toolCallId": "call_a_1_0",
+    "toolName": "view",
+    "toolArgs": {
+      "path": "C:\\work\\payroll\\notes.txt"
+    },
+    "toolResult": {
+      "resultType": "success",
+      "textResultForLlm": "hello world\r\nsecond line\r\n"
+    }
+  }
+}

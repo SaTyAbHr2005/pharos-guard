@@ -1,0 +1,18 @@
+{
+  "captured": {
+    "version": "1.0.129",
+    "date": "2026-12-30",
+    "changed": "paths, times and IDs were replaced",
+    "model": "a stand-in, so the content of the calls was chosen by a test"
+  },
+  "message": {
+    "sessionId": "00000000-0000-4000-8000-000000000004",
+    "timestamp": 1798632865000,
+    "cwd": "C:\\work\\payroll",
+    "transcriptPath": "C:\\home\\.copilot\\session-state\\00000000-0000-4000-8000-000000000001\\events.jsonl",
+    "agentName": "general-purpose",
+    "agentId": "00000000-0000-4000-8000-000000000003",
+    "agentType": "general-purpose",
+    "parentAgentId": "00000000-0000-4000-8000-000000000002"
+  }
+}
