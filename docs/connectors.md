@@ -11,7 +11,7 @@ What each agent really lets an outside program see and stop. **Vendor field name
 | **Summary** | Seen only in a shortened copy of the page | No. Open the page first, then change the mark |
 | **Unknown** | The page does not say | No. Test it, then record the result |
 
-Everything below was read on **23 December 2026** and is **Verified** unless a line says otherwise. Sections 3 and 4 were read again on 24 December 2026. Sections 13 and 14 were read on 25 December 2026, and section 7 on 28 December 2026. Tested facts are only in sections 3 and 4 and in the LangChain part of section 11.
+Everything below was read on **23 December 2026** and is **Verified** unless a line says otherwise. Sections 3 and 4 were read again on 24 December 2026. Sections 13 and 14 were read on 25 December 2026, section 7 on 28 December 2026, and GitHub Copilot on 30 December 2026. Tested facts are only in sections 3 and 4 and in the LangChain part of section 11.
 
 Vendors change these formats often. Before starting a connector module, open its source page again and update this file first.
 
@@ -34,22 +34,22 @@ Vendors change these formats often. Before starting a connector module, open its
 
 Left out: Gemini CLI. Its own documentation says Antigravity CLI replaced it on 18 June 2026.
 
-### Abilities in Stage 1
+### Abilities of agents on a computer
 
-Every `yes` for `claude_code` and `codex` is Tested. The other columns come from the vendors' pages.
+Every `yes` for `claude_code`, `codex` and `github_copilot` is Tested, unless a fact is named. The other columns come from the vendors' pages.
 
-| Ability | `claude_code` | `codex` | `mcp_gateway` | `python_sdk` | `langchain` |
-|---|---|---|---|---|---|
-| `sees_prompt` | yes | yes | no | no | yes |
-| `can_block_prompt` | yes | yes | no | no | yes |
-| `can_block_tool_call` | yes | yes | yes | yes | yes |
-| `can_rewrite_tool_call` | yes | yes | yes | yes | yes |
-| `can_ask_user` | yes | no | no | no | yes, when the developer's program shows the question |
-| `sees_tool_result` | yes | yes | yes | yes | yes |
-| `can_rewrite_tool_result` | yes | no | yes | no, the value goes back to the developer's program | yes |
-| `covers_all_tools` | yes, from v2.1.332 | no | no, only MCP tools | no, only wrapped functions | no, see section 11 |
-| `strict_on_failure` | yes, with `onFailure`, from v2.1.295 | yes, with `onFailure`, from 0.173.0 | yes | yes | yes |
-| `user_cannot_disable` | no. Unknown when installed by an admin (F-12) | no. Unknown when installed by an admin (F-13) | no | no | no |
+| Ability | `claude_code` | `codex` | `mcp_gateway` | `python_sdk` | `langchain` | `github_copilot` |
+|---|---|---|---|---|---|---|
+| `sees_prompt` | yes | yes | no | no | yes | yes |
+| `can_block_prompt` | yes | yes | no | no | yes | yes |
+| `can_block_tool_call` | yes | yes | yes | yes | yes | yes |
+| `can_rewrite_tool_call` | yes | yes | yes | yes | yes | yes |
+| `can_ask_user` | yes | no | no | no | yes, when the developer's program shows the question | yes, F-24 |
+| `sees_tool_result` | yes | yes | yes | yes | yes | yes |
+| `can_rewrite_tool_result` | yes | no | yes | no, the value goes back to the developer's program | yes | yes |
+| `covers_all_tools` | yes, from v2.1.332 | no | no, only MCP tools | no, only wrapped functions | no, see section 11 | no |
+| `strict_on_failure` | yes, with `onFailure`, from v2.1.295 | yes, with `onFailure`, from 0.173.0 | yes | yes | yes | no, a hook that runs out of time lets the tool run |
+| `user_cannot_disable` | no. Unknown when installed by an admin (F-12) | no. Unknown when installed by an admin (F-13) | no | no | no | no. Unknown when installed by an admin (F-23) |
 
 ## 2. Rules for every connector
 
@@ -627,15 +627,127 @@ Which version comes and which of these claims it has was not seen (F-21).
 
 ## 9. GitHub Copilot and Cursor
 
-| Topic | GitHub Copilot | Cursor |
+### GitHub Copilot
+
+**Sources:** [hooks](https://docs.github.com/en/copilot/reference/hooks-configuration), [commands and tools](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference), [the settings folder](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference), [the change log](https://github.com/github/copilot-cli/blob/main/changelog.md) and [VS Code's page about hooks](https://code.visualstudio.com/docs/agent-customization/hooks). All read on 30 December 2026.
+
+**Tested** in this section means: seen with the real program, Copilot CLI 1.0.129 on Windows 11, on 30 December 2026. A stand-in took the place of the model, and `COPILOT_OFFLINE` was on. So there was no account and no real model. The captured messages are in `guard/internal/connectors/githubcopilot/testdata/`.
+
+**Which Copilot.** The connector is for Copilot CLI. GitHub says that agent sessions in VS Code with the "Copilot" harness read the same folder of hooks. That was not tried (F-24). VS Code's own "Local" sessions, code completion and Copilot in the cloud are not covered. The cloud reads only `.github/hooks/*.json` in the repository.
+
+#### Events Pharos uses
+
+| Copilot event | Pharos checkpoint | Can stop it? | Mark |
+|---|---|---|---|
+| `sessionStart` | `agent_startup` | No | Tested |
+| `userPromptSubmitted` | `input` | Yes, see below | Tested |
+| `preToolUse` | `pre_tool_call` | Yes | Tested |
+| `postToolUse`, also after a command with another exit code than 0 | `post_tool_call` | No. The result can be replaced | Tested |
+| `postToolUseFailure` | `post_tool_call` | No | Tested |
+| `sessionEnd` | `agent_shutdown` | No | Tested |
+| `subagentStart` | None. It only says to which session a sub-agent belongs | No | Tested. The page says that `general-purpose` does not send it, but it does |
+
+**The spelling of the event chooses the form of the message.** Names such as `preToolUse` give the fields below and the real name of a tool. Names such as `PreToolUse` give other fields and call PowerShell `Bash`. So Pharos uses the first ones.
+
+#### Input
+
+| Event | Fields |
+|---|---|
+| Every event | `sessionId`, `timestamp`, `cwd`. In a sub-agent also `agentId`, `agentType` and `parentAgentId` |
+| `sessionStart` | `source`: `startup`, `resume` or `new`. `initialPrompt` |
+| `userPromptSubmitted` | `prompt` |
+| `preToolUse` | `toolName`, `toolArgs`. `toolCallId` is not on the page (Tested) |
+| `postToolUse` | The same, and `toolResult` with `resultType` and `textResultForLlm` |
+| `postToolUseFailure` | The same, and `error` |
+| `sessionEnd` | `reason` |
+
+- **No field names the event** (Tested). Pharos tells them apart by the fields that only one of them has.
+- The version is only in the variable `COPILOT_CLI_BINARY_VERSION` of the hook (Tested, not on the page).
+- The result of a shell command ends with a line such as `<shellId: 0 completed with exit code 3>` (Tested).
+- A file that a message names with `@` is only listed, without its content (Tested). The model reads it with a tool.
+
+**Sessions (Tested).** A sub-agent has a `sessionId` of its own, equal to its `agentId`, and `parentAgentId` is who started it. For a sub-agent of the main agent, that is the main session. Sub-agents can start more of them, and then these fields do not name the main session. `subagentStart` does, at every depth: `transcriptPath` is a file in a folder with the ID of the main session. So Pharos remembers this for each sub-agent when it starts, and counts everything to the main session (D-085). A sub-agent whose start Pharos did not see counts to its parent, when that one has a folder in `session-state`. Otherwise its tools are stopped. `userPromptSubmitted` also comes for the task of a sub-agent. No person wrote it, so Pharos leaves it out.
+
+#### Tools
+
+| Copilot tool | `tool.kind` | Input |
 |---|---|---|
-| Source | [hooks](https://docs.github.com/en/copilot/reference/hooks-configuration) | [hooks](https://cursor.com/docs/hooks), which now redirects to docs.grok.com |
-| Stops a tool | `preToolUse` | `preToolUse`, `beforeShellExecution`, `beforeMCPExecution`, `beforeReadFile` |
-| Stops a prompt | No | `beforeSubmitPrompt`. Check the exact behaviour in M25 |
-| Rewrites input | Yes, `modifiedArgs` | Check in M25 |
-| On failure | Crash: stopped. Timeout or web error: allowed. **Summary** | Allowed, unless `failClosed` is true |
-| Admin install | CLI only: `/etc/github-copilot/policy.d/*.json` or `C:\ProgramData\GitHub\Copilot\policy.d\*.json` | `C:\ProgramData\Cursor\hooks.json` on Windows, or from the cloud on team plans |
-| Not covered | The cloud agent reads only `.github/hooks/*.json` in the repository | Check in M25 |
+| `powershell`, `bash` | `shell` | `command`, and more fields such as `mode` |
+| `view` | `file_read` | `path` |
+| `create`, `edit` | `file_write` | `path` |
+| `apply_patch`, for GPT models in place of the two above | `file_write` | The patch as plain text, in the same form as for Codex |
+| `grep` or `rg`, `glob` | `file_search` | `pattern`, `glob`, and `paths`: a text or a list |
+| `web_fetch` | `web_fetch` | `url`. The input was not seen, because it needs a network. Another form counts as unreadable |
+| `task`, `write_agent` | `sub_agent` | Their arguments. The calls of a sub-agent reach the hooks by themselves (Tested) |
+| `<server>-<tool>` | `mcp_tool` | The tool's arguments. Nothing says where the name of the server ends or who set it up. So the server is `unknown:`, and the tool keeps the whole name |
+| Anything else | `other` | As for Claude Code: a harmless list, and all others need approval |
+
+- The tools of Copilot itself have no `-` in their names, and an MCP tool always has one (Tested).
+- `sql` works on a small database of the session. It refuses `ATTACH`, `VACUUM INTO` and `load_extension`, and has no functions for files (Tested), so it cannot reach one. `session_store_sql` reads earlier conversations, so it is not on the harmless list.
+- `write_bash` and `write_powershell` type into a running program. They reach the hook and need approval.
+
+#### Output
+
+| Verdict | Answer to `preToolUse` | Mark |
+|---|---|---|
+| `allow` | Nothing. Copilot's own question still comes | Tested |
+| `allow` with a notice | A line with `type` set to `progress`. Sessions with `-p` do not show it | Tested |
+| `transform` | `modifiedArgs` alone. Copilot's own question still comes | Tested |
+| `deny` | `permissionDecision` set to `deny`, `permissionDecisionReason`, and exit code 2 | Tested |
+| `deny`, approver `self`, without an `approval_id` | `permissionDecision` set to `ask`. Where nobody can answer, it is a no: with `-p`, autopilot, `--yolo`, `COPILOT_ALLOW_ALL`, `--assisted-approval`, and next to a hook that allows everything | The no is Tested. The question itself is Verified (F-24) |
+
+- **A `progress` line next to a decision cancels the decision, and the tool runs** (Tested with `exec`, on one line or two, before or after it). The page calls this pattern safe. So Pharos prints it only when there is no decision.
+- **Exit code 2 denies whatever is printed**, and the printed reason still reaches the agent (Tested).
+- The person sees the reason as well. So a cleaned version is never in it, because the agent would get it too.
+- To block a message, send `decision` as `block` with a `reason` to `userPromptSubmitted`. The model then never gets it, also later in the same conversation (Tested). **GitHub's page says that this output is dropped, but the change log of 1.0.115 says that hooks block messages.** The text of a blocked message stays in Copilot's own files on the computer (Tested).
+- When several hooks change the input, the last one wins (Tested). So T-4 applies here too.
+
+#### When the hook fails
+
+| The `preToolUse` hook | The tool | Mark |
+|---|---|---|
+| cannot be started, or may not start because of `COPILOT_ALLOW_PROCESS_SPAWN` | Stopped | Tested |
+| ends with exit code 1 or 2 | Stopped | Tested |
+| **runs out of time** | **Runs**, after Copilot's own question. Also for hooks of an administrator | Tested |
+| **prints cut off JSON or other text** | **Runs**, the same | Tested |
+
+A failing hook never stops a message, also not with exit code 2. So Pharos prints a `block` as well when it cannot read a message, for example because it is too large. Pharos itself needs 5 seconds at most, and the limit in the file is 60. Only a computer that stands still for a minute gets there.
+
+#### Installing
+
+- `pharos-edge install github_copilot` writes a file of its own, `hooks/pharos.json` in `COPILOT_HOME` or in the folder `.copilot` of the home folder. No other file changes. When somebody adds another hook to this file, Pharos neither changes nor deletes it.
+- With `COPILOT_HOME`, the edge has to be started with the same value. Otherwise it does not know which folder to protect.
+- `exec` starts Pharos directly. No shell reads the path (Tested).
+- For everybody on a machine, `--scope managed` writes `pharos.json` into the folder below. Its place does not depend on the environment (Tested). Whether it works was not tried, because it needs administrator rights (F-23).
+
+| System | Folder |
+|---|---|
+| Windows | `C:\ProgramData\GitHub\Copilot\policy.d` |
+| Linux and macOS | `/etc/github-copilot/policy.d` |
+
+#### Known gaps
+
+| Gap | What Pharos does |
+|---|---|
+| **A repository that the person trusts can switch the hooks off** with `disableAllHooks` in `.github/copilot/settings.json`, `.github/copilot/settings.local.json` or `.claude/settings.json` (Tested) | Stops an agent that writes these files. Nothing against a downloaded repository. GitHub says that hooks of an administrator still run |
+| A person can switch single hooks off in Copilot, or start it with another `COPILOT_HOME` or `--config-dir` (Tested) | Stops an agent that does so. Nothing against the person |
+| When the session sandbox is on, hooks of a person run inside it (Verified). Then Pharos may not be reachable | The hook counts as one without the edge |
+| MCP servers are not known by name | A tool needs a description under the server `unknown:` |
+| Pictures and files that a person attaches | Nothing, the hook does not name them |
+
+### Cursor
+
+**Not built yet.** On 30 December 2026, cursor.com says "Cursor is now Grok Build", and its pages lead to docs.grok.com. The desktop app can still be downloaded. The desktop and the terminal have hooks of different forms. Everything here is **Summary**, and F-25 comes first.
+
+| Topic | Cursor |
+|---|---|
+| Source | [hooks](https://docs.grok.com/build/agents-window/hooks) |
+| Stops a tool | `preToolUse`, `beforeShellExecution`, `beforeMCPExecution`, `beforeReadFile` |
+| Stops a prompt | `beforeSubmitPrompt`. Check the exact behaviour in M25 |
+| Rewrites input | `updated_input` |
+| On failure | Allowed, unless `failClosed` is true |
+| Admin install | `C:\ProgramData\Cursor\hooks.json` on Windows, or from the cloud on Enterprise plans |
+| Not covered | Check in M25 |
 
 ---
 
@@ -690,6 +802,9 @@ Answer each one before the code that needs it. Then update the section above, ch
 | F-20 | Claude apps for Enterprise: which `tool_name`, `tool_info` and inputs do claude.ai and Cowork really send? | A real account in shadow mode, and the names in the dashboard | Effects for these tools without a line in the settings |
 | F-21 | Copilot Studio: is the token of version 1.0 or 2.0, and does it have `idtyp`? | A real environment, and the log of the listener, which says why a token was refused | A shorter list of what is accepted |
 | F-22 | Copilot Studio: does the user see `reason`? | A real environment and a blocked tool | Promising that people read why something was stopped |
+| F-23 | GitHub Copilot: do hooks in `policy.d` run, also in a repository with `disableAllHooks`, and can a person without admin rights avoid them? | Install once as an administrator and try | A level above `partly_protected` cannot be reached, so only the facts |
+| F-24 | GitHub Copilot: does it all hold with a real account and model, in VS Code, and when the person answers the question of a hook? | A free account, one session in the terminal and one in VS Code | Saying in the README that VS Code is covered |
+| F-25 | Cursor: which program do people install now, and which form of hooks does it use? | Read the pages of Grok Build in full, install it, and capture its messages | M25.3 |
 
 ## 13. Chat services
 

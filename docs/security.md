@@ -158,6 +158,9 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-127 | An agent makes Pharos slow, so that the vendor goes on without an answer | 700 ms for everything, then the risk rule, then a block after 800 ms. Late answers open an incident. **When nothing answers at all, only the vendor knows. A company should choose "Block the query" there. What was in a request that nobody could check in time adds no labels, and is only checked again when it comes with the next request** | M24 |
 | T-128 | An agent writes something that Pharos cannot read, so that the vendor gets an error | After a right token, everything that cannot be read is a block | M24 |
 | T-129 | Somebody who builds an agent gives a dangerous tool the name of a harmless one | A description counts only for one tool ID of one agent in one environment. **Who builds the agent can still change what this tool does** | M24 |
+| T-130 | A downloaded repository switches the hooks of GitHub Copilot off with one line in its settings | Copilot asks the person first if they trust the folder. Pharos stops an agent that writes such a file. **When the person trusts the folder, nothing stops it.** Hooks of an administrator are not affected, as GitHub says (F-23) | M25 |
+| T-131 | An action runs because the hook of GitHub Copilot needed too long, or its answer was not clean JSON | Pharos answers within 5 seconds, the limit is 60, and it prints one JSON text in one piece. A no also ends with exit code 2, which counts without the text | M25 |
+| T-132 | A sub-agent of GitHub Copilot reads private data for the main agent, or goes on after a stop | Every sub-agent counts to the main session, at every depth. Pharos remembers this itself, so a folder that an agent makes changes nothing (D-085) | M25 |
 
 When a module adds a new way in, add a row here.
 

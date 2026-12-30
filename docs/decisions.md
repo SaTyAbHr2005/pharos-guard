@@ -1032,6 +1032,30 @@ Both are only in the memory of the edge. When it starts again, there are more qu
 
 ---
 
+## D-084: Messages to GitHub Copilot are blocked although one page says it does not work
+
+**Date:** 30 December 2026
+
+**Meaning:** Pharos answers `block` to a message with a secret. GitHub's page about hooks says that this answer is dropped. GitHub's change log says that hooks block messages, and with the real program they do.
+
+**Why:** the documents disagree, and a test decides. When a later version drops the answer, a message goes through as it would without Pharos. Nothing gets worse.
+
+**Cost:** the test with the real program has to run again for each new version.
+
+---
+
+## D-085: A sub-agent of GitHub Copilot counts to the main session
+
+**Date:** 30 December 2026
+
+**Meaning:** Copilot gives each sub-agent a session of its own. Pharos joins it with the main session, so what a sub-agent reads also counts for the main agent, and a stop holds for both. The hook writes down the main session when a sub-agent starts, in the folder `agents` of `.pharos`, for 30 days. The first answer counts. When nobody knows where a sub-agent belongs, its tools are stopped.
+
+**Why:** with separate sessions, a sub-agent could read private data and hand it to the main agent, and nobody would notice. The first version only knew sub-agents of the main agent. A review showed the leak through a sub-agent of a sub-agent.
+
+**Cost:** a small file for each sub-agent. Pharos reads the name of a folder out of a path that GitHub does not describe for this purpose.
+
+---
+
 ## Open questions
 
 | ID | Question | Needed by | Suggested answer |
