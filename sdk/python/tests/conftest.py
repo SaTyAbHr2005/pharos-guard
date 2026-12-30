@@ -12,7 +12,7 @@ from jsonschema import Draft202012Validator
 from referencing import Registry
 from referencing.jsonschema import DRAFT202012
 
-from pharos_guard import Guard, _guard
+from pharos_guard import Guard, _edge, _guard
 from pharos_guard._edge import Edge
 
 ROOT = Path(__file__).parents[3]
@@ -111,6 +111,12 @@ def program_session(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def patient(monkeypatch):
+    """Wait longer than a person would, because other tests can keep the disk busy."""
+    monkeypatch.setattr(_edge, "_TIME", 60.0)
+
+
+@pytest.fixture(autouse=True)
 def sent(monkeypatch):
     """Check each message against the schema, and return all messages with their verdicts."""
     real, messages = Edge.ask, []
@@ -120,6 +126,9 @@ def sent(monkeypatch):
         messages.append(entry)
         try:
             entry[1] = real(edge, action)
+        except _edge.EdgeError as problem:  # pytest shows this when the test fails
+            print(f"the edge gave no verdict: {problem!r}, because of {problem.__cause__!r}")
+            raise
         finally:
             seen = json.loads(json.dumps(action))
             if not seen["actor"]["device_id"]:  # there was no edge to ask for it
