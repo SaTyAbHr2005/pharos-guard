@@ -895,7 +895,7 @@ def test_the_wanted_pause_is_kept(work):
     work.once()
     # The second message is for the same service, so nobody asks it.
     assert work.services.names == ["chat.postMessage", "run"]
-    assert first["next"] == 120 and 110 < second["next"] <= 120
+    assert first["next"] == 120 and 110 < second["next"] < 120.001  # it is a sum of floats
 
 
 def test_the_message_changes_after_a_decision(work):
