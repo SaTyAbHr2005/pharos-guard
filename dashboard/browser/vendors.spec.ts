@@ -86,6 +86,20 @@ test("a connection with problems says what to do @phone", async ({ browser }) =>
   await page.context().close();
 });
 
+test("Copilot Studio has its own words @phone", async ({ browser }) => {
+  cloud.say("studio");
+  const page = await pageOf(browser, "ada");
+  await page.goto("/agents");
+  const part = page.getByRole("region", { name: "Connections to vendor clouds" });
+  await expect(part.getByRole("heading", { name: "Microsoft Copilot Studio" })).toBeVisible();
+  await expect(part.getByText("2 answers came too late today.")).toBeVisible();
+  await expect(part.getByText("does not answer within a second")).toBeVisible();
+  await expect(part.getByText("Send email [tool-1]").first()).toBeVisible();
+  await expect(part).not.toContainText(/hook|history/i);
+  await checkPage(page);
+  await page.context().close();
+});
+
 test("the line for a tool can be copied", async ({ browser }) => {
   cloud.say("bad");
   const page = await pageOf(browser, "ada", { permissions: ["clipboard-read", "clipboard-write"] });

@@ -36,7 +36,7 @@ export default async function AgentsPage() {
       )}
       <ul className={css.list}>
         {connectors.map(({ connector, devices, last_seen_at }) => {
-          const inCloud = connector === "claude_enterprise";
+          const inCloud = connector === "claude_enterprise" || connector === "copilot_studio";
           const total = ORDER.reduce((sum, level) => sum + devices[level], 0);
           return (
             <li key={connector}>

@@ -8,7 +8,7 @@ const vendor = (more: Partial<Vendor> = {}): Vendor => ({
   vendor: "claude_enterprise",
   last_request_at: "2026-12-28T11:59:00.000Z",
   last_verdict_ms: 42.4,
-  today: { requests: 1204, denied: 7, refused: 0, unknown_types: 0 },
+  today: { requests: 1204, denied: 7, refused: 0, unknown_types: 0, late: 0 },
   tools_unknown: [],
   history: { last_run_at: "2026-12-28T11:55:00.000Z", problem: null, events: 310 },
   ...more,
@@ -25,7 +25,7 @@ describe("a connection to the cloud of a vendor", () => {
     const wrong = vendor({
       last_request_at: null,
       last_verdict_ms: 3000,
-      today: { requests: 0, denied: 0, refused: 1, unknown_types: 1 },
+      today: { requests: 0, denied: 0, refused: 1, unknown_types: 1, late: 1 },
       history: null,
     });
     expect(JSON.stringify(troubles(wrong, NOW))).not.toMatch(/protect|safe/i);
@@ -37,6 +37,7 @@ describe("a connection to the cloud of a vendor", () => {
     [["silent"], { last_request_at: "2026-12-27T22:00:00.000Z" }],
     [["refused"], { today: { ...today, refused: 2 } }],
     [["unknown_types"], { today: { ...today, unknown_types: 1 } }],
+    [["late"], { today: { ...today, late: 2 } }],
     [["slow"], { last_verdict_ms: 1000 }],
     [["history_off"], { history: null }],
     [["history_problem"], { history: { last_run_at: null, problem: "401", events: 0 } }],
@@ -54,6 +55,19 @@ describe("a connection to the cloud of a vendor", () => {
     expect(`${kind?.what} ${kind?.means}`).toBe(
       "1 request today was of a kind that Pharos does not know. It was let through without a check.",
     );
+  });
+
+  it("has words of its own for Copilot Studio, and misses no history there", () => {
+    const studio = { vendor: "copilot_studio", history: null };
+    expect(ids(studio)).toEqual([]);
+    const all = troubles(
+      vendor({ ...studio, last_request_at: null, today: { ...today, refused: 1, late: 3 } }),
+      NOW,
+    );
+    expect(all.map((one) => one.id)).toEqual(["late", "never", "refused"]);
+    expect(all[0]?.what).toBe("3 answers came too late today.");
+    expect(JSON.stringify(all)).not.toMatch(/hook|secret|signature|protect|safe/i);
+    expect(serverWords("copilot:env/agent")).toContain("ID in brackets");
   });
 
   it("says that today is the day in UTC", () => {

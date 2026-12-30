@@ -34,34 +34,52 @@ export interface Trouble {
 const TEST =
   "Use “Test connection” in the settings of the hook at the vendor. Then load this page again.";
 
+const STUDIO = "copilot_studio";
+const SAVE =
+  "Save the setup in the Power Platform admin center again, because that asks Pharos once. Then load this page again.";
+
 /** Everything that somebody should look at, the most serious first. */
 export function troubles(vendor: Vendor, now = Date.now()): Trouble[] {
   const { last_request_at, last_verdict_ms, today, history } = vendor;
   const found: Trouble[] = [];
   const add = (id: string, what: string, means: string, next: string) =>
     found.push({ id, what, means, next });
+  const studio = vendor.vendor === STUDIO;
+  const test = studio ? SAVE : TEST;
 
+  if (today.late > 0) {
+    add(
+      "late",
+      `${count(today.late, "answer")} came too late today.`,
+      "The vendor had stopped waiting by then. It let the tool run or blocked it, as an admin chose there.",
+      "Look at how busy the server, its database and its detectors are. In the settings of the vendor, “Block the query” is the stricter choice.",
+    );
+  }
   if (!last_request_at) {
     add(
       "never",
       "The vendor has never asked Pharos.",
       "So nothing in its apps is checked.",
-      `Check the address and the secret at the vendor. ${TEST}`,
+      `Check the address and ${studio ? "the app" : "the secret"} at the vendor. ${test}`,
     );
   } else if (!arrives(vendor, now).good) {
     add(
       "silent",
       arrives(vendor, now).words,
       "Maybe nobody worked, for example at night or on a holiday. It can also mean that the vendor does not ask any more, or that its requests do not reach Pharos.",
-      TEST,
+      test,
     );
   }
   if (today.refused > 0) {
     add(
       "refused",
       `${count(today.refused, "request")} ${today.refused === 1 ? "was" : "were"} refused today.`,
-      "Pharos could not accept or read them, for example because of a wrong signature, a wrong time or a repeated request. A stranger can cause this. When it was the vendor, its choice for failures decided.",
-      "Compare the secret in the vendor file with the one at the vendor, and check the clock of the server.",
+      studio
+        ? "Pharos could not accept their token. A stranger can cause this. When it was the vendor, its choice for failures decided."
+        : "Pharos could not accept or read them, for example because of a wrong signature, a wrong time or a repeated request. A stranger can cause this. When it was the vendor, its choice for failures decided.",
+      studio
+        ? "The log of pharos-decision says what was wrong with a token of your company. Compare the tenant, the address and the app in the vendor file with those at the vendor."
+        : "Compare the secret in the vendor file with the one at the vendor, and check the clock of the server.",
     );
   }
   if (today.unknown_types > 0) {
@@ -81,6 +99,7 @@ export function troubles(vendor: Vendor, now = Date.now()): Trouble[] {
       "Compare it with the time limit at the vendor, and look at how busy the server is.",
     );
   }
+  if (studio) return found; // it has no history that Pharos can read
   if (!history) {
     add(
       "history_off",
@@ -136,6 +155,9 @@ export function toolLine({ server, tool }: { server: string; tool: string }): st
 export function serverWords(server: string): string | null {
   if (server.startsWith("unverified:")) {
     return "The vendor has not checked this name, so anybody can use it. A line for it counts for everybody who does.";
+  }
+  if (server.startsWith("copilot:")) {
+    return "One agent in one environment. Who builds the agent chose the name of the tool. The ID in brackets belongs to it.";
   }
   if (server === "claude:application") return "A tool of the app itself.";
   if (server === "claude:platform") return "A tool that the vendor runs.";

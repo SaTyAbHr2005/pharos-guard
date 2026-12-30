@@ -303,7 +303,7 @@ export interface Vendor {
   vendor: string;
   last_request_at: string | null;
   last_verdict_ms: number | null;
-  today: { requests: number; denied: number; refused: number; unknown_types: number };
+  today: { requests: number; denied: number; refused: number; unknown_types: number; late: number };
   /** Tools without a line in mcp_tools. Strangers chose these names */
   tools_unknown: { server: string; tool: string; count: number }[];
   /** Null when it is off */

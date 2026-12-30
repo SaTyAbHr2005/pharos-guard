@@ -54,8 +54,9 @@ export const asStep = (step: IncidentStep): Step => ({
   labels_added: [],
 });
 
-/** A vendor let something through without asking Pharos. It is about no session. */
-export const isUnchecked = (rule: string): boolean => /^gap\.vendor_unchecked(@|$)/.test(rule);
+/** A vendor let something through, or may have, because no answer came in time. It is about no session. */
+export const isUnchecked = (rule: string): boolean =>
+  /^gap\.vendor_(unchecked|late)(@|$)/.test(rule);
 
 // What belongs to a computer has no words in a story.
 const EVENTS: Record<string, string> = {

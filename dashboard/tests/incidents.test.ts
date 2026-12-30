@@ -57,6 +57,7 @@ const REASON = "Looking at the alert";
 it("knows an incident about a vendor that did not ask", () => {
   expect(isUnchecked("gap.vendor_unchecked")).toBe(true);
   expect(isUnchecked("gap.vendor_unchecked@1")).toBe(true);
+  expect(isUnchecked("gap.vendor_late@1")).toBe(true);
   expect(isUnchecked("gap.vendor_unchecked_twice")).toBe(false);
   expect(isUnchecked("gap.events_lost@1")).toBe(false);
 });

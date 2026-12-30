@@ -102,12 +102,21 @@ function Cloud({ vendor, zoneName }: { vendor: Vendor; zoneName: string }) {
       )}
       <section>
         <h4>What Pharos cannot see</h4>
-        <p>
-          When Pharos does not answer in time, the vendor lets the request through or blocks it. An
-          admin chose that at the vendor. The checks can also be on trial there, and then nothing is
-          really stopped. The requests say neither, so look at both in the settings of the hook at
-          the vendor.
-        </p>
+        {vendor.vendor === "copilot_studio" ? (
+          <p>
+            When Pharos does not answer within a second, the vendor lets the tool run or blocks it.
+            An admin chose that for each environment. An environment without this setup never asks,
+            and neither do classic agents. The requests do not say any of that, so look at it in the
+            Power Platform admin center.
+          </p>
+        ) : (
+          <p>
+            When Pharos does not answer in time, the vendor lets the request through or blocks it.
+            An admin chose that at the vendor. The checks can also be on trial there, and then
+            nothing is really stopped. The requests say neither, so look at both in the settings of
+            the hook at the vendor.
+          </p>
+        )}
       </section>
       {tools_unknown.length > 0 && <Tools of={tools_unknown} />}
     </article>

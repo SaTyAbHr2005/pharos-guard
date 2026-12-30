@@ -137,7 +137,7 @@ const GOOD: Vendor = {
   vendor: "claude_enterprise",
   last_request_at: ago(2),
   last_verdict_ms: 41.6,
-  today: { requests: 1204, denied: 7, refused: 0, unknown_types: 0 },
+  today: { requests: 1204, denied: 7, refused: 0, unknown_types: 0, late: 0 },
   tools_unknown: [],
   history: { last_run_at: ago(5), problem: null, events: 310 },
 };
@@ -149,12 +149,21 @@ export const VENDORS: Record<string, Vendor[] | null> = {
       ...GOOD,
       last_request_at: ago(14 * 60),
       last_verdict_ms: 2400,
-      today: { requests: 12, denied: 1, refused: 2, unknown_types: 1 },
+      today: { requests: 12, denied: 1, refused: 2, unknown_types: 1, late: 0 },
       tools_unknown: TOOLS,
       history: { last_run_at: ago(5), problem: "no access <i>\u202E", events: 0 },
     },
   ],
   never: [{ ...GOOD, last_request_at: null, last_verdict_ms: null, history: null }],
+  studio: [
+    {
+      ...GOOD,
+      vendor: "copilot_studio",
+      today: { requests: 90, denied: 3, refused: 0, unknown_types: 0, late: 2 },
+      tools_unknown: [{ server: "copilot:env-1/agent-1", tool: "Send email [tool-1]", count: 4 }],
+      history: null,
+    },
+  ],
   none: [],
   away: null,
 };

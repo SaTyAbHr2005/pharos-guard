@@ -300,7 +300,7 @@ Only for `pharos-security`, in the navigation too, between Overview and Sessions
 2. The filters "Open", with the number, "Mine" and "Closed". "Mine" are the open ones that the reader works on.
 3. One entry for each incident, the most severe first, as the server sorts them. It answers in one look: since when, what (the title, which is the link), who, how much belongs to it, who works on it, and how bad. A closed one says its result.
 
-An incident of a computer and not of a person says "A computer". One about a vendor that did not ask Pharos says "A connection to a vendor cloud".
+An incident of a computer and not of a person says "A computer". One about a vendor that did not ask Pharos, or got its answer too late, says "A connection to a vendor cloud".
 
 ### One incident
 
