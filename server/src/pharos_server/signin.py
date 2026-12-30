@@ -1,6 +1,7 @@
 """Check who is calling: a person from a company's login service, or a device."""
 
 import asyncio
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -26,6 +27,9 @@ _MAX_NAME = 256
 # Pharos gives these to people who never signed in, or who are gone. No login may take one.
 _OWN_SUBJECTS = ("vendor:", "gone:")
 _MAX_GROUPS = 1000
+_DIRECTORY = re.compile(
+    r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+)
 SECURITY_ROLE = "pharos-security"  # may decide for the group "security"
 
 
@@ -151,6 +155,7 @@ class SignIn:
             # Somebody can have written the address of a colleague into the own profile. The
             # accounts at a vendor are joined by it.
             email = ""
+        directory = _directory(claims)
         subject = claims["sub"]
         if not _is_text(subject) or subject.startswith(_OWN_SUBJECTS):
             raise NotSignedIn
@@ -159,15 +164,17 @@ class SignIn:
                 # Slack needs to know how old the groups are. One hour is exact enough for
                 # that, so not every request has to write.
                 """INSERT INTO users (tenant_id, user_id, subject, name, email, groups,
-                       security_role, groups_seen_at)
-                   VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+                       security_role, directory_id, groups_seen_at)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
                    ON CONFLICT (tenant_id, subject) DO UPDATE
                    SET name = excluded.name, email = excluded.email, groups = excluded.groups,
                        security_role = excluded.security_role,
+                       directory_id = excluded.directory_id,
                        groups_seen_at = excluded.groups_seen_at
-                   WHERE (users.name, users.email, users.groups, users.security_role)
+                   WHERE (users.name, users.email, users.groups, users.security_role,
+                           users.directory_id)
                        IS DISTINCT FROM (excluded.name, excluded.email, excluded.groups,
-                           excluded.security_role)
+                           excluded.security_role, excluded.directory_id)
                        OR users.groups_seen_at IS NULL
                        OR users.groups_seen_at < now() - interval '1 hour'""",
                 tenant_id,
@@ -177,6 +184,7 @@ class SignIn:
                 email,
                 groups,
                 SECURITY_ROLE in roles,
+                directory,
             )
             user_id = await connection.fetchval(
                 "SELECT user_id FROM users WHERE tenant_id = $1 AND subject = $2",
@@ -310,3 +318,9 @@ def _text(value: Any) -> str:
     if not isinstance(value, str):
         return ""
     return value.encode("utf-8", "ignore").decode().replace("\0", "")[:_MAX_NAME]
+
+
+def _directory(claims: dict[str, Any]) -> str:
+    """Return who this is in the directory of Microsoft, or an empty text."""
+    found = f"{claims.get('tid')}/{claims.get('oid')}".lower()
+    return found if _DIRECTORY.fullmatch(found) else ""

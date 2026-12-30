@@ -983,5 +983,5 @@ def test_a_sign_in_keeps_the_groups_and_one_role():
         person = asyncio.run(sign_in._remember(ACME, claims))
         assert person.roles == frozenset(roles or ())
     # Slack never gets another role than this one.
-    assert [values[-1] for _, values in kept] == [True, False, False]
+    assert [values[6] for _, values in kept] == [True, False, False]
     assert "interval '1 hour'" in kept[0][0]

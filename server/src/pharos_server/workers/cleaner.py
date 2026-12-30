@@ -57,7 +57,7 @@ ON CONFLICT (tenant_id, kind) DO UPDATE SET ran_at = excluded.ran_at, deleted = 
 # since then, or null for everybody who did not sign in, has no device that called and is not in
 # an open case. Otherwise a stop would not hold for somebody who comes back.
 _FORGET_PEOPLE = """
-UPDATE users AS person SET name = 'Erased person', email = '', groups = '{}',
+UPDATE users AS person SET name = 'Erased person', email = '', directory_id = '', groups = '{}',
     subject = 'gone:' || user_id, security_role = false
 WHERE tenant_id = $1 AND subject <> 'gone:' || user_id
 AND (user_id = $3::text OR ($3::text IS NULL AND COALESCE(groups_seen_at, created_at) < $2

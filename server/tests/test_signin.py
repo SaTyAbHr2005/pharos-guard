@@ -160,6 +160,21 @@ def test_safe_addresses():
         assert is_safe(address) is safe, address
 
 
+TENANT, OBJECT = "aaaaaaaa-1111-1111-1111-111111111111", "BBBBBBBB-2222-2222-2222-222222222222"
+
+
+@pytest.mark.parametrize(
+    ("claims", "kept"),
+    [
+        ({"tid": TENANT, "oid": OBJECT}, f"{TENANT}/{OBJECT.lower()}"),
+        ({}, ""), ({"tid": TENANT}, ""), ({"tid": TENANT, "oid": "x"}, ""),
+        ({"tid": TENANT, "oid": f"{OBJECT}\n"}, ""), ({"tid": [TENANT], "oid": OBJECT}, ""),
+    ],
+)  # fmt: skip
+def test_who_somebody_is_in_the_directory(claims, kept):
+    assert signin._directory(claims) == kept
+
+
 @pytest.mark.parametrize(("verified", "kept"), [(True, "a@b.c"), (None, "a@b.c"), (False, "")])
 def test_an_address_that_nobody_checked_is_not_kept(verified, kept):
     """Accounts at a vendor are joined by it, so nobody may write the one of a colleague."""
