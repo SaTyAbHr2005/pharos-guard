@@ -76,9 +76,10 @@ The last column says which module adds each command. A command exists only when 
 | How many incidents each task of the pretend company makes | `py -3.11 -m pytest tests/test_incidents.py -s` in `testbed/`. About 45 seconds. It needs Go | M20 |
 | From an attack to one incident, its evidence and the stop | `py -3.11 -m pytest server/tests/live/test_edge.py -m live -k incident_from`, with Docker and Go | M20 |
 | A pretend vendor cloud and the real services | `py -3.11 -m pytest server/tests/live/test_live_vendors.py -m live`, with Docker and Go. About two minutes | M23 |
+| A pretend Copilot Studio with a pretend Microsoft Entra | `py -3.11 -m pytest server/tests/live/test_live_studio.py -m live`, with Docker and Go. About 40 seconds | M24 |
 | The listener for vendor clouds with a real PostgreSQL | `go test ./internal/cloud ./cmd/pharos-decision` in `guard/`. `PHAROS_TEST_POSTGRES` names an own database with "test" in its name and a user that may make roles. Without it, these tests are skipped | M23 |
-| Its speed, and 64 MiB of tiny blocks | The same with `PHAROS_LOAD=1` and `-run 'TestLoad\|TestTinyBlocks' -v`. The [results](benchmarks/vendor-cloud.md) | M23 |
-| Strange requests of a vendor | `go test -run=NONE -fuzz=FuzzReadFrame -fuzztime=1m -fuzzminimizetime=10x ./internal/connectors/claudeenterprise` in `guard/` | M23 |
+| Its speed, and 64 MiB of tiny blocks | The same with `PHAROS_LOAD=1` and `-run 'TestLoad\|TestStudioLoad\|TestTinyBlocks' -v`. The [results](benchmarks/vendor-cloud.md) | M23 |
+| Strange requests of a vendor | `go test -run=NONE -fuzz=FuzzReadFrame -fuzztime=1m -fuzzminimizetime=10x ./internal/connectors/claudeenterprise` in `guard/`, and the same with `FuzzRead` for `copilotstudio` | M23 |
 | Every benchmark, compared with the published results | `py -3.11 scripts/measure.py`. About ten minutes. The [report](benchmarks/stage2.md) | M17 |
 | AgentDojo with a real server and all detectors | `py -3.11 scripts/dev.py up`, then `py -3.11 server/evals/agentdojo_with_server.py report.json`. About 20 minutes, with Docker | M17 |
 
