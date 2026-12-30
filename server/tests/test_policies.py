@@ -920,11 +920,19 @@ def test_two_decisions_at_the_same_time(api):
     assert decide(api, second, seen=1).status_code == 409
 
 
-@pytest.mark.parametrize("how", ["turn", "newer", "same number"])
+@pytest.mark.parametrize("how", ["turn", "before reading", "newer", "same number"])
 def test_an_operator_publishes_at_the_same_moment(api, how, monkeypatch):
     change = sent(api)
     if how == "turn":
         api.tables.publishing = True
+    elif how == "before reading":  # after the look at the number, before the policies are read
+        real = policies._sets
+
+        async def later(*values):
+            api.tables.publish(FIRST[:2])  # the policy of the change stays the same
+            return await real(*values)
+
+        monkeypatch.setattr(policies, "_sets", later)
     elif how == "newer":
         api.tables.before_decision = lambda: api.tables.publish(FIRST[:1])
     else:  # one that does not take turns, so only the primary key is left

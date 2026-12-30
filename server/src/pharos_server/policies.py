@@ -662,6 +662,9 @@ async def decide(
         if await bundles.newest_version(connection, person.tenant_id) != seen_version:
             raise MovedError
         sets = await _sets(outside, connection, person, row)
+        # Somebody can publish between the two reads. What is read here is what gets changed.
+        if sets.current.version != seen_version:
+            raise MovedError
     version = payload = words = None
     if decision == "published":
         if sets.stale:
