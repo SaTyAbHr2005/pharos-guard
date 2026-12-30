@@ -243,7 +243,7 @@ func TestLostConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	began := time.Now()
-	if got := s.send(t, "tool_call", uses(crm("c1", "drop", `{}`))); got.Allow || time.Since(began) > settleTime+2*time.Second {
+	if got := s.send(t, "tool_call", uses(crm("c1", "drop", `{}`))); got.Allow || time.Since(began) > Calm.Settle+2*time.Second {
 		t.Errorf("%+v after %s", got, time.Since(began))
 	}
 	if err := tx.Rollback(t.Context()); err != nil {

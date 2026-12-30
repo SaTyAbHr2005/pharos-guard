@@ -9,6 +9,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import asyncpg
 import httpx
@@ -354,13 +355,15 @@ def as_role(role, tenant_id, work):
     return asyncio.run(go())
 
 
-PERSON = "SELECT * FROM vendor_person($1, 'claude_enterprise', $2, $3, $4, $5, $6)"
+PERSON = "SELECT * FROM vendor_person($1, 'claude_enterprise', $2, $3, $4, $5, $6, $7)"
 
 
-def link(tenant_id, name, email=None, groups=None, inside=None):
+def link(tenant_id, name, email=None, groups=None, inside=None, directory=None):
     async def work(connection):
         ids = (new_id("usr"), new_id("dev"))
-        return tuple(await connection.fetchrow(PERSON, tenant_id, name, email, groups, *ids))
+        return tuple(
+            await connection.fetchrow(PERSON, tenant_id, name, email, groups, *ids, directory)
+        )
 
     return as_role("vendor", inside or tenant_id, work)
 
@@ -380,6 +383,16 @@ def test_who_an_account_is(server, people):
     assert sql("SELECT revoked_at IS NOT NULL FROM devices WHERE device_id = $1", linked[1]) == [
         (True,)
     ]
+    # The ID in the directory of Microsoft counts by itself, and an address next to it does not.
+    directory = f"{uuid4()}/{uuid4()}"
+    sql("UPDATE users SET directory_id = $2 WHERE user_id = $1", me["id"], directory)
+    try:
+        there = "user_" + secrets.token_hex(12)
+        assert link(tenant_id, there, directory=directory)[0] == me["id"]
+        other = link(tenant_id, there, me["email"], directory=f"{uuid4()}/{uuid4()}")
+        assert other[0] != me["id"]
+    finally:
+        sql("UPDATE users SET directory_id = '' WHERE user_id = $1", me["id"])
     nobody = link(tenant_id, "")
     assert link(tenant_id, "", me["email"]) == nobody
     assert sql("SELECT name FROM users WHERE user_id = $1", nobody[0]) == [("Unknown",)]

@@ -21,11 +21,10 @@ import (
 )
 
 const (
-	maxWanted    = 20 // calls of one request that somebody can approve
-	approvalTime = 2 * time.Second
-	maxSummary   = 500
-	maxShown     = 160 // characters of one target in the summary
-	maxPage      = 500 // characters of the address of a request
+	maxWanted  = 20 // calls of one request that somebody can approve
+	maxSummary = 500
+	maxShown   = 160 // characters of one target in the summary
+	maxPage    = 500 // characters of the address of a request
 )
 
 // reply is what the server said about one call. Without an ID nobody can approve it.
@@ -76,7 +75,7 @@ func (a *asking) seekApprovals(ctx context.Context, wants []*unit) map[*unit]*re
 		}
 		requests = append(requests, request)
 	}
-	limited, cancel := context.WithTimeout(ctx, approvalTime)
+	limited, cancel := context.WithTimeout(ctx, a.within(a.connector.Pace.Approve, a.connector.Pace.ApproveBy))
 	defer cancel()
 	answers, err := a.server.Approve(limited, a.tenant, a.who.DeviceID, requests)
 	if err == nil && (len(answers) != len(wants) || slices.ContainsFunc(answers, func(one control.ApprovalAnswer) bool { return !usable(one) })) {

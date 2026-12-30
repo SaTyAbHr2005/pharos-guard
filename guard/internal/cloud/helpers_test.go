@@ -158,6 +158,7 @@ func (s *pretendStore) Settle(_ context.Context, key key, decide func(state) (ch
 	}
 	s.requests[key.tenant+key.request] = true
 	found.labels, found.recent, found.passed = next.labels, next.recent, next.passed
+	found.calls = next.calls
 	s.sessions[key.session] = &found
 	for _, data := range next.events {
 		event, err := contracts.Decode[contracts.Event](data)
@@ -231,6 +232,13 @@ type pretendServer struct {
 }
 
 func (s *pretendServer) Look(ctx context.Context, _, device string, _ time.Duration, parts []contracts.DetectPart) (contracts.DetectAnswer, error) {
+	if s.waits > 0 {
+		select {
+		case <-time.After(s.waits):
+		case <-ctx.Done():
+			return contracts.DetectAnswer{}, ctx.Err()
+		}
+	}
 	s.lock.Lock()
 	defer s.lock.Unlock()
 	s.asked = append(s.asked, parts)
@@ -320,6 +328,7 @@ func (b *lockedBuffer) text() string {
 
 var connector = Connector{
 	ID: vendor.ID, Vendor: "anthropic", HowToGoOn: func(string) string { return "Edit the message, or start a new conversation." },
+	Pace: Calm,
 }
 
 func start(t testing.TB, policies ...contracts.Policy) setup {

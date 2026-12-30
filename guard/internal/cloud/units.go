@@ -99,6 +99,16 @@ func (a *asking) prepare(ctx context.Context) {
 				}
 			}
 		}
+	case "step":
+		a.known = a.marks()
+		var fresh []vendor.Part
+		for i, part := range parts {
+			if i == len(parts)-1 || !slices.Contains(a.first.passed, a.known[i]) {
+				fresh = append(fresh, part)
+			}
+		}
+		last := fresh[len(fresh)-1]
+		a.units = append(conversation(fresh[:len(fresh)-1], 0), &unit{kind: call, index: len(fresh) - 1, tool: last.Tool})
 	case "file":
 		for i, part := range parts {
 			a.units = append(a.units, &unit{kind: message, index: i, files: []vendor.Part{part}})
@@ -121,7 +131,7 @@ func (a *asking) prepare(ctx context.Context) {
 			one.old = newest > maxEvents
 		}
 	}
-	used := map[string]bool{}
+	used, open := map[string]bool{}, slices.Clone(a.first.calls)
 	for _, one := range a.units {
 		if ctx.Err() != nil {
 			return // nobody waits for the answer any more
@@ -129,6 +139,12 @@ func (a *asking) prepare(ctx context.Context) {
 		if one.tool != nil {
 			one.tool = named(*one.tool)
 			one.action = a.actionID(one.tool.VendorCallID)
+		}
+		if a.frame.Kind == "step" && one.kind == result {
+			if at := slices.IndexFunc(open, func(other openCall) bool { return other.tool == toolOf(one) }); at >= 0 {
+				one.action = open[at].action
+				open = slices.Delete(open, at, at+1)
+			}
 		}
 		if one.action == "" || one.kind == call && used[one.action] {
 			one.action, _ = ids.New("act") // it only fails for a prefix that does not exist
@@ -389,7 +405,7 @@ func (a *asking) detect(ctx context.Context) {
 	}
 	// A very long conversation needs many questions. What has no answer by then counts
 	// as not checked.
-	ctx, cancel := context.WithTimeout(ctx, 2*max(a.timeout(), defaultTime))
+	ctx, cancel := context.WithTimeout(ctx, a.within(2*max(a.timeout(), defaultTime), a.connector.Pace.DetectBy))
 	defer cancel()
 	var open *question
 	var all []*question

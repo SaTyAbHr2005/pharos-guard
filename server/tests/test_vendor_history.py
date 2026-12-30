@@ -74,7 +74,7 @@ class Database:
         return [one for one in self.incidents.values() if one[8] != "closed"]
 
     async def fetchrow(self, query, *values):
-        assert query == vendor_history._PERSON
+        assert query == vendor_history.PERSON
         assert len(values) == 6
         account, email = values[2:4]
         known = self.people.setdefault(account, {"user_id": values[4], "device_id": values[5]})
@@ -83,7 +83,7 @@ class Database:
 
     async def fetchval(self, query, *values):
         if "FROM vendor_person" in query:
-            return (await self.fetchrow(vendor_history._PERSON, *values))["device_id"]
+            return (await self.fetchrow(vendor_history.PERSON, *values))["device_id"]
         if query == vendor_history._GONE:
             return self.gone.get(values[2])
         if "FROM erasures" in query:

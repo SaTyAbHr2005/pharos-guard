@@ -23,6 +23,7 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/cloud"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/decision"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/entra"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/local"
 )
 
@@ -52,8 +53,8 @@ func run(ctx context.Context, setting func(string) string, out io.Writer) error 
 		address = defaultAddress
 	}
 	log := slog.New(slog.NewTextHandler(out, nil))
-	var core *cloud.Core // nil without vendors
-	var closeDatabase func()
+	var core, studio *cloud.Core // nil without vendors
+	var databases []*cloud.Database
 	var outer *http.Server
 	work, end := context.WithCancel(context.Background())
 	var background sync.WaitGroup
@@ -64,30 +65,44 @@ func run(ctx context.Context, setting func(string) string, out io.Writer) error 
 			limited, cancel := context.WithTimeout(context.Background(), shutdownTime)
 			defer cancel()
 			core.Close(limited)
-			closeDatabase()
+			studio.Close(limited)
+		}
+		for _, one := range databases {
+			one.Close()
 		}
 	}()
 	if setting("PHAROS_VENDORS_FILE") != "" || setting("PHAROS_VENDOR_DATABASE_URL") != "" {
-		found, database, err := openCore(setting, log)
+		first, database, err := openCore(enterprise, setting, log)
 		if err != nil {
 			return err
 		}
-		core, closeDatabase = found, database.Close
+		databases = append(databases, database)
+		second, database, err := openCore(copilotStudio, setting, log)
+		if err != nil {
+			return err
+		}
+		databases = append(databases, database)
+		core, studio = first, second
 		background.Go(func() { core.Run(work) })
+		background.Go(func() { studio.Run(work) })
 	}
 	if path := setting("PHAROS_VENDORS_FILE"); path != "" {
 		file, err := openVendorFile(path, log)
 		if err != nil {
 			return err
 		}
-		vendors, err := newVendors(core, file, setting("PHAROS_VENDOR_MEMORY_MB"), log)
+		tokens, err := entra.New(setting("PHAROS_ENTRA_URL"))
+		if err != nil {
+			return err
+		}
+		vendors, err := newVendors(core, studio, tokens, file, setting("PHAROS_VENDOR_MEMORY_MB"), log)
 		if err != nil {
 			return err
 		}
 		outer = vendors.server(setting("PHAROS_VENDOR_ADDRESS"))
 		background.Go(func() {
-			core.Know(work, file.companies())
-			file.watch(work, func(companies []string) { core.Know(work, companies) })
+			vendors.know(work)
+			file.watch(work, func([]string) { vendors.know(work) })
 		})
 	}
 	server := &http.Server{

@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	loadTime   = 2 * time.Second
 	policyTime = 15 * time.Second // between two looks for new policies
 	againTime  = time.Second      // the same, while a company has none
 )
@@ -103,7 +104,7 @@ func (c *Core) refresh(ctx context.Context) {
 // never takes the place of a good one.
 func (c *Core) load(ctx context.Context, one *company) {
 	one.asked = c.clock()
-	limited, cancel := context.WithTimeout(ctx, lookTime)
+	limited, cancel := context.WithTimeout(ctx, loadTime)
 	defer cancel()
 	version := int64(0)
 	if one.now != nil {

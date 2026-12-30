@@ -25,6 +25,7 @@ import (
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/cloud"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/claudeenterprise"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/entra"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/envelope"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
 )
@@ -51,6 +52,8 @@ type vendorAccess struct {
 	secrets      [][]byte
 	header       string // empty without an own header
 	value        [sha256.Size]byte
+
+	studio *entra.Rules // nil without Copilot Studio
 }
 
 // vendorFile holds the companies of the file. A broken file changes nothing.
@@ -143,6 +146,11 @@ func readVendors(data []byte) (map[string]vendorAccess, error) {
 				Value string `json:"value"`
 			} `json:"header"`
 		} `json:"claude_enterprise"`
+		Studio *struct {
+			Tenant    string   `json:"tenant"`
+			Audiences []string `json:"audiences"`
+			Apps      []string `json:"apps"`
+		} `json:"copilot_studio"`
 	}
 	if json.Unmarshal(data, &file, json.RejectUnknownMembers(true)) != nil || file == nil {
 		return nil, errors.New("the vendor file does not have the right form")
@@ -152,14 +160,22 @@ func readVendors(data []byte) (map[string]vendorAccess, error) {
 		if !strings.HasPrefix(tenant, "ten_") || !ids.Valid(tenant) {
 			return nil, errors.New("the vendor file names something that is no company")
 		}
+		var access vendorAccess
+		if one.Studio != nil {
+			rules, err := studioRules(one.Studio.Tenant, one.Studio.Audiences, one.Studio.Apps)
+			if err != nil {
+				return nil, err
+			}
+			access.studio = rules
+		}
 		from := one.Enterprise
 		if from == nil {
+			found[tenant] = access
 			continue
 		}
 		if len(from.Secrets) == 0 || len(from.Secrets) > maxSecrets {
 			return nil, errors.New("a company in the vendor file needs 1 to 3 signing secrets")
 		}
-		var access vendorAccess
 		for _, text := range from.Secrets {
 			secret, err := claudeenterprise.ParseSecret(text)
 			if err != nil {
@@ -186,6 +202,8 @@ func readVendors(data []byte) (map[string]vendorAccess, error) {
 // vendors is the part of the program that the internet can reach (D-076).
 type vendors struct {
 	core   *cloud.Core
+	studio *cloud.Core // for Copilot Studio
+	tokens *entra.Checker
 	file   *vendorFile
 	small  *semaphore.Weighted // bytes of the bodies up to smallBody, and of the start of every other one
 	memory *semaphore.Weighted // bytes of the larger ones. They can fill only their own part
@@ -194,8 +212,12 @@ type vendors struct {
 	clock  func() time.Time
 }
 
-// openCore gets everything ready that needs the settings for vendors.
-func openCore(setting func(string) string, log *slog.Logger) (*cloud.Core, *cloud.Database, error) {
+var enterprise = cloud.Connector{
+	ID: claudeenterprise.ID, Vendor: "anthropic", HowToGoOn: claudeenterprise.HowToGoOn, Pace: cloud.Calm,
+}
+
+// openCore gets everything ready that needs the settings for one vendor.
+func openCore(connector cloud.Connector, setting func(string) string, log *slog.Logger) (*cloud.Core, *cloud.Database, error) {
 	keys, err := envelope.Keys(strings.FieldsFunc(setting("PHAROS_SIGNING_KEYS"), func(r rune) bool { return r == ',' || r == ' ' }))
 	if err != nil {
 		return nil, nil, errors.New("PHAROS_SIGNING_KEYS is wrong")
@@ -208,15 +230,12 @@ func openCore(setting func(string) string, log *slog.Logger) (*cloud.Core, *clou
 	if err != nil {
 		return nil, nil, err
 	}
-	database, err := cloud.Open(setting("PHAROS_VENDOR_DATABASE_URL"), claudeenterprise.ID)
+	database, err := cloud.Open(setting("PHAROS_VENDOR_DATABASE_URL"), connector.ID)
 	if err != nil {
 		return nil, nil, err
 	}
 	core, err := cloud.New(cloud.Options{
-		Connector: cloud.Connector{
-			ID: claudeenterprise.ID, Vendor: "anthropic", HowToGoOn: claudeenterprise.HowToGoOn,
-		},
-		Database: database, Server: server, SigningKeys: keys, FingerprintKey: secret, Log: log,
+		Connector: connector, Database: database, Server: server, SigningKeys: keys, FingerprintKey: secret, Log: log,
 	})
 	if err != nil {
 		database.Close()
@@ -225,7 +244,7 @@ func openCore(setting func(string) string, log *slog.Logger) (*cloud.Core, *clou
 	return core, database, nil
 }
 
-func newVendors(core *cloud.Core, file *vendorFile, megabytes string, log *slog.Logger) (*vendors, error) {
+func newVendors(core, studio *cloud.Core, tokens *entra.Checker, file *vendorFile, megabytes string, log *slog.Logger) (*vendors, error) {
 	most := defaultMemory
 	if megabytes != "" {
 		var err error
@@ -234,7 +253,7 @@ func newVendors(core *cloud.Core, file *vendorFile, megabytes string, log *slog.
 		}
 	}
 	all := int64(most) << 20
-	return &vendors{core, file, semaphore.NewWeighted(all / 4), semaphore.NewWeighted(all - all/4), make(chan struct{}, max(runtime.GOMAXPROCS(0)/4, 1)), log, time.Now}, nil
+	return &vendors{core, studio, tokens, file, semaphore.NewWeighted(all / 4), semaphore.NewWeighted(all - all/4), make(chan struct{}, max(runtime.GOMAXPROCS(0)/4, 1)), log, time.Now}, nil
 }
 
 // server has limits of its own and shares nothing with the inner address.
@@ -260,9 +279,13 @@ func (v *vendors) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}{"ok"})
 		return
 	}
+	if rest, ok := strings.CutPrefix(r.URL.Path, studioPath); ok {
+		v.serveStudio(w, r, rest)
+		return
+	}
 	tenant, ok := strings.CutPrefix(r.URL.Path, vendorPath)
 	access, known := (*v.file.access.Load())[tenant]
-	if !ok || !known || r.Method != http.MethodPost {
+	if !ok || !known || len(access.secrets) == 0 || r.Method != http.MethodPost {
 		refuse(w, http.StatusNotFound)
 		return
 	}
@@ -319,7 +342,7 @@ func (v *vendors) answer(r *http.Request, tenant string, access vendorAccess) (c
 	if r.ContentLength > maxVendorBody {
 		return none, http.StatusRequestEntityTooLarge
 	}
-	body, free, status := v.read(r)
+	body, free, status := v.read(r.Context(), r, maxVendorBody)
 	defer free()
 	if status != http.StatusOK {
 		return none, status
@@ -386,15 +409,17 @@ func signatureOf(header http.Header) (claudeenterprise.Headers, bool) {
 // read takes memory only for what has arrived, and not for what a header promises. Only
 // who has sent the first smallBody gets the memory for the rest, all at once. The caller
 // has to call free.
-func (v *vendors) read(r *http.Request) (body []byte, free func(), status int) {
-	most := int64(maxVendorBody)
+func (v *vendors) read(ctx context.Context, r *http.Request, most int64) (body []byte, free func(), status int) {
+	if r.ContentLength > most {
+		return nil, func() {}, http.StatusRequestEntityTooLarge
+	}
 	if r.ContentLength >= 0 {
 		most = r.ContentLength
 	}
 	pool, held := v.small, int64(0)
 	free = func() { pool.Release(held) }
 	take := func(from *semaphore.Weighted, count int64) bool {
-		waiting, cancel := context.WithTimeout(r.Context(), memoryWait)
+		waiting, cancel := context.WithTimeout(ctx, memoryWait)
 		defer cancel()
 		return from.Acquire(waiting, count) == nil
 	}

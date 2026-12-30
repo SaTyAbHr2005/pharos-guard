@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/cloud/cloudtest"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/decision"
@@ -76,6 +78,83 @@ func (c *chat) request(id string) []byte {
 	})
 }
 
+// loadService is the real program with a real PostgreSQL and pretend detectors.
+type loadService struct {
+	owner *pgx.Conn
+	log   *safeBuffer
+	place string
+	asked atomic.Int64
+}
+
+func startLoad(t *testing.T, file []byte, keys string, tools ...contracts.MCPTool) *loadService {
+	t.Helper()
+	owner, address := cloudtest.Open(t)
+	public, private, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policies, err := decision.BuiltIn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := base64.StdEncoding.EncodeToString(public)
+	payload, err := contracts.Encode(contracts.Bundle{
+		SchemaVersion: contracts.Version, TenantID: company, BundleVersion: 1, CreatedAt: "2026-12-28T10:00:00.000Z", SigningKeys: []string{key}, Policies: policies,
+		Settings: contracts.Settings{
+			TrustedDomains: []string{"example.com"}, PathLabels: []contracts.PathLabel{{Pattern: "**/hr/**", Label: "confidential"}}, MCPTools: append([]contracts.MCPTool{}, tools...),
+			DetectorTimeoutMS: 250, ApprovalRequestHours: 24, ApprovalUseHours: 8,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := envelope.Seal(envelope.Bundle, "", payload, private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(t.Context(), `INSERT INTO bundles VALUES ($1, 1, $2)`, company, string(sealed)); err != nil {
+		t.Fatal(err)
+	}
+	found := &loadService{owner: owner, log: &safeBuffer{}}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		found.asked.Add(1)
+		time.Sleep(detectorWait)
+		_, _ = io.WriteString(w, `{"findings":[],"effects":[],"complete":true}`)
+	}))
+	t.Cleanup(api.Close)
+
+	path := filepath.Join(t.TempDir(), "vendors.json")
+	if err := os.WriteFile(path, file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	all := vendorSettings(path)
+	all["PHAROS_API_URL"], all["PHAROS_VENDOR_DATABASE_URL"], all["PHAROS_SIGNING_KEYS"], all["PHAROS_VENDOR_MEMORY_MB"] = api.URL, address, key, "512"
+	all["PHAROS_DECISION_ADDRESS"], all["PHAROS_VENDOR_ADDRESS"] = freeAddress(t), freeAddress(t)
+	if keys != "" {
+		all["PHAROS_ENTRA_URL"] = keys
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	log, done := found.log, make(chan error, 1)
+	go func() { done <- run(ctx, func(name string) string { return all[name] }, log) }()
+	t.Cleanup(func() {
+		stop()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	place := "http://" + all["PHAROS_VENDOR_ADDRESS"]
+	found.place = place
+	for range 100 {
+		if response, err := http.Get(place + "/health/live"); err == nil {
+			_ = response.Body.Close()
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return found
+}
+
 // TestLoad measures the goal of D-009 on this machine: signed requests over HTTP, a real
 // PostgreSQL, and detectors that need 60 ms.
 func TestLoad(t *testing.T) {
@@ -90,59 +169,8 @@ func TestLoad(t *testing.T) {
 		}
 		length = time.Duration(seconds) * time.Second
 	}
-	owner, address := cloudtest.Open(t)
-	public, private, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	policies, err := decision.BuiltIn()
-	if err != nil {
-		t.Fatal(err)
-	}
-	key := base64.StdEncoding.EncodeToString(public)
-	payload, err := contracts.Encode(contracts.Bundle{
-		SchemaVersion: contracts.Version, TenantID: company, BundleVersion: 1, CreatedAt: "2026-12-28T10:00:00.000Z", SigningKeys: []string{key}, Policies: policies,
-		Settings: contracts.Settings{
-			TrustedDomains: []string{"example.com"}, PathLabels: []contracts.PathLabel{{Pattern: "**/hr/**", Label: "confidential"}}, MCPTools: []contracts.MCPTool{},
-			DetectorTimeoutMS: 250, ApprovalRequestHours: 24, ApprovalUseHours: 8,
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sealed, err := envelope.Seal(envelope.Bundle, "", payload, private)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := owner.Exec(t.Context(), `INSERT INTO bundles VALUES ($1, 1, $2)`, company, string(sealed)); err != nil {
-		t.Fatal(err)
-	}
-	var asked atomic.Int64
-	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		asked.Add(1)
-		time.Sleep(detectorWait)
-		_, _ = io.WriteString(w, `{"findings":[],"effects":[],"complete":true}`)
-	}))
-	defer api.Close()
-
-	path := filepath.Join(t.TempDir(), "vendors.json")
-	if err := os.WriteFile(path, vendorJSON(nil), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	all := vendorSettings(path)
-	all["PHAROS_API_URL"], all["PHAROS_VENDOR_DATABASE_URL"], all["PHAROS_SIGNING_KEYS"], all["PHAROS_VENDOR_MEMORY_MB"] = api.URL, address, key, "512"
-	all["PHAROS_DECISION_ADDRESS"], all["PHAROS_VENDOR_ADDRESS"] = freeAddress(t), freeAddress(t)
-	ctx, stop := context.WithCancel(context.Background())
-	log, done := &safeBuffer{}, make(chan error, 1)
-	go func() { done <- run(ctx, func(name string) string { return all[name] }, log) }()
-	defer func() {
-		stop()
-		if err := <-done; err != nil {
-			t.Error(err)
-		}
-	}()
-
+	service := startLoad(t, vendorJSON(nil), "")
+	owner, log, place := service.owner, service.log, service.place
 	chats := make([]*chat, loadSessions)
 	var work sync.WaitGroup
 	for part := range 8 {
@@ -160,14 +188,6 @@ func TestLoad(t *testing.T) {
 	mathrand.Shuffle(len(chats), func(i, j int) { chats[i], chats[j] = chats[j], chats[i] })
 
 	web := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{MaxIdleConnsPerHost: 1000}}
-	place := "http://" + all["PHAROS_VENDOR_ADDRESS"]
-	for range 100 {
-		if response, err := web.Get(place + "/health/live"); err == nil {
-			_ = response.Body.Close()
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
 	var lock sync.Mutex
 	var times, first, later []time.Duration // all, those of a new conversation, and the others
 	var sent int64
@@ -230,7 +250,7 @@ func TestLoad(t *testing.T) {
 		}
 	}
 	t.Logf("%d requests in %.1f s (%.0f a second), %.0f KB each: p50 %s, p95 %s, p99 %s, longest %s. Answers: %v. Questions to the detectors: %d",
-		len(times), started.Seconds(), float64(len(times))/started.Seconds(), float64(sent)/float64(len(times))/1000, at(.5), at(.95), at(.99), at(1), answers, asked.Load())
+		len(times), started.Seconds(), float64(len(times))/started.Seconds(), float64(sent)/float64(len(times))/1000, at(.5), at(.95), at(.99), at(1), answers, service.asked.Load())
 	for result, number := range answers {
 		if !strings.HasPrefix(result, "200 ") {
 			t.Errorf("%d times %s", number, result)
@@ -247,5 +267,94 @@ func TestLoad(t *testing.T) {
 			SELECT (event->>'device_sequence')::bigint AS number, row_number() OVER (PARTITION BY event->'actor'->>'device_id' ORDER BY id) AS place FROM vendor_events) AS all_events`).
 		Scan(&events, &gaps); err != nil || events == 0 || gaps > 0 {
 		t.Errorf("%d events, %d with a wrong number, %v", events, gaps, err)
+	}
+}
+
+// TestStudioLoad measures the goal of M24: 99% of the answers in less than 700 ms.
+func TestStudioLoad(t *testing.T) {
+	if os.Getenv("PHAROS_LOAD") == "" {
+		t.Skip("PHAROS_LOAD is not set")
+	}
+	seconds := 30
+	if text := os.Getenv("PHAROS_LOAD_SECONDS"); text != "" {
+		seconds, _ = strconv.Atoi(text)
+	}
+	microsoft := newEntra(t)
+	data, _ := json.Marshal(fields{company: fields{"copilot_studio": studioJSON()}})
+	service := startLoad(t, data, microsoft.URL, contracts.MCPTool{Server: "copilot:env/agent", Tool: "Find [find]", Effects: []string{"read"}, Labels: []string{}})
+	token := "Bearer " + microsoft.token(audience)
+	type talk struct {
+		lock            sync.Mutex
+		user            string
+		history, output []any
+	}
+	talks := make([]*talk, loadSessions)
+	for i := range talks {
+		talks[i] = &talk{user: fmt.Sprintf("%08d-0000-4000-8000-000000000000", i)}
+	}
+	add := func(one *talk) {
+		say := func(role string) any {
+			return fields{"id": rand.Text(), "role": role, "content": sentences(800), "timestamp": "2026-12-29T10:00:00Z"}
+		}
+		one.history = append(one.history, say("user"), say("assistant"))
+		one.output = append(one.output, fields{"toolId": "find", "toolName": "Find", "timestamp": rand.Text(), "outputs": []any{fields{"name": "text", "value": sentences(2000)}}})
+	}
+	web := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{MaxIdleConnsPerHost: 1000}}
+	var lock sync.Mutex
+	var times []time.Duration
+	var sent int64
+	answers := map[string]int{}
+	began, count := time.Now(), seconds*loadRate
+	var work sync.WaitGroup
+	for number := range count {
+		if wait := time.Until(began.Add(time.Duration(number) * time.Second / loadRate)); wait > 0 {
+			time.Sleep(wait)
+		}
+		work.Go(func() {
+			one := talks[number%len(talks)]
+			one.lock.Lock()
+			defer one.lock.Unlock()
+			add(one)
+			body, _ := json.Marshal(fields{
+				"plannerContext": fields{"userMessage": "x", "chatHistory": one.history[max(0, len(one.history)-20):], "previousToolOutputs": one.output[max(0, len(one.output)-10):]},
+				"toolDefinition": fields{"id": "find", "type": "x", "name": "Find", "description": "x"}, "inputValues": fields{"query": sentences(100)},
+				"conversationMetadata": fields{"agent": fields{"id": "agent", "tenantId": entraTenant, "environmentId": "env", "isPublished": true}, "user": fields{"id": one.user, "tenantId": entraTenant}, "conversationId": "c"},
+			})
+			request, err := http.NewRequest("POST", service.place+studioPath+company+"/analyze-tool-execution", bytes.NewReader(body))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			request.Header.Set("Authorization", token)
+			start := time.Now()
+			response, err := web.Do(request)
+			result := "no answer"
+			if err == nil {
+				data, _ := io.ReadAll(response.Body)
+				_ = response.Body.Close()
+				result = fmt.Sprint(response.StatusCode, " ", string(data[:min(len(data), 40)]))
+			}
+			took := time.Since(start)
+			lock.Lock()
+			defer lock.Unlock()
+			times, sent = append(times, took), sent+int64(len(body))
+			answers[result]++
+		})
+	}
+	work.Wait()
+	slices.Sort(times)
+	at := func(part float64) time.Duration {
+		return times[min(int(part*float64(len(times))), len(times)-1)].Round(100 * time.Microsecond)
+	}
+	late := 0
+	for _, one := range times {
+		if one >= time.Second {
+			late++
+		}
+	}
+	t.Logf("%d requests in %d s, %.0f KB each: p50 %s, p95 %s, p99 %s, longest %s, %d after one second. Answers: %v. Questions to the detectors: %d",
+		len(times), seconds, float64(sent)/float64(len(times))/1000, at(.5), at(.95), at(.99), at(1), late, answers, service.asked.Load())
+	if at(.99) >= 700*time.Millisecond || late > 0 || len(answers) != 1 {
+		t.Error("the goal was missed")
 	}
 }

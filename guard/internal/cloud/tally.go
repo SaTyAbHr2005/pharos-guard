@@ -21,10 +21,10 @@ const (
 
 // tally counts what happened since it was written last. It says nothing about a person.
 type tally struct {
-	requests, denied, refused, unknownTypes int64
-	lastAt                                  time.Time
-	lastMS                                  float32
-	tools                                   toolCounts
+	requests, denied, refused, unknownTypes, late int64
+	lastAt                                        time.Time
+	lastMS                                        float32
+	tools                                         toolCounts
 }
 
 // toolCounts is by server and tool.
@@ -99,6 +99,7 @@ func (c *Core) writeTallies(ctx context.Context) {
 		c.log.Error("the counters of a connection cannot be stored", "company", tenant, "error", err)
 		c.tallies.add(tenant, func(now *tally) {
 			now.requests, now.denied, now.refused, now.unknownTypes = now.requests+one.requests, now.denied+one.denied, now.refused+one.refused, now.unknownTypes+one.unknownTypes
+			now.late += one.late
 			if now.lastAt.IsZero() {
 				now.lastAt, now.lastMS = one.lastAt, one.lastMS
 			}
@@ -142,9 +143,10 @@ func (d *Database) AddTally(ctx context.Context, tenant, day string, one tally, 
 				denied = $7 + CASE WHEN day = $5::text::date THEN denied ELSE 0 END,
 				refused = $8 + CASE WHEN day = $5::text::date THEN refused ELSE 0 END,
 				unknown_types = $9 + CASE WHEN day = $5::text::date THEN unknown_types ELSE 0 END,
+				late = $11 + CASE WHEN day = $5::text::date THEN late ELSE 0 END, late_total = late_total + $11,
 				day = $5::text::date, tools_unknown = $10
 			WHERE tenant_id = $1 AND vendor = $2`,
-			tenant, d.vendor, at, ms, day, one.requests, one.denied, one.refused, one.unknownTypes, data)
+			tenant, d.vendor, at, ms, day, one.requests, one.denied, one.refused, one.unknownTypes, data, one.late)
 		return err
 	})
 }

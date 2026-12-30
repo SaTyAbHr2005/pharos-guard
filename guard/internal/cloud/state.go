@@ -48,6 +48,7 @@ type key struct {
 	tenant, request, session string
 	product                  string
 	vendorUser, email        string
+	directory                string   // tenant and object ID, or ""
 	groups                   []string // nil when the vendor does not know them
 	who                      person   // for Settle
 }
@@ -55,7 +56,7 @@ type key struct {
 func (a *asking) key() key {
 	one := key{
 		tenant: a.tenant, request: a.frame.RequestID, session: a.session, product: tidy(a.frame.Product),
-		vendorUser: a.frame.Person.ID, email: a.frame.Person.Email, who: a.who,
+		vendorUser: a.frame.Person.ID, email: a.frame.Person.Email, directory: a.frame.Person.Directory, who: a.who,
 	}
 	if a.frame.Person.GroupsKnown {
 		one.groups = groupsOf(a.frame.Person.Groups)
@@ -85,6 +86,7 @@ type state struct {
 	labels []string
 	recent []counted
 	passed []passage
+	calls  []openCall
 	orders bool // a text seemed to give orders to the agent
 	stops  []stop
 	// Something does not work, so the risk rule counts.
@@ -95,7 +97,7 @@ type state struct {
 
 // same says whether a decision about the other state is also right for this one.
 func (s state) same(other state) bool {
-	return !s.degraded && !other.degraded && s.orders == other.orders && slices.Equal(s.labels, other.labels) && slices.Equal(s.passed, other.passed) &&
+	return !s.degraded && !other.degraded && s.orders == other.orders && slices.Equal(s.labels, other.labels) && slices.Equal(s.passed, other.passed) && slices.Equal(s.calls, other.calls) &&
 		slices.EqualFunc(s.recent, other.recent, func(a, b counted) bool { return a.kind == b.kind && a.count == b.count && a.at.Equal(b.at) }) &&
 		slices.Equal(s.stops, other.stops)
 }
@@ -105,6 +107,7 @@ type change struct {
 	labels []string
 	recent []counted
 	passed []passage
+	calls  []openCall
 	events [][]byte // with any device_sequence
 }
 
@@ -240,6 +243,57 @@ func addPassed(passed []passage, chain [][]byte) []passage {
 	return passed[max(0, len(passed)-maxPassed):]
 }
 
+// openCall is a tool that was let through, and whose answer has not come yet. The vendor
+// does not say which call an answer belongs to, only the tool.
+type openCall struct{ tool, action string }
+
+const maxCallsOpen = 20
+
+func toolOf(one *unit) string {
+	server := ""
+	if one.tool.MCPServer != nil {
+		server = *one.tool.MCPServer
+	}
+	return shortHash(server + "\x00" + one.tool.Name)
+}
+
+func writeCalls(all []openCall) ([]byte, error) {
+	rows := make([][2]string, len(all))
+	for i, one := range all {
+		rows[i] = [2]string{one.tool, one.action}
+	}
+	return json.Marshal(rows)
+}
+
+func readCalls(data []byte) ([]openCall, error) {
+	var rows [][]string
+	if json.Unmarshal(data, &rows) != nil {
+		return nil, errStored
+	}
+	all := make([]openCall, len(rows))
+	for i, row := range rows {
+		if len(row) != 2 {
+			return nil, errStored
+		}
+		all[i] = openCall{row[0], row[1]}
+	}
+	return all, nil
+}
+
+// marks returns a keyed hash for each message and answer of a step. The vendor sends only
+// the recent ones, so what they follow does not count (D-082).
+func (a *asking) marks() []passage {
+	mac := hmac.New(sha256.New, a.secret)
+	marks := []passage{}
+	for _, part := range a.frame.Parts[:len(a.frame.Parts)-1] {
+		mac.Reset()
+		mac.Write([]byte("part/" + a.session + "/"))
+		mac.Write(part.Hash[:])
+		marks = append(marks, passage{0, hex.EncodeToString(mac.Sum(nil)[:16])})
+	}
+	return marks
+}
+
 // stop is an order of the security team.
 type stop struct{ session, user, agent string } // user is empty for the whole company
 
@@ -287,7 +341,7 @@ type knownPerson struct {
 // nameOf changes when the vendor says something else about an account.
 func (k key) nameOf() string {
 	groups, _ := json.Marshal(k.groups)
-	return shortHash(k.tenant + "\x00" + k.vendorUser + "\x00" + k.email + "\x00" + string(groups))
+	return shortHash(k.tenant + "\x00" + k.vendorUser + "\x00" + k.email + "\x00" + k.directory + "\x00" + string(groups))
 }
 
 func (p *people) get(k key, now time.Time) (one person, fresh, found bool) {
@@ -321,7 +375,7 @@ func (a *asking) look(ctx context.Context) error {
 	if !fresh {
 		ask = person{}
 	}
-	limited, cancel := context.WithTimeout(ctx, lookTime)
+	limited, cancel := context.WithTimeout(ctx, a.connector.Pace.Look)
 	defer cancel()
 	got, first, err := a.store.Look(limited, name, ask)
 	if err != nil {

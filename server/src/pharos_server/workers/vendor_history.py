@@ -38,7 +38,7 @@ from ..queue import Batch, Queue, QueueError
 from ..settings import read_settings
 from . import sequences
 from .loop import serve, stop_signal
-from .vendor_events import parts
+from .vendor_events import PERSON, parts
 
 _log = logging.getLogger("pharos.history")
 VENDOR = "claude_enterprise"
@@ -57,8 +57,6 @@ _UNCHECKED = "inference_hooks_request_failed_open"
 _STOPPED = "inference_hooks_circuit_breaker_tripped"
 _RULE = "gap.vendor_unchecked"
 
-_PERSON = """
-SELECT user_id, device_id, groups FROM vendor_person($1, $2, $3, $4, NULL, $5, $6)"""
 _ERASED = """
 SELECT max(decided_at) FROM erasures
 WHERE tenant_id = $1 AND user_id = $2 AND status IN ('approved', 'done')"""
@@ -292,7 +290,7 @@ class _Run:
                 return
             # Without a user it belongs to nobody who is known.
             person = await connection.fetchrow(
-                _PERSON,
+                PERSON,
                 self._tenant_id,
                 VENDOR,
                 account,
@@ -415,7 +413,7 @@ async def report(
     opened = False
     if found.first and found.last:
         device_id = await connection.fetchval(
-            f"SELECT device_id FROM ({_PERSON}) AS nobody",  # noqa: S608
+            f"SELECT device_id FROM ({PERSON}) AS nobody",  # noqa: S608
             *(tenant_id, VENDOR, "", None, new_id("usr"), new_id("dev")),
         )
         await connection.execute(

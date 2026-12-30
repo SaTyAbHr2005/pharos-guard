@@ -47,6 +47,9 @@ WHERE tenant_id = $1 AND decided_at >= $2 AND decided_at < $3"""
 _DEVICES = """
 SELECT device_id, user_id FROM devices
 WHERE tenant_id = $1 AND kind = 'vendor' AND device_id = ANY ($2)"""
+# Who is behind an account at a vendor. Without a name it is everybody who is not named.
+PERSON = """
+SELECT user_id, device_id, groups FROM vendor_person($1, $2, $3, $4, NULL, $5, $6, NULL)"""
 _DONE = "DELETE FROM vendor_events WHERE tenant_id = $1 AND id = ANY ($2)"
 _FORGET = """
 DELETE FROM vendor_requests WHERE tenant_id = $1 AND received_at <= now() - interval '15 minutes'"""

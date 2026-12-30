@@ -9,6 +9,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -23,14 +24,40 @@ import (
 const (
 	timeFormat = "2006-01-02T15:04:05.000Z"
 
-	lookTime = 2 * time.Second // for the first questions to the database. After that the risk rule counts
-	// A disk that is slow for a moment must not deny what is harmless. The vendor waits for 5
-	// seconds, so the verdict has to be stored before that.
-	settleTime  = 2500 * time.Millisecond
-	settleLeast = 500 * time.Millisecond
-	settleBy    = 4500 * time.Millisecond // from the start of the request
-	maxRounds   = 2                       // questions for an approval for one request
+	maxRounds = 2 // questions for an approval for one request
 )
+
+// Pace says how long each step may take. What ends with By counts from the start of the
+// request. After that, the risk rule counts.
+type Pace struct {
+	Look               time.Duration // the first questions to the database
+	DetectBy           time.Duration // the detectors. 0 means twice the time that the company allows
+	Approve, ApproveBy time.Duration
+	Settle, SettleBy   time.Duration
+	SettleLeast        time.Duration
+}
+
+var (
+	// Calm is for a vendor that waits for 5 seconds. A disk that is slow for a moment must
+	// not deny what is harmless.
+	Calm = Pace{
+		Look: 2 * time.Second, Approve: 2 * time.Second, ApproveBy: 4 * time.Second,
+		Settle: 2500 * time.Millisecond, SettleBy: 4500 * time.Millisecond, SettleLeast: 500 * time.Millisecond,
+	}
+	// Quick is for a vendor that goes on after one second (D-081).
+	Quick = Pace{
+		Look: 200 * time.Millisecond, DetectBy: 420 * time.Millisecond, Approve: 200 * time.Millisecond, ApproveBy: 550 * time.Millisecond,
+		Settle: 300 * time.Millisecond, SettleBy: 700 * time.Millisecond, SettleLeast: 80 * time.Millisecond,
+	}
+)
+
+// within returns what is left for a step: at most this long, and not after by.
+func (a *asking) within(most, by time.Duration) time.Duration {
+	if by == 0 {
+		return most
+	}
+	return max(min(most, by-time.Since(a.start)), 0)
+}
 
 var (
 	// ErrNoPolicies means that nobody can decide for this company.
@@ -45,6 +72,7 @@ type Connector struct {
 	Vendor string
 	// HowToGoOn is the last sentence for a person whose message was stopped.
 	HowToGoOn func(product string) string
+	Pace      Pace
 }
 
 // server is the Control API, or a pretend one in tests.
@@ -106,8 +134,33 @@ type Answer struct {
 	Allow     bool
 	Reason    string // for the person, when it is no
 	Reference string // the ID of the verdict
+	Why       Why    // when it is no
 	// After is what can wait until the answer was sent. It returns at once.
 	After func()
+}
+
+// Why is the kind of a no.
+type Why int
+
+// A policy, a wait for an approval, a stop of the security team, or something that did
+// not work.
+const (
+	ByPolicy Why = iota + 1
+	WaitsForApproval
+	ByStop
+	ByFailure
+)
+
+func whyOf(verdict contracts.EventVerdict, link string) Why {
+	switch {
+	case link != "":
+		return WaitsForApproval
+	case slices.Contains(verdict.PolicyIDs, decision.StopID):
+		return ByStop
+	case verdict.Degraded:
+		return ByFailure
+	}
+	return ByPolicy
 }
 
 // asking is one request on its way.
@@ -122,8 +175,9 @@ type asking struct {
 	who   person
 	first state // as it was before the detectors were asked
 	units []*unit
-	chain [][]byte // of a conversation: the hash up to each part. chain[0] is about nothing
-	from  int      // the first part that is new
+	chain [][]byte  // of a conversation: the hash up to each part. chain[0] is about nothing
+	from  int       // the first part that is new
+	known []passage // of a step: a hash of each message and answer in it
 	// tooMany says that there are more calls than anybody can look at in time.
 	tooMany bool
 	again   bool // there is nothing new, but a stop counts for the newest part once more
@@ -144,7 +198,7 @@ func (c *Core) Decide(ctx context.Context, tenant string, frame vendor.Frame) (A
 			c.seen.release(tenant, frame.RequestID)
 		}
 	}()
-	if frame.Kind != "prompt" && frame.Kind != "tool_call" && frame.Kind != "file" {
+	if frame.Kind != "prompt" && frame.Kind != "tool_call" && frame.Kind != "file" && frame.Kind != "step" {
 		// The vendor asks to allow what is new, otherwise it counts as a failure.
 		if err := c.keepID(ctx, tenant, frame.RequestID); err != nil {
 			return Answer{}, err
@@ -192,9 +246,26 @@ func (c *Core) Unreadable(ctx context.Context, tenant, request, why string) (Ans
 	if c.Repeated(ctx, tenant, request) {
 		return Answer{}, ErrRepeated
 	}
-	c.log.Warn("a signed request cannot be looked at, so the answer is no", "company", tenant)
+	return c.Unseen(tenant, why), nil
+}
+
+// Unseen is a no about something that nobody looked at.
+func (c *Core) Unseen(tenant, why string) Answer {
+	c.log.Warn("a request of a vendor cannot be looked at, so the answer is no", "company", tenant, "why", why)
 	c.tallies.add(tenant, func(one *tally) { one.requests++; one.denied++; one.lastAt = c.clock() })
-	return Answer{Reason: "Pharos stopped this request. " + why + " " + c.connector.HowToGoOn("")}, nil
+	return Answer{Reason: "Pharos stopped this request. " + why + " " + c.connector.HowToGoOn(""), Why: ByFailure}
+}
+
+// Late counts an answer that came after the vendor had gone on.
+func (c *Core) Late(tenant string) {
+	c.log.Warn("an answer came too late for the vendor", "company", tenant)
+	c.tallies.add(tenant, func(one *tally) { one.late++ })
+}
+
+// Ready says whether the company has policies that can be used.
+func (c *Core) Ready(ctx context.Context, tenant string) bool {
+	_, err := c.rules(ctx, tenant)
+	return err == nil
 }
 
 // Repeated keeps the ID of a request that cannot be read, and says if it was there.
@@ -204,7 +275,7 @@ func (c *Core) Repeated(ctx context.Context, tenant, request string) bool {
 
 // keepID only fails for an ID that is known. Without the database, the memory has it.
 func (c *Core) keepID(ctx context.Context, tenant, request string) error {
-	limited, cancel := context.WithTimeout(ctx, lookTime)
+	limited, cancel := context.WithTimeout(ctx, c.connector.Pace.Look)
 	defer cancel()
 	err := c.store.Remember(limited, tenant, request)
 	if errors.Is(err, ErrRepeated) {
@@ -276,7 +347,7 @@ func (a *asking) decide(ctx context.Context) (Answer, error) {
 		}
 	}
 	for round := 1; away == nil; round++ {
-		limited, cancel := context.WithTimeout(ctx, max(min(settleTime, settleBy-time.Since(a.start)), settleLeast))
+		limited, cancel := context.WithTimeout(ctx, max(a.within(a.connector.Pace.Settle, a.connector.Pace.SettleBy), a.connector.Pace.SettleLeast))
 		var wants []*unit
 		away = a.store.Settle(limited, a.key(), func(st state) (change, error) {
 			if ready != nil && st.same(a.first) {
@@ -302,7 +373,7 @@ func (a *asking) decide(ctx context.Context) (Answer, error) {
 		}
 		replies, away = asked, nil
 	}
-	if errors.Is(away, ErrRepeated) || ctx.Err() != nil {
+	if errors.Is(away, ErrRepeated) || away != nil && ctx.Err() != nil { // what is stored counts
 		return Answer{}, errors.Join(away, ctx.Err())
 	}
 	if errors.Is(away, errGone) && !a.last {
@@ -328,7 +399,7 @@ func (a *asking) answer(done *outcome, stored bool) Answer {
 			}
 		}}
 	}
-	return Answer{Reason: a.reason(done.stopped), Reference: done.stopped.verdict.VerdictID, After: func() {}}
+	return Answer{Reason: a.reason(done.stopped), Reference: done.stopped.verdict.VerdictID, Why: whyOf(done.stopped.verdict, done.stopped.link), After: func() {}}
 }
 
 // Run looks for new policies and writes the counters, until the context ends.

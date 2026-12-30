@@ -27,6 +27,9 @@ import (
 	"time"
 
 	"golang.org/x/sync/semaphore"
+
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/cloud"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/entra"
 )
 
 const (
@@ -71,7 +74,7 @@ func vendorSettings(file string) map[string]string {
 	return map[string]string{
 		"PHAROS_DECISION_TOKEN": token, "PHAROS_VENDORS_FILE": file, "PHAROS_API_URL": "http://127.0.0.1:1", "PHAROS_VENDOR_TOKEN": strings.Repeat("t", 40),
 		"PHAROS_VENDOR_DATABASE_URL": "postgresql://nobody@127.0.0.1:1/test", "PHAROS_SIGNING_KEYS": base64.StdEncoding.EncodeToString(public),
-		"PHAROS_VENDOR_FINGERPRINT_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)), "PHAROS_VENDOR_MEMORY_MB": "96",
+		"PHAROS_VENDOR_FINGERPRINT_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)), "PHAROS_VENDOR_MEMORY_MB": "96", "PHAROS_ENTRA_URL": "http://127.0.0.1:1",
 	}
 }
 
@@ -84,16 +87,24 @@ func newListener(t *testing.T, file []byte) (*vendors, *safeBuffer) {
 	log := &safeBuffer{}
 	logger := slog.New(slog.NewTextHandler(log, nil))
 	all := vendorSettings(path)
-	core, database, err := openCore(func(name string) string { return all[name] }, logger)
+	var cores []*cloud.Core
+	for _, connector := range []cloud.Connector{enterprise, copilotStudio} {
+		core, database, err := openCore(connector, func(name string) string { return all[name] }, logger)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(database.Close)
+		cores = append(cores, core)
+	}
+	tokens, err := entra.New(all["PHAROS_ENTRA_URL"])
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(database.Close)
 	opened, err := openVendorFile(path, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := newVendors(core, opened, "96", logger)
+	v, err := newVendors(cores[0], cores[1], tokens, opened, "96", logger)
 	if err != nil {
 		t.Fatal(err)
 	}

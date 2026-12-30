@@ -1,5 +1,5 @@
--- The tables and the rights of pharos_vendor like in 0012_vendors.sql of the server, which
--- counts. Here is only what the tests of this folder need. {schema} and {role} are replaced.
+-- The tables and the rights of pharos_vendor like in 0012_vendors.sql and
+-- 0014_vendor_steps.sql of the server, which count. Here is only what the tests of this folder need. {schema} and {role} are replaced.
 
 CREATE TABLE bundles (
     tenant_id text NOT NULL, bundle_version bigint NOT NULL, envelope text NOT NULL,
@@ -13,7 +13,7 @@ CREATE TABLE vendor_people (
     PRIMARY KEY (tenant_id, vendor, vendor_user_id));
 CREATE TABLE vendor_sessions (
     tenant_id text NOT NULL, session_id text NOT NULL, user_id text NOT NULL, vendor text NOT NULL, product text NOT NULL,
-    labels text[] NOT NULL DEFAULT '{}', recent jsonb NOT NULL DEFAULT '[]', passed jsonb NOT NULL DEFAULT '[]',
+    labels text[] NOT NULL DEFAULT '{}', recent jsonb NOT NULL DEFAULT '[]', passed jsonb NOT NULL DEFAULT '[]', calls jsonb NOT NULL DEFAULT '[]',
     orders_at timestamptz, updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (tenant_id, session_id));
 CREATE TABLE vendor_requests (
     tenant_id text NOT NULL, vendor text NOT NULL, request_id text NOT NULL, received_at timestamptz NOT NULL DEFAULT now(),
@@ -24,7 +24,8 @@ CREATE TABLE vendor_events (
 CREATE TABLE vendor_connections (
     tenant_id text NOT NULL, vendor text NOT NULL, last_request_at timestamptz, last_verdict_ms real, day date,
     requests integer NOT NULL DEFAULT 0, denied integer NOT NULL DEFAULT 0, refused integer NOT NULL DEFAULT 0,
-    unknown_types integer NOT NULL DEFAULT 0, tools_unknown jsonb NOT NULL DEFAULT '{}', PRIMARY KEY (tenant_id, vendor));
+    unknown_types integer NOT NULL DEFAULT 0, tools_unknown jsonb NOT NULL DEFAULT '{}',
+    late integer NOT NULL DEFAULT 0, late_total bigint NOT NULL DEFAULT 0, PRIMARY KEY (tenant_id, vendor));
 
 DO $$
 DECLARE one text;
@@ -35,7 +36,7 @@ BEGIN
     END LOOP;
 END $$;
 
-CREATE FUNCTION vendor_person(p_tenant text, p_vendor text, p_vendor_user_id text, p_email text, p_groups text[], p_new_user text, p_new_device text)
+CREATE FUNCTION vendor_person(p_tenant text, p_vendor text, p_vendor_user_id text, p_email text, p_groups text[], p_new_user text, p_new_device text, p_directory text)
     RETURNS TABLE (user_id text, device_id text, groups text[])
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = {schema}, pg_temp AS $$
     #variable_conflict use_column

@@ -91,7 +91,7 @@ func (e databaseError) Error() string {
 	return "the database refused a question with the code " + string(e)
 }
 
-const readSession = `SELECT labels, recent, passed, orders_at IS NOT NULL FROM vendor_sessions WHERE tenant_id = $1 AND session_id = $2`
+const readSession = `SELECT labels, recent, passed, calls, orders_at IS NOT NULL FROM vendor_sessions WHERE tenant_id = $1 AND session_id = $2`
 
 const readStops = `SELECT coalesce(session_id, ''), coalesce(user_id, ''), coalesce(agent, '') FROM stops
 	WHERE tenant_id = $1 AND lifted_at IS NULL AND (kind = 'agent' OR session_id = $2 OR $2 = '') ORDER BY 1, 2, 3`
@@ -125,8 +125,8 @@ func (d *Database) Look(ctx context.Context, key key, who person) (person, state
 		if err != nil {
 			return who, found, err
 		}
-		batch.Queue(`SELECT user_id, device_id, groups FROM vendor_person($1, $2, $3, $4, $5, $6, $7)`,
-			key.tenant, d.vendor, key.vendorUser, key.email, key.groups, user, device).
+		batch.Queue(`SELECT user_id, device_id, groups FROM vendor_person($1, $2, $3, $4, $5, $6, $7, $8)`,
+			key.tenant, d.vendor, key.vendorUser, key.email, key.groups, user, device, key.directory).
 			QueryRow(func(row pgx.Row) error { return row.Scan(&who.UserID, &who.DeviceID, &who.Groups) })
 	}
 	if err := d.pool.SendBatch(ctx, batch).Close(); err != nil {
@@ -140,15 +140,18 @@ func (d *Database) Look(ctx context.Context, key key, who person) (person, state
 }
 
 func scanSession(row pgx.Row, found *state) error {
-	var recent, passed []byte
-	if err := row.Scan(&found.labels, &recent, &passed, &found.orders); err != nil {
+	var recent, passed, calls []byte
+	if err := row.Scan(&found.labels, &recent, &passed, &calls, &found.orders); err != nil {
 		return err
 	}
 	var err error
 	if found.recent, err = readRecent(recent); err != nil {
 		return err
 	}
-	found.passed, err = readPassed(passed)
+	if found.passed, err = readPassed(passed); err != nil {
+		return err
+	}
+	found.calls, err = readCalls(calls)
 	return err
 }
 
@@ -231,9 +234,13 @@ func (d *Database) settle(ctx context.Context, key key, decide func(state) (chan
 	if err != nil {
 		return false, err
 	}
+	calls, err := writeCalls(next.calls)
+	if err != nil {
+		return false, err
+	}
 	batch = &pgx.Batch{}
-	batch.Queue(`UPDATE vendor_sessions SET labels = $3, recent = $4, passed = $5, user_id = $6, product = $7, updated_at = now()
-		WHERE tenant_id = $1 AND session_id = $2`, key.tenant, key.session, list(next.labels), recent, passed, key.who.UserID, key.product)
+	batch.Queue(`UPDATE vendor_sessions SET labels = $3, recent = $4, passed = $5, user_id = $6, product = $7, calls = $8, updated_at = now()
+		WHERE tenant_id = $1 AND session_id = $2`, key.tenant, key.session, list(next.labels), recent, passed, key.who.UserID, key.product, calls)
 	if len(next.events) > 0 {
 		// The numbers of a device have no gap, because they come back when this fails.
 		batch.Queue(`WITH counter AS (

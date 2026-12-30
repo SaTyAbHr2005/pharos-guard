@@ -28,6 +28,7 @@ type outcome struct {
 	added   []string
 	recent  []counted
 	passed  []passage
+	calls   []openCall
 	before  state
 	replies map[*unit]*reply
 }
@@ -37,12 +38,15 @@ type outcome struct {
 // to approve first. It is empty when the replies are complete, and when an approval
 // would not help.
 func (a *asking) settle(st state, replies map[*unit]*reply) (*outcome, []*unit) {
-	done := &outcome{before: st, passed: st.passed, replies: replies}
+	done := &outcome{before: st, passed: st.passed, calls: st.calls, replies: replies}
 	from := a.from
 	if a.frame.Kind == "prompt" {
 		// Another request of this session can have let more through by now.
 		from = max(from, passedParts(a.chain, st.passed))
 		done.passed = addPassed(st.passed, a.chain)
+	}
+	if a.frame.Kind == "step" {
+		done.passed = a.known
 	}
 	stopped := isStopped(st.stops, a.session, a.who.UserID, a.agent())
 	if stopped && a.again {
@@ -50,6 +54,7 @@ func (a *asking) settle(st state, replies map[*unit]*reply) (*outcome, []*unit) 
 	}
 	recent, now := st.recent, a.clock()
 	var wants []*unit
+	var reached []string // labels of what the model has already, whatever the answer is
 	hopeless := false
 	for _, one := range a.units {
 		if one.index < from {
@@ -81,9 +86,16 @@ func (a *asking) settle(st state, replies map[*unit]*reply) (*outcome, []*unit) 
 				recent = addRecent(recent, decision.Count(one.all), now)
 			}
 		}
+		if a.reached(one) {
+			one.adds = labels
+			done.added, reached = union(done.added, labels), union(reached, labels)
+		}
 		if one.kind != ran && one.verdict.Decision == "deny" {
 			if done.stopped == nil {
 				done.stopped = one
+			}
+			if one.kind != call {
+				hopeless = true // nothing runs, so nobody has to approve a call
 			}
 			continue // the agent never gets it, so it changes nothing for the rest
 		}
@@ -108,11 +120,33 @@ func (a *asking) settle(st state, replies map[*unit]*reply) (*outcome, []*unit) 
 		}
 	}
 	if done.stopped != nil {
-		done.added, done.passed, recent = nil, st.passed, st.recent
+		done.added, done.passed, recent = reached, st.passed, st.recent
+	} else if a.frame.Kind == "step" {
+		done.calls = a.openCalls(done.units, st.calls)
 	}
 	done.recent = recent
 	a.finish(done, st)
 	return done, wants
+}
+
+// reached says whether the model had this before Pharos was asked. A no comes too late for
+// it, so its labels stay with the session.
+func (a *asking) reached(one *unit) bool {
+	return a.frame.Kind == "step" && (one.kind == message || one.kind == result)
+}
+
+// openCalls takes away the calls that have their answer now, and adds the new one.
+func (a *asking) openCalls(units []*unit, before []openCall) []openCall {
+	calls := slices.Clone(before)
+	for _, one := range units {
+		switch one.kind {
+		case result:
+			calls = slices.DeleteFunc(calls, func(other openCall) bool { return other.action == one.action })
+		case call:
+			calls = append(calls, openCall{toolOf(one), one.action})
+		}
+	}
+	return calls[max(0, len(calls)-maxCallsOpen):]
 }
 
 // finish puts into the events what only the whole request decides.
@@ -123,7 +157,7 @@ func (a *asking) finish(done *outcome, st state) {
 			known = union(known, one.adds)
 			continue
 		}
-		if done.stopped != nil {
+		if done.stopped != nil && !a.reached(one) {
 			// Nothing of a request goes through when one part does not. So it adds no labels.
 			one.event.LabelsAdded = []string{}
 			if one.kind == call {
@@ -138,7 +172,7 @@ func (a *asking) finish(done *outcome, st state) {
 
 // change turns the outcome into rows.
 func (o *outcome) change(a *asking) (change, error) {
-	next := change{labels: union(o.before.labels, o.added), recent: o.recent, passed: o.passed}
+	next := change{labels: union(o.before.labels, o.added), recent: o.recent, passed: o.passed, calls: o.calls}
 	var units []*unit
 	for _, one := range o.units {
 		if one.kind != ran {
