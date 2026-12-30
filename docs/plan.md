@@ -68,7 +68,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M22 | [Policy editor, simulation and Stage 3 check](#m22-policy-editor-simulation-and-stage-3-check) | M21 | In progress |
 | **Stage 4** | **Enterprise reach** | | |
 | M23 | [Claude apps for Enterprise](#m23-claude-apps-for-enterprise) | M22 | Done 28 December 2026 |
-| M24 | [Copilot Studio](#m24-copilot-studio) | M23 | In progress |
+| M24 | [Copilot Studio](#m24-copilot-studio) | M23 | Done 29 December 2026 |
 | M25 | [GitHub Copilot and Cursor](#m25-github-copilot-and-cursor) | M22 | Not started |
 | M26 | [ChatGPT Enterprise logs](#m26-chatgpt-enterprise-logs) | M22 | Not started |
 | M27 | [Agent libraries](#m27-agent-libraries) | M22 | Not started |
@@ -721,15 +721,17 @@ A connector tested only against a simulator must say so in the README.
 
 **Tasks**
 
-- [ ] M24.1 Build a simulator from the source page
-- [ ] M24.2 Add both endpoints and the Entra token check
-- [ ] M24.3 Answer well inside 1 second, because a late answer counts as allow
-- [ ] M24.4 Raise an alert whenever an answer was late
+- [x] M24.1 Build a simulator from the source page
+- [x] M24.2 Add both endpoints and the Entra token check
+- [x] M24.3 Answer well inside 1 second, because a late answer counts as allow
+- [x] M24.4 Raise an alert whenever an answer was late
 
 **Done when**
 
 - 99% of answers take less than 700 ms at 260 requests a second (target, see D-009).
 - A token meant for another service is refused.
+
+**Result (29 December 2026):** no real account was used, only a [pretend Copilot Studio](../testbed/src/pharos_testbed/studio_cloud.py) with a pretend Microsoft login. In five runs, 99% of the answers took 70 to 363 ms at 260 requests a second, see the [report](benchmarks/vendor-cloud.md#copilot-studio). A token for another service, app, company or time is refused, and so is one of a user or with another key. The [guide](vendor-cloud.md#microsoft-copilot-studio) shows how to connect it.
 
 ## M25: GitHub Copilot and Cursor
 
