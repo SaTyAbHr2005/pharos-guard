@@ -291,6 +291,24 @@ func (in fields) get(name string) string {
 	return text
 }
 
+// list returns a field that holds one text or a list of them.
+func (in fields) list(name string) []string {
+	raw, there := in.values[name]
+	if !there || raw.Kind() != '[' {
+		if text := in.get(name); text != "" {
+			return []string{text}
+		}
+		return nil
+	}
+	var all []string
+	if json.Unmarshal(raw, &all) != nil || len(all) > maxEffects ||
+		slices.ContainsFunc(all, func(text string) bool { return text == "" || strings.ContainsAny(text, hidden+inside) }) {
+		in.r.unreadable = true
+		return nil
+	}
+	return all
+}
+
 func (in fields) need(name string) string {
 	text := in.get(name)
 	if text == "" {
@@ -480,16 +498,19 @@ func (r *reader) fileTool(in fields, typ string) {
 // nearly every folder could hold a labelled place, so a search gets those labels
 // only when its pattern names such a place. LabelsIn finds the rest in the output.
 func (r *reader) search(tool string, in fields) {
-	pattern, glob, folder := in.get("pattern"), in.get("glob"), in.get("path")
-	if pattern == "" && glob == "" && folder == "" {
+	pattern, glob, places := in.get("pattern"), in.get("glob"), in.list("paths")
+	if folder := in.get("path"); folder != "" {
+		places = append(places, folder)
+	}
+	if pattern == "" && glob == "" && len(places) == 0 {
 		r.unreadable = true
 		return
 	}
-	if folder == "" {
-		folder = "."
+	if len(places) == 0 {
+		places = []string{"."}
 	}
 	below := alone
-	if strings.Contains(strings.ToLower(tool), "grep") {
+	if strings.Contains(strings.ToLower(tool), "grep") || tool == "rg" {
 		below = searched
 	} else if pattern != "" { // in a content search it is text to look for, never a place
 		if strings.HasPrefix(pattern, "~") || strings.HasPrefix(pattern, "/") || strings.HasPrefix(pattern, `\`) ||
@@ -499,7 +520,9 @@ func (r *reader) search(tool string, in fields) {
 			r.path("read", glob, exact, alone)
 		}
 	}
-	r.searchIn(plain(folder), below, pattern, glob)
+	for _, folder := range places {
+		r.searchIn(plain(folder), below, pattern, glob)
+	}
 }
 
 func (r *reader) searchIn(folder shell.Word, below depth, patterns ...string) {
