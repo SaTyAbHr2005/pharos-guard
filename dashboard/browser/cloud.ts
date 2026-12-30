@@ -7,7 +7,6 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContext } from "@playwright/test";
 import type { Incident, Role, Step, Story, Vendor } from "../src/server/api";
@@ -212,7 +211,7 @@ const KEY: string = JSON.parse(
   readFileSync(new URL("../../deploy/local/dev.json", import.meta.url), "utf8"),
 ).PHAROS_DASHBOARD_KEY;
 
-/** Start both. Each worker needs a port of its own. */
+/** Start both. Each worker needs a port of its own, and the one ten higher. */
 export async function start(port: number): Promise<Cloud> {
   let vendors = VENDORS.good;
   const asked: string[] = [];
@@ -227,11 +226,16 @@ export async function start(port: number): Promise<Cloud> {
     });
     answer.end(JSON.stringify(body ?? {}));
   });
-  await new Promise<void>((done) => api.listen(0, "127.0.0.1", done));
+  // Not any free port: Node refuses to call some, such as 6667.
+  const apiPort = port + 10;
+  await new Promise<void>((done, failed) => {
+    api.once("error", failed);
+    api.listen(apiPort, "127.0.0.1", done);
+  });
 
   const address = `http://127.0.0.1:${port}`;
   Object.assign(process.env, {
-    PHAROS_API_URL: `http://127.0.0.1:${(api.address() as AddressInfo).port}`,
+    PHAROS_API_URL: `http://127.0.0.1:${apiPort}`,
     PHAROS_DASHBOARD_URL: address,
     PHAROS_DASHBOARD_KEY: KEY,
     PHAROS_DASHBOARD_CLIENT_SECRET: randomBytes(32).toString("hex"),
@@ -241,10 +245,20 @@ export async function start(port: number): Promise<Cloud> {
   const program: ChildProcess = spawn(
     process.execPath,
     [next, "start", "-H", "127.0.0.1", "-p", String(port)],
-    { stdio: "ignore", env: process.env, cwd: fileURLToPath(new URL("..", import.meta.url)) },
+    {
+      stdio: ["ignore", "ignore", "pipe"],
+      env: process.env,
+      cwd: fileURLToPath(new URL("..", import.meta.url)),
+    },
   );
+  let said = "";
+  program.stderr?.on("data", (part) => {
+    said = (said + part).slice(-1000);
+  });
+  const gone = new Promise((done) => program.once("exit", done));
   const close = async () => {
     program.kill();
+    await gone; // the next one can need the same port
     api.closeAllConnections();
     await new Promise((done) => api.close(done));
   };
@@ -253,7 +267,7 @@ export async function start(port: number): Promise<Cloud> {
     if (found?.ok) break;
     if (tries > 100 || program.exitCode !== null) {
       await close();
-      throw new Error("the dashboard did not start. Was it built?");
+      throw new Error(`the dashboard did not start. Was it built? It said: ${said}`);
     }
     await new Promise((done) => setTimeout(done, 200));
   }
