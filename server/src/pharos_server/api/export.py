@@ -9,10 +9,10 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from datetime import UTC, datetime
 from typing import Any
 
-import asyncpg
 from fastapi.responses import StreamingResponse
 
 from .. import approvals, incidents, privacy
+from ..database import DatabaseLost
 from ..history import HistoryError
 from ..signin import Person
 from ..story import exported
@@ -80,7 +80,7 @@ async def lines(outside: Any, asker: Person, user_id: str) -> AsyncIterator[byte
             if part:
                 yield "".join(map(_line, part)).encode()
         yield b'{"type": "end", "complete": true}\n'
-    except (HistoryError, asyncpg.PostgresError, asyncpg.InterfaceError, OSError) as problem:
+    except (HistoryError, *DatabaseLost, OSError) as problem:
         # The answer has begun, so its status cannot change any more.
         _log.error("an export broke off: %s", type(problem).__name__)
 

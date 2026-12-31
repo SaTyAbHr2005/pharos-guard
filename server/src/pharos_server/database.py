@@ -12,6 +12,10 @@ _MOST_TURNS = 4  # at the same time in this process. The pool has 10 connections
 _MOST_OF_ONE = 2  # of them for one company, so that others are not kept out
 _LOCK = 7_140_922  # any number, the same for everybody who migrates
 
+# How a database that is away or just ended looks, together with OSError. Which one it is depends
+# on the moment. An InternalClientError can also be an answer that asyncpg cannot read.
+DatabaseLost = (asyncpg.PostgresError, asyncpg.InterfaceError, asyncpg.InternalClientError)
+
 
 class Database:
     """The database as the API and the worker see it."""

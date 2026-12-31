@@ -11,11 +11,9 @@ import time
 from collections.abc import Sequence
 from typing import Any
 
-import asyncpg
-
 from .accesslog import write_down, write_list
 from .contracts import DetectPart, Finding
-from .database import Database
+from .database import Database, DatabaseLost
 from .detect.documents import FORMAT, KEY_SIZE, LEAST, WORDS, fingerprints, judge, key_for
 from .ids import new_id
 from .settings import SettingsError
@@ -149,7 +147,7 @@ class Files:
         try:
             async with asyncio.timeout(ANSWER_TIME):
                 return await self._compare(tenant_id, parts)
-        except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError) as problem:
+        except (OSError, *DatabaseLost) as problem:
             _log.warning("no comparison with registered files: %s", type(problem).__name__)
             return [], False
 

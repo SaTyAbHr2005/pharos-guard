@@ -163,6 +163,7 @@ def test_only_the_first_part_of_a_field_has_a_place():
         Database(TimeoutError()),
         Database(asyncpg.PostgresConnectionError()),
         Database(asyncpg.InterfaceError("closed")),
+        Database(asyncpg.InternalClientError("unknown protocol state")),
         Database(ConnectionRefusedError()),
         Database("yes", wait=5),
     ],

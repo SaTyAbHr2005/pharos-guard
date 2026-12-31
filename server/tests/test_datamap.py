@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
+import asyncpg
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -142,3 +143,9 @@ def test_what_is_refused(api):
     api.history.problem = HistoryRefused("ClickHouse: status 500, code 159")
     answer = ask(api)
     assert answer.status_code == 503 and "ClickHouse" not in answer.text
+
+
+def test_a_database_that_ends_in_an_answer_is_away(api):
+    api.history.problem = asyncpg.InternalClientError("unknown protocol state")
+    answer = ask(api)
+    assert answer.status_code == 503 and "protocol" not in answer.text

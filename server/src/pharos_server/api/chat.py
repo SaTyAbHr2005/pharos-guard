@@ -11,7 +11,6 @@ import time
 from typing import Any
 from urllib.parse import parse_qs
 
-import asyncpg
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 from starlette.exceptions import HTTPException
 
@@ -21,6 +20,7 @@ from ..chat.accounts import SignInAgainError
 from ..chat.config import SlackSettings
 from ..chat.message import from_answer
 from ..chat.web import SendError
+from ..database import DatabaseLost
 from ..ids import is_valid_id
 from ..signin import NotSignedIn
 from .callers import AtDashboard, Services, SignedIn, read_body, write_time
@@ -161,7 +161,7 @@ async def _connect(
         ):
             result = await accounts.connect(connection, tenant_id, *user, code)
             person = await accounts.name_of(connection, tenant_id, *user[:2])
-    except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError) as problem:
+    except (*DatabaseLost, OSError) as problem:
         _log.error("no account was connected: %s", type(problem).__name__)
         result = "away"
     if result == "connected":

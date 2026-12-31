@@ -19,7 +19,7 @@ from ..bundles import BundleError, DecisionError, Engine, PoliciesRefusedError
 from ..chat.config import read_chat
 from ..chat.slack import Slack
 from ..chat.web import web_client
-from ..database import Database
+from ..database import Database, DatabaseLost
 from ..detect.service import DetectorService, orders_service
 from ..envelopes import ServerKeys, read_keys
 from ..evidence import open_evidence
@@ -185,7 +185,7 @@ def _add_errors(app: FastAPI) -> None:
     on(LoginServiceError, lambda _: (503, "The login service of the company does not answer."))
     # A value from outside that PostgreSQL cannot take, such as a time in the year 0
     on(asyncpg.DataError, lambda _: (422, "The request does not have the right form."))
-    for error in (QueueError, HistoryError, asyncpg.PostgresError, asyncpg.InterfaceError, OSError):
+    for error in (QueueError, HistoryError, *DatabaseLost, OSError):
         on(error, lambda _: (503, away))  # TimeoutError is an OSError
     on(DecisionError, lambda _: (503, away))
 
