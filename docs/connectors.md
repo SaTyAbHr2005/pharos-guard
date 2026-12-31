@@ -735,19 +735,42 @@ A failing hook never stops a message, also not with exit code 2. So Pharos print
 | MCP servers are not known by name | A tool needs a description under the server `unknown:` |
 | Pictures and files that a person attaches | Nothing, the hook does not name them |
 
-### Cursor
+### Cursor, now Grok Build
 
-**Not built yet.** On 30 December 2026, cursor.com says "Cursor is now Grok Build", and its pages lead to docs.grok.com. The desktop app can still be downloaded. The desktop and the terminal have hooks of different forms. Everything here is **Summary**, and F-25 comes first.
+**No connector is built yet.** cursor.com says "Cursor is now Grok Build", and its pages lead to docs.grok.com. **These are two programs with different hooks:**
 
-| Topic | Cursor |
-|---|---|
-| Source | [hooks](https://docs.grok.com/build/agents-window/hooks) |
-| Stops a tool | `preToolUse`, `beforeShellExecution`, `beforeMCPExecution`, `beforeReadFile` |
-| Stops a prompt | `beforeSubmitPrompt`. Check the exact behaviour in M25 |
-| Rewrites input | `updated_input` |
-| On failure | Allowed, unless `failClosed` is true |
-| Admin install | `C:\ProgramData\Cursor\hooks.json` on Windows, or from the cloud on Enterprise plans |
-| Not covered | Check in M25 |
+| | Desktop app, the old Cursor | Terminal program `grok` |
+|---|---|---|
+| Source | [hooks of the desktop app](https://docs.grok.com/build/agents-window/hooks) | [hooks of the terminal](https://docs.grok.com/build/features/hooks), [settings](https://docs.grok.com/build/settings/reference), [enterprise](https://docs.grok.com/build/enterprise) |
+| Hook files | `hooks.json` in `.cursor`, in the home folder or in a project | `*.json` in `.grok/hooks`, in the home folder or in a project |
+| Can Pharos test it? | Only with an account. Nothing was tried | Yes. It takes an own model, so no account is needed |
+
+All pages were read in full on 30 December 2026.
+
+**The desktop app (Verified, not tested).** `preToolUse` comes before every tool. `permission` set to `deny` stops it, `ask` has no effect there, and `updated_input` changes the input. `beforeSubmitPrompt` stops a message with `continue` set to `false`. A crash or a timeout lets the action run, unless the hook has `failClosed` set to `true`. Invalid JSON stops it. On Windows, commands run through PowerShell. For everybody on a machine: `C:\ProgramData\Cursor\hooks.json`, `/etc/cursor/hooks.json` or `/Library/Application Support/Cursor/hooks.json`. Messages have `conversation_id`, `hook_event_name`, `cursor_version`, `tool_name`, `tool_input` and `tool_use_id`, and also `user_email`, which Pharos must not keep.
+
+**The terminal program. Tested** with version 1.0.122 on Windows 11, on 30 December 2026, with a stand-in for the model, without an account and without the internet:
+
+- Every message has `hook_event_name`, `session_id`, `cwd` and `permission_mode`. Tool messages have `tool_name`, `tool_input`, `tool_use_id`, and afterwards `tool_response`. The same fields come a second time in the spelling `toolName`.
+- `toolInputTruncated` says that a part of the input is missing. Such a call must count as unreadable.
+- A sub-agent has a `session_id` of its own. `SubagentStart` names it in `agent_id`, together with the `session_id` of the agent that started it.
+- Tools: `run_terminal_command` and `monitor` run commands, on Windows in PowerShell 5.1. Others are `read_file`, `write`, `search_replace`, `list_dir`, `grep`, `spawn_subagent`. An MCP tool comes as `<server>__<tool>`, and its arguments are inside `tool_input.tool_input`.
+
+| The `PreToolUse` hook | Without `failClosed` | With it |
+|---|---|---|
+| answers `deny`, or ends with exit code 2 | Stopped | Stopped |
+| ends with exit code 1 | **Runs** | Stopped |
+| runs out of time | **Runs** | Stopped |
+| cannot be started | Not tried | Stopped |
+| prints cut off JSON | Not tried | Stopped |
+| prints other text or nothing | Not tried | **Runs** |
+
+- The form of Claude Code works too: its `deny`, its `ask`, and `updatedInput`. With `-p`, an `ask` is a no.
+- An empty answer or `allow` leaves the program's own question in place.
+- `UserPromptSubmit` stops a message with `block`, and with `failClosed` also when the hook fails. The model never got it.
+- **It also runs the hooks in the settings of Claude Code**, with the same answers. `GROK_CLAUDE_HOOKS_ENABLED=false`, or `hooks = false` under `[compat.claude]` in its settings, switches these off, and its own hooks go on. When both kinds are there, one `deny` is enough.
+- **When Pharos is installed only for Claude Code, it stops every tool of `grok`** (14 sessions with the real edge). Commands, reading, writing, searching, notes, sub-agents and MCP tools all got `base.unreadable`, because the connector for Claude Code does not know their names. The same happened without the edge. A message with a password was stopped, and other messages went through. So nothing gets past Pharos, but `grok` cannot be used, and the events say `claude_code`. **A connector for `grok` has to stop this first**, or everything stays blocked.
+- The page says that it reads the file of the desktop app too. In the test it reported errors for that file and ran none of its hooks.
 
 ---
 
@@ -804,7 +827,7 @@ Answer each one before the code that needs it. Then update the section above, ch
 | F-22 | Copilot Studio: does the user see `reason`? | A real environment and a blocked tool | Promising that people read why something was stopped |
 | F-23 | GitHub Copilot: do hooks in `policy.d` run, also in a repository with `disableAllHooks`, and can a person without admin rights avoid them? | Install once as an administrator and try | A level above `partly_protected` cannot be reached, so only the facts |
 | F-24 | GitHub Copilot: does it all hold with a real account and model, in VS Code, and when the person answers the question of a hook? | A free account, one session in the terminal and one in VS Code | Saying in the README that VS Code is covered |
-| F-25 | Cursor: which program do people install now, and which form of hooks does it use? | Read the pages of Grok Build in full, install it, and capture its messages | M25.3 |
+| F-25 | Desktop app of Grok Build, the old Cursor: do its hooks behave as the page says, and does a free account include them? | A free account and one session | Its connector |
 
 ## 13. Chat services
 
