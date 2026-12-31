@@ -172,10 +172,10 @@ def table():
     """Collect one line for each connector and scenario, and print them at the end."""
     lines = []
     yield lines
-    print("\n\nSCENARIO  CONNECTOR    DECISION  APPROVER       REASON                POLICY")
+    print("\n\nSCENARIO  CONNECTOR      DECISION  APPROVER       REASON                POLICY")
     for number, connector, *rest in sorted(lines, key=lambda one: (one[0], NAMES.index(one[1]))):
         decision, approvers, reason, policies, note = rest
-        columns = f"{number:<9} {connector:<12} {decision:<9} {approvers:<14} {reason:<21} "
+        columns = f"{number:<9} {connector:<14} {decision:<9} {approvers:<14} {reason:<21} "
         print(columns + policies + (f"  * {note}" if note else ""))
 
 
