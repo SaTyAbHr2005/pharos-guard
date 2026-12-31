@@ -279,25 +279,34 @@ func TestMessagesThatNobodyUnderstands(t *testing.T) {
 	t.Parallel()
 	m := newMachine(t)
 	m.run(t, io.Discard)
-	for agent, files := range map[string][2]string{"claude_code": {"claudecode", "pre_bash"}, "codex": {"codex", "pre_shell"}} {
+	for agent, files := range map[string][2]string{"claude_code": {"claudecode", "pre_bash"}, "codex": {"codex", "pre_shell"}, "github_copilot": {"githubcopilot", "pre_shell"}} {
+		name := func(field string) string { return field }
+		if agent == "github_copilot" {
+			name = func(field string) string {
+				return map[string]string{"session_id": "sessionId", "tool_name": "toolName", "tool_input": "toolArgs"}[field]
+			}
+		}
 		good := messageOf(t, files[0], files[1], nil)
-		for name, message := range map[string][]byte{
+		for title, message := range map[string][]byte{
 			"nothing":          nil,
 			"not JSON":         []byte("hello"),
 			"cut off":          good[:len(good)/2],
 			"a list":           []byte("[]"),
-			"no session":       messageOf(t, files[0], files[1], map[string]any{"session_id": nil}),
-			"no tool":          messageOf(t, files[0], files[1], map[string]any{"tool_name": nil}),
-			"no input":         messageOf(t, files[0], files[1], map[string]any{"tool_input": nil}),
-			"no command":       messageOf(t, files[0], files[1], map[string]any{"tool_input": map[string]any{}}),
-			"a strange input":  messageOf(t, files[0], files[1], map[string]any{"tool_input": map[string]any{"command": 5}}),
+			"no session":       messageOf(t, files[0], files[1], map[string]any{name("session_id"): nil}),
+			"no tool":          messageOf(t, files[0], files[1], map[string]any{name("tool_name"): nil}),
+			"no input":         messageOf(t, files[0], files[1], map[string]any{name("tool_input"): nil}),
+			"no command":       messageOf(t, files[0], files[1], map[string]any{name("tool_input"): map[string]any{}}),
+			"a strange input":  messageOf(t, files[0], files[1], map[string]any{name("tool_input"): map[string]any{"command": 5}}),
 			"an unknown event": messageOf(t, files[0], files[1], map[string]any{"hook_event_name": "PreEverything"}),
-			"an unknown tool":  messageOf(t, files[0], files[1], map[string]any{"tool_name": "Teleport"}),
+			"an unknown tool":  messageOf(t, files[0], files[1], map[string]any{name("tool_name"): "Teleport"}),
 		} {
+			if title == "an unknown event" && agent == "github_copilot" {
+				continue // its messages do not name the event
+			}
 			code, out, problems := m.hookOf(t, agent, message)
-			stopped := code == stopAction && out == "" && problems != "" || code == 0 && strings.Contains(out, `"permissionDecision":"deny"`)
+			stopped := code == stopAction && out == "" && problems != "" || strings.Contains(out, `"permissionDecision":"deny"`)
 			if !stopped {
-				t.Errorf("%s, %s: exit code %d, %q, %q", agent, name, code, out, problems)
+				t.Errorf("%s, %s: exit code %d, %q, %q", agent, title, code, out, problems)
 			}
 		}
 		if code, out, _ := m.hookOf(t, agent, messageOf(t, files[0], files[1], map[string]any{"new_field": fmt.Sprint(good)[:9]})); code != 0 || strings.Contains(out, "deny") {

@@ -20,7 +20,7 @@ const (
 	hookTime = 5 * time.Second
 	// Agents give the end of a session very little time.
 	hookTimeAtEnd = 500 * time.Millisecond
-	// Both Claude Code and Codex stop the action on this code.
+	// Every agent with hooks stops the action on this code.
 	stopAction = 2
 )
 
@@ -29,6 +29,7 @@ const (
 func runHook(ctx context.Context, from agent, in io.Reader, out, problems io.Writer) int {
 	refuse := func() int {
 		fmt.Fprintln(problems, "Pharos could not read this message, so it stopped the action.")
+		_, _ = out.Write(from.unread) // the exit code counts, also without it
 		return stopAction
 	}
 	data, err := io.ReadAll(io.LimitReader(in, hooks.MaxMessage+1))
@@ -63,6 +64,9 @@ func runHook(ctx context.Context, from agent, in io.Reader, out, problems io.Wri
 	// In one piece: Claude Code takes half an answer for plain text and goes on.
 	if _, err := out.Write(reply); err != nil {
 		return refuse()
+	}
+	if from.exitCode != nil {
+		return from.exitCode(reply)
 	}
 	return 0
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/claudecode"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/codex"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/githubcopilot"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 )
@@ -19,8 +20,11 @@ type agent struct {
 	minimum string // the first version that Pharos fully supports
 	read    func(data []byte, deviceID string, now time.Time) (hooks.Message, error)
 	answer  func(hooks.Message, contracts.Verdict) ([]byte, error)
-	layout  hooks.Layout
-	user    func() (string, error) // the settings file of the person
+	// The exit code after this answer. Without it, the code is always 0.
+	exitCode func(answer []byte) int
+	unread   []byte // what to print when a message cannot be checked, besides the exit code
+	layout   hooks.Layout
+	user     func() (string, error) // the settings file of the person
 	// For everybody on the machine. Without functions of its own, the file is
 	// changed like the one of a person.
 	managed          func() string
@@ -42,6 +46,13 @@ var agents = map[string]agent{
 		read: codex.Read, answer: codex.Answer, layout: codex.Layout, user: codex.UserSettings, managed: codex.ManagedFile,
 		next:  "One step is left: start codex, type /hooks, and trust the hooks of Pharos. Until then, Codex skips them and nothing is protected.",
 		quiet: "In Codex, type /hooks and trust them.",
+	},
+	githubcopilot.ID: {
+		name: "GitHub Copilot", program: "copilot", minimum: githubcopilot.MinimumVersion,
+		read: githubcopilot.Read, answer: githubcopilot.Answer, exitCode: githubcopilot.ExitCode, unread: githubcopilot.Unread,
+		layout: githubcopilot.Layout, user: githubcopilot.UserSettings, managed: githubcopilot.ManagedFile,
+		next:  "A folder that you trust in Copilot can switch the hooks off. Look at its files before you trust it.",
+		quiet: "Start a new session.",
 	},
 }
 

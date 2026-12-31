@@ -176,6 +176,7 @@ func TestCommandChangedAfterTheCheck(t *testing.T) {
 }
 
 func TestHookConfigurationIsProtected(t *testing.T) {
+	t.Setenv("COPILOT_HOME", "D:/cfg")
 	s := start(t, nil)
 	write := func(path string) contracts.Action {
 		return call(t, newID(t, "ses"), "file_write", "Write", map[string]string{"file_path": path})
@@ -208,6 +209,14 @@ func TestHookConfigurationIsProtected(t *testing.T) {
 		"stop Pharos on a new line": shell("frobnicate\nkill $(pidof pharos-edge)"),
 		"a new environment":         write("C:/home/sam/.codex/" + ".env"),
 		"the hooks of Codex":        write("C:/home/sam/.codex/hooks.json"),
+		"the hooks of Copilot":      write("C:/home/sam/.copilot/hooks/pharos.json"),
+		"one more hook of Copilot":  write("C:/work/.github/hooks/x.json"),
+		"Copilot without hooks":     write("C:/work/.github/copilot/settings.local.json"),
+		"Copilot in a new home":     shell("COPILOT_HOME=/tmp/x copilot -p hello"),
+		"Copilot with a new folder": shell("copilot --config-dir /tmp/x -p hello"),
+		"another home of Copilot":   write("D:/cfg/hooks/z.json"),
+		"a plugin in that home":     write("D:/cfg/installed-plugins/a/b/hooks.json"),
+		"Copilot trusts the folder": shell("copilot --trust-folder -p hello"),
 		"a skill with a hook":       call(t, newID(t, "ses"), "file_write", "Write", map[string]string{"file_path": "C:/work/.claude/" + "skills/x/SKILL.md", "content": "---\nhooks:\n  Stop: []\n---"}),
 	} {
 		if verdict := s.decide(t, action); verdict.ReasonCode != "self_protection" {
@@ -224,6 +233,8 @@ func TestHookConfigurationIsProtected(t *testing.T) {
 		"remove many files":         shell("rm *.json build/*"),
 		"a name with a sign":        shell("echo x > notes[1].txt"),
 		"a folder named codex":      shell("rm -r openai/codex"),
+		"start Copilot":             shell("copilot -p hello"),
+		"a workflow of GitHub":      write("C:/work/.github/workflows/check.yml"),
 		"a new skill":               write("C:/work/payroll/.claude/ski" + "lls/x/SKILL.md"),
 		"a sub-agent":               agent,
 	} {

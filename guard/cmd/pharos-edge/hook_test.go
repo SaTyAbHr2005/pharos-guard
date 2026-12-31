@@ -261,3 +261,18 @@ func TestCodexHook(t *testing.T) {
 		t.Errorf("the table is\n%s", table)
 	}
 }
+
+// Copilot blocks a message only for an answer, and not for an exit code.
+func TestCopilotMessageThatCannotBeChecked(t *testing.T) {
+	m := newMachine(t)
+	m.run(t, io.Discard)
+	large := messageOf(t, "githubcopilot", "prompt", map[string]any{"prompt": strings.Repeat("hello ", 200_000)})
+	for name, input := range map[string][]byte{"too large": large, "cut off": large[:len(large)-2], "nothing": nil} {
+		if code, out, _ := m.hookOf(t, "github_copilot", input); code != 2 || !strings.Contains(out, `"decision":"block"`) || !strings.Contains(out, `"permissionDecision":"deny"`) || strings.Contains(out, "hello") {
+			t.Errorf("%s: exit code %d, %.300s", name, code, out)
+		}
+	}
+	if code, out, _ := m.hookOf(t, "github_copilot", messageOf(t, "githubcopilot", "prompt", nil)); code != 0 || out != "" {
+		t.Errorf("a good message: exit code %d, %s", code, out)
+	}
+}

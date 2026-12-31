@@ -24,6 +24,7 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/analyse"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/claudecode"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/codex"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/githubcopilot"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/decision"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/detect"
@@ -135,6 +136,11 @@ var connectors = map[string]connector{
 		codex.Abilities, codex.Harmless,
 		codex.SettingsFiles, codex.SettingsPatterns, codex.ChangesHooks, codex.SwitchesOff, codex.HidesSettings,
 		"Codex", codex.MinimumVersion, codex.Check, false,
+	},
+	githubcopilot.ID: {
+		githubcopilot.Abilities, githubcopilot.Harmless,
+		githubcopilot.SettingsFiles, githubcopilot.SettingsPatterns, githubcopilot.ChangesHooks, githubcopilot.SwitchesOff, githubcopilot.HidesSettings,
+		"GitHub Copilot", githubcopilot.MinimumVersion, githubcopilot.Check, false,
 	},
 	// Its settings are in the folder of Pharos, which no agent may touch at all.
 	mcpgateway.ID: {

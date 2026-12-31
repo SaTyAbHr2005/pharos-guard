@@ -151,6 +151,31 @@ func TestManagedNeedsAProtectedProgram(t *testing.T) {
 	}
 }
 
+func TestInstallCopilot(t *testing.T) {
+	m := newMachine(t)
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("COPILOT_HOME", "")
+	path := filepath.Join(m.home, ".copilot", "hooks", "pharos.json")
+	if out := m.output(t, 0, "install", "github_copilot"); !strings.Contains(out, path) || !strings.Contains(out, "switch the hooks off") {
+		t.Error(out)
+	}
+	if out := m.output(t, 0, "install", "github_copilot"); !strings.Contains(out, "Nothing was changed") {
+		t.Error(out)
+	}
+	if err := os.WriteFile(path, []byte(`{"version":1,"hooks":{"preToolUse":[{"type":"command","exec":"C:\\old\\pharos-edge.exe","args":["hook","github_copilot"],"timeoutSec":60}]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.output(t, 0, "install", "github_copilot") // repairs it
+	m.run(t, io.Discard)
+	if out := m.output(t, 0, "status"); !strings.Contains(out, "github_copilot: partly protected, installed for user") {
+		t.Error(out)
+	}
+	m.output(t, 0, "uninstall", "github_copilot")
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the file is still there: %v", err)
+	}
+}
+
 func TestInstallCodex(t *testing.T) {
 	m := newMachine(t)
 	t.Setenv("PATH", t.TempDir())

@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
@@ -98,7 +99,11 @@ func installIn(id, path, program string, forAll bool) error {
 		return hooks.ErrInstalled
 	}
 	if forAll {
-		for _, place := range []string{filepath.Dir(filepath.Dir(path)), filepath.Dir(path)} {
+		var places []string // the folders below the one of the system, the highest first
+		for place := filepath.Dir(path); place != filepath.Dir(place) && !slices.Contains([]string{"ProgramData", "etc"}, filepath.Base(place)); place = filepath.Dir(place) {
+			places = append([]string{place}, places...)
+		}
+		for _, place := range places {
 			if err := local.MakeAdminFolder(place); err != nil {
 				return fmt.Errorf("%s: %w", place, err)
 			}
