@@ -69,7 +69,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | **Stage 4** | **Enterprise reach** | | |
 | M23 | [Claude apps for Enterprise](#m23-claude-apps-for-enterprise) | M22 | Done 28 December 2026 |
 | M24 | [Copilot Studio](#m24-copilot-studio) | M23 | Done 29 December 2026 |
-| M25 | [GitHub Copilot and Cursor](#m25-github-copilot-and-cursor) | M22 | Not started |
+| M25 | [GitHub Copilot and Cursor](#m25-github-copilot-and-cursor) | M22 | In progress |
 | M26 | [ChatGPT Enterprise logs](#m26-chatgpt-enterprise-logs) | M22 | Not started |
 | M27 | [Agent libraries](#m27-agent-libraries) | M22 | Not started |
 | M28 | [Browser extension](#m28-browser-extension) | M22 | Not started |
@@ -741,15 +741,17 @@ A connector tested only against a simulator must say so in the README.
 
 **Tasks**
 
-- [ ] M25.1 Read both source pages in full and replace every Summary mark
-- [ ] M25.2 Add the Copilot connector
+- [ ] M25.1 Read both source pages in full and replace every Summary mark. Copilot is done
+- [x] M25.2 Add the Copilot connector
 - [ ] M25.3 Add the Cursor connector, always with `failClosed`
-- [ ] M25.4 Run every Stage 1 scenario through both
+- [ ] M25.4 Run every Stage 1 scenario through both. Copilot is done, 15 of 15
 
 **Done when**
 
 - The marker test passes in both.
 - Their limits are shown in the dashboard through the protection level.
+
+**So far (30 December 2026):** GitHub Copilot is done, with the real program and a stand-in for the model. A real account and VS Code were not tried (F-24). Cursor waits: it is now called Grok Build, and its hooks have changed (F-25).
 
 ## M26: ChatGPT Enterprise logs
 
