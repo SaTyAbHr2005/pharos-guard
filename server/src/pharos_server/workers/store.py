@@ -109,7 +109,10 @@ class Worker:
     async def _one_by_one(self, deliveries: list[Delivery], problem: Exception) -> int:
         if len(deliveries) > 1:  # one of them is the reason, and the others must go on
             return sum([await self._keep([one]) for one in deliveries])
-        await self._later(deliveries, problem, _LONG_PAUSE)
+        # asyncpg can report a database that ended with this, and also an answer that it cannot
+        # read. So the others are tried alone, but this one comes back soon.
+        lost = isinstance(problem, asyncpg.InternalClientError)
+        await self._later(deliveries, problem, _PAUSE if lost else _LONG_PAUSE)
         return 0
 
     async def _later(self, deliveries: list[Delivery], problem: Exception, pause: float) -> None:
