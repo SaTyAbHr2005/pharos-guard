@@ -164,6 +164,7 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-133 | An agent of Grok Build writes `@salaries.csv` into the task of a sub-agent, and the file is read without a tool call | Pharos reads the task and treats it as reading this file. More than 999 files in one task are refused | M25 |
 | T-134 | Grok Build cuts a long input, or writes a result as numbers, and hides something from Pharos | A call with a cut input is stopped. Numbers are turned back into text before the search | M25 |
 | T-135 | Somebody works with Grok Build in a folder that they do not trust there, and no hook runs | Installing says so. **Nothing stops it**, because Grok Build does not start Pharos | M25 |
+| T-136 | Cursor does something else than its page says, and the connector lets an action through | Every hook has `failClosed`, and a call that Pharos cannot read is stopped. Installing says that nobody tried it in the app. **Nothing else before the test in F-25** | M25 |
 
 When a module adds a new way in, add a row here.
 

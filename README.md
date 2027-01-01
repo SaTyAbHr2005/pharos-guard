@@ -106,6 +106,8 @@ For GitHub Copilot CLI, write `github_copilot`. **A project that you trust in Co
 
 For Grok Build in the terminal, the program `grok` that Cursor has become, write `grok_build`. **In a folder that you have not trusted there, Grok Build runs no hooks, and nothing is protected.** It also uses the hooks for Claude Code. So install both when you have both, or its sub-agents are blocked.
 
+For Cursor, now the desktop app of Grok Build, write `cursor`. **This one was built from the vendor's page and never tried in the app.** [Try it first](docs/connectors.md#the-desktop-app) before you rely on it.
+
 Then see how well it protects, and what happened:
 
 ```powershell
@@ -266,19 +268,19 @@ Its answers were [compared with Cedar's own tool](docs/decisions.md#d-026-check-
 
 ## What is different for each agent
 
-The same [15 scenarios](docs/testing.md#5-stage-1-scenarios) ran through all seven ways to connect an agent, with stand-ins for the agents. The decision was the same, except here:
+The same [15 scenarios](docs/testing.md#5-stage-1-scenarios) ran through all eight ways to connect an agent, with stand-ins for the agents. The decision was the same, except here:
 
 | Way | What it cannot do | What happens instead |
 |---|---|---|
-| Codex, MCP gateway, Python kit | Ask you before a risky step | The step is blocked |
+| Codex, Cursor, MCP gateway, Python kit | Ask you before a risky step | The step is blocked |
 | MCP gateway, Python kit | See what you write to the agent | A password in your message is not stopped there |
 | Python kit | Meet a command that nobody can read | A function has to say what it does, or the program does not start |
 
 ## Planned agents
 
 - **Works now:** Claude Code, OpenAI Codex, GitHub Copilot CLI, Grok Build in the terminal, any agent that uses MCP, and agents built in Python, including with LangChain and LangGraph.
-- **Built, but never tried with a real account:** Claude apps for Enterprise and Microsoft Copilot Studio.
-- **Later:** Cursor, which is now the desktop app of Grok Build, ChatGPT Enterprise (history only), OpenAI Agents SDK and AI chat websites.
+- **Built, but never tried with a real account:** Cursor, Claude apps for Enterprise and Microsoft Copilot Studio.
+- **Later:** ChatGPT Enterprise (history only), OpenAI Agents SDK and AI chat websites.
 
 What each one lets Pharos see and stop is listed in [connector facts](docs/connectors.md).
 

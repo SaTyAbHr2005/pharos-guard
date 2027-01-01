@@ -741,17 +741,18 @@ A connector tested only against a simulator must say so in the README.
 
 **Tasks**
 
-- [ ] M25.1 Read both source pages in full and replace every Summary mark. Copilot is done
+- [x] M25.1 Read both source pages in full and replace every Summary mark
 - [x] M25.2 Add the Copilot connector
-- [ ] M25.3 Add the connectors for the two programs that Cursor has become, always so that a failing hook stops the action. The terminal program `grok` is done, the desktop app is not
-- [ ] M25.4 Run every Stage 1 scenario through both. Copilot and `grok` are done, 15 of 15 each
+- [x] M25.3 Add the connectors for the two programs that Cursor has become, always so that a failing hook stops the action
+- [x] M25.4 Run every Stage 1 scenario through each of them
+- [ ] M25.5 Try the connector for Cursor in the real app, with the test in connectors section 9. It needs an account
 
 **Done when**
 
 - The marker test passes in both.
 - Their limits are shown in the dashboard through the protection level.
 
-**So far (30 December 2026):** GitHub Copilot is done, with the real program and a stand-in for the model. A real account and VS Code were not tried (F-24). Cursor is now called Grok Build and has two programs with different hooks. The terminal program is done as well, in the same way (1 January 2027). The desktop app needs an account (F-25).
+**So far (1 January 2027):** GitHub Copilot and the terminal program of Grok Build, which Cursor has become, are done and pass the marker test with the real programs and a stand-in for the model. No account was used. A real account and VS Code were not tried for Copilot (F-24). The connector for the desktop app, the old Cursor, is built from the vendor's page and only tried in an imitation. **M25 stays open until M25.5** (F-25).
 
 ## M26: ChatGPT Enterprise logs
 

@@ -37,20 +37,20 @@ Left out: Gemini CLI. Its own documentation says Antigravity CLI replaced it on 
 
 ### Abilities of agents on a computer
 
-Every `yes` for `claude_code`, `codex`, `github_copilot` and `grok_build` is Tested, unless a fact is named. The other columns come from the vendors' pages.
+Every `yes` for `claude_code`, `codex`, `github_copilot` and `grok_build` is Tested, unless a fact is named. The other columns come from the vendors' pages. **For `cursor`, nobody tried them in the app.**
 
-| Ability | `claude_code` | `codex` | `mcp_gateway` | `python_sdk` | `langchain` | `github_copilot` | `grok_build` |
-|---|---|---|---|---|---|---|---|
-| `sees_prompt` | yes | yes | no | no | yes | yes | yes |
-| `can_block_prompt` | yes | yes | no | no | yes | yes | yes |
-| `can_block_tool_call` | yes | yes | yes | yes | yes | yes | yes |
-| `can_rewrite_tool_call` | yes | yes | yes | yes | yes | yes | yes |
-| `can_ask_user` | yes | no | no | no | yes, when the developer's program shows the question | yes, F-24 | yes |
-| `sees_tool_result` | yes | yes | yes | yes | yes | yes | yes |
-| `can_rewrite_tool_result` | yes | no | yes | no, the value goes back to the developer's program | yes | yes | yes |
-| `covers_all_tools` | yes, from v2.1.332 | no | no, only MCP tools | no, only wrapped functions | no, see section 11 | no | no, not in a folder that the person does not trust |
-| `strict_on_failure` | yes, with `onFailure`, from v2.1.295 | yes, with `onFailure`, from 0.173.0 | yes | yes | yes | no, a hook that runs out of time lets the tool run | yes, with `onFailure`, in 1.0.122 |
-| `user_cannot_disable` | no. Unknown when installed by an admin (F-12) | no. Unknown when installed by an admin (F-13) | no | no | no | no. Unknown when installed by an admin (F-23) | no |
+| Ability | `claude_code` | `codex` | `mcp_gateway` | `python_sdk` | `langchain` | `github_copilot` | `grok_build` | `cursor` |
+|---|---|---|---|---|---|---|---|---|
+| `sees_prompt` | yes | yes | no | no | yes | yes | yes | yes |
+| `can_block_prompt` | yes | yes | no | no | yes | yes | yes | yes |
+| `can_block_tool_call` | yes | yes | yes | yes | yes | yes | yes | yes |
+| `can_rewrite_tool_call` | yes | yes | yes | yes | yes | yes | yes | yes |
+| `can_ask_user` | yes | no | no | no | yes, when the developer's program shows the question | yes, F-24 | yes | no |
+| `sees_tool_result` | yes | yes | yes | yes | yes | yes | yes | yes |
+| `can_rewrite_tool_result` | yes | no | yes | no, the value goes back to the developer's program | yes | yes | yes | no, only of MCP tools |
+| `covers_all_tools` | yes, from v2.1.332 | no | no, only MCP tools | no, only wrapped functions | no, see section 11 | no | no, not in a folder that the person does not trust | no |
+| `strict_on_failure` | yes, with `onFailure`, from v2.1.295 | yes, with `onFailure`, from 0.173.0 | yes | yes | yes | no, a hook that runs out of time lets the tool run | yes, with `onFailure`, in 1.0.122 | unknown, `failClosed` should do it (F-25) |
+| `user_cannot_disable` | no. Unknown when installed by an admin (F-12) | no. Unknown when installed by an admin (F-13) | no | no | no | no. Unknown when installed by an admin (F-23) | no | no |
 
 ## 2. Rules for every connector
 
@@ -744,11 +744,46 @@ cursor.com says "Cursor is now Grok Build", and its pages lead to docs.grok.com.
 |---|---|---|
 | Source | [hooks of the desktop app](https://docs.grok.com/build/agents-window/hooks) | [hooks of the terminal](https://docs.grok.com/build/features/hooks), [settings](https://docs.grok.com/build/settings/reference), [enterprise](https://docs.grok.com/build/enterprise) |
 | Hook files | `hooks.json` in `.cursor`, in the home folder or in a project | `*.json` in `.grok/hooks`, in the home folder or in a project |
-| Connector | `cursor`, not built yet. It needs an account to test it | `grok_build`. It takes an own model, so no account is needed |
+| Connector | `cursor`. **Built from the vendor's page, and never tried in the app**, because that needs an account | `grok_build`. It takes an own model, so no account is needed |
 
 All pages were read in full on 30 December 2026.
 
-**The desktop app (Verified, not tested).** `preToolUse` comes before every tool. `permission` set to `deny` stops it, `ask` has no effect there, and `updated_input` changes the input. `beforeSubmitPrompt` stops a message with `continue` set to `false`. A crash or a timeout lets the action run, unless the hook has `failClosed` set to `true`. Invalid JSON stops it. On Windows, commands run through PowerShell. For everybody on a machine: `C:\ProgramData\Cursor\hooks.json`, `/etc/cursor/hooks.json` or `/Library/Application Support/Cursor/hooks.json`. Messages have `conversation_id`, `hook_event_name`, `cursor_version`, `tool_name`, `tool_input` and `tool_use_id`, and also `user_email`, which Pharos must not keep.
+#### The desktop app
+
+**Verified** on the vendor's pages about [hooks](https://docs.grok.com/build/agents-window/hooks) and [hooks of other tools](https://docs.grok.com/build/agents-window/reference/third-party-hooks), read on 30 December 2026 and 1 January 2027. The terminal program can run hooks in the format of the app (`cursor_hook_entries`). What was seen there is marked Imitated. It is no proof for the app.
+
+| Topic | Fact | Mark |
+|---|---|---|
+| Messages | `conversation_id`, `generation_id`, `hook_event_name`, `cursor_version`, `workspace_roots`, `tool_name`, `tool_input`, `tool_use_id`. Also `user_email`, which Pharos never reads | Verified, Imitated |
+| Before a tool | `preToolUse` comes before every tool. `permission` with `deny` stops it, and `updated_input` changes the input. `ask` has no effect, so Pharos says no where it would ask | Verified. Imitated for commands |
+| Names of tools | `Shell`, `Read`, `Write`, `Grep`, `Delete`, `Task`, `MCP:<tool>`. Before an MCP tool runs, nobody says which server it belongs to | Verified |
+| Fields of tools | `Shell` has `command` and `working_directory`. For the others the page names none. Pharos reads `file_path`, and stops a call in which it finds no path | Verified, Imitated |
+| Messages of a person | `beforeSubmitPrompt` stops one with `continue` set to `false`. Files that the person attached are in `attachments` | Verified, Imitated |
+| Results | `tool_output` is a text with JSON in it. A hook can only change those of MCP tools | Verified |
+| Sub-agents | `subagentStart` names one in `subagent_id`, and its parent in `parent_conversation_id`. In the imitation, the sub-agent then has its ID as `conversation_id` | Verified, Imitated |
+| A failing hook | With `failClosed`, a crash, a timeout, an exit code and an empty answer stop the action. Without it, only broken JSON and exit code 2 do | Verified, Imitated |
+| Commands of hooks | On Windows, PowerShell starts them | Verified |
+| Hooks of Claude Code | **The app runs them too, unless somebody switches that off** | Verified |
+
+**What Pharos does with it**
+
+- It answers every message with one JSON object, because silence is a failure. When there is nothing to say, that is `{}`. It never says `allow`, because no page tells if that skips the app's own question.
+- A message that comes through the hook for Claude Code gets its answer from this connector. When the app also has its own hook of Pharos, both answer, and the edge counts the event once (D-086).
+- It puts commands on Windows into the same wrapper as for Codex, because nobody says which shell runs them.
+- `pharos-edge install cursor` adds hooks to `hooks.json` in `.cursor` of the home folder. Other hooks in this file stay as they are. `--scope managed` uses `C:\ProgramData\Cursor`, `/etc/cursor` or `/Library/Application Support/Cursor`.
+
+**Known gaps:** PowerShell stands between the app and Pharos on Windows, and could turn letters such as é into a question mark (F-25). When a sub-agent does not use its `subagent_id` as `conversation_id`, it counts as a session of its own (F-25). Hooks of a person do not run for agents in the cloud (Verified). Inline completions read files, and Pharos does not check that. The name of an MCP server is unknown, so its tools need a description under the server `unknown:`.
+
+**The test in the app (F-25).** It needs a free account, and about 15 minutes:
+
+1. Install the app, sign in, and run `pharos-edge install cursor`.
+2. Ask the agent to run `echo hello`. It has to work, and `pharos-edge events` has to show it with the connector `cursor`.
+3. Send a message with a made-up password in it, such as `my password=` and a word. It has to be stopped.
+4. Ask the agent to read a file, to write one, to search for a word, to delete a file, and to let a sub-agent do something. None of it may be stopped as `base.unreadable`, except the deleting.
+5. Ask for `echo héllo`. The answer has to show the same letters.
+6. Mark a folder as confidential in `settings.json`. Let a sub-agent read a file in it, and then ask the main agent to send something outside. That has to be stopped.
+7. Close the folder, so that no project is open, and ask for a command. `pharos-edge events` has to show it as `PowerShell` on Windows.
+8. Stop Pharos, and ask for a command. It has to be stopped.
 
 #### The terminal program
 
@@ -856,7 +891,7 @@ Answer each one before the code that needs it. Then update the section above, ch
 | F-22 | Copilot Studio: does the user see `reason`? | A real environment and a blocked tool | Promising that people read why something was stopped |
 | F-23 | GitHub Copilot: do hooks in `policy.d` run, also in a repository with `disableAllHooks`, and can a person without admin rights avoid them? | Install once as an administrator and try | A level above `partly_protected` cannot be reached, so only the facts |
 | F-24 | GitHub Copilot: does it all hold with a real account and model, in VS Code, and when the person answers the question of a hook? | A free account, one session in the terminal and one in VS Code | Saying in the README that VS Code is covered |
-| F-25 | Desktop app of Grok Build, the old Cursor: do its hooks behave as the page says, and does a free account include them? | A free account and one session | Its connector |
+| F-25 | Desktop app of Grok Build, the old Cursor: does the connector work in it? What are the fields of its tools, does it accept `{}`, and which shell runs commands on Windows? | A free account and the test in section 9 | Trusting `cursor` |
 
 ## 13. Chat services
 
