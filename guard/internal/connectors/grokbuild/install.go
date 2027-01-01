@@ -99,7 +99,7 @@ var SettingsPatterns = func() []string {
 }()
 
 // SettingsFiles returns the files of the current person that decide about the
-// hooks. "/**" means everything below a folder.
+// hooks. "/**" stands for all folders and files below.
 func SettingsFiles() []string {
 	folder, err := home() // GROK_HOME can lead to any folder
 	if err != nil {
@@ -107,9 +107,7 @@ func SettingsFiles() []string {
 	}
 	var files []string
 	for _, name := range decides {
-		if !strings.Contains(strings.TrimSuffix(name, "/**"), "*") {
-			files = append(files, filepath.Join(folder, name))
-		}
+		files = append(files, filepath.Join(folder, name))
 	}
 	return files
 }

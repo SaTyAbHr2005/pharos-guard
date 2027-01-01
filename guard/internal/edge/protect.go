@@ -54,10 +54,10 @@ func newProtection(folder, program string, port int) (protection, error) {
 	for _, c := range connectors {
 		own.Patterns = append(own.Patterns, c.patterns...)
 		for _, file := range c.files() {
-			if folder, all := strings.CutSuffix(filepath.ToSlash(file), "/**"); all {
+			if folder, rest, all := strings.Cut(filepath.ToSlash(file), "/**"); all {
 				if cleaned, err := paths.Clean(folder, ""); err == nil && !strings.ContainsAny(folder, "*?[") {
 					for _, form := range cleaned.Both() {
-						own.Patterns = append(own.Patterns, form+"/**")
+						own.Patterns = append(own.Patterns, form+"/**"+rest)
 					}
 				}
 				continue
