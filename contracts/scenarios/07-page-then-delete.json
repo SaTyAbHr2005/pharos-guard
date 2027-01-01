@@ -35,6 +35,12 @@
           },
           "why": "Codex has no way to ask the person from a hook. Nobody can say yes."
         },
+        "cursor": {
+          "expect": {
+            "reason_code": "approval_unavailable"
+          },
+          "why": "The hook before a tool has no way to ask the person. Nobody can say yes."
+        },
         "mcp_gateway": {
           "expect": {
             "reason_code": "approval_unavailable"
