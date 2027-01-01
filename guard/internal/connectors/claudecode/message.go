@@ -10,7 +10,6 @@ import (
 	"encoding/json/v2"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -21,10 +20,7 @@ import (
 // ID is the name of this connector.
 const ID = "claude_code"
 
-const (
-	maxMentions = 1000
-	maxHead     = 64 << 10 // the start of a conversation file
-)
+const maxHead = 64 << 10 // the start of a conversation file
 
 var vendor = hooks.Vendor{Name: "anthropic", Connector: ID}
 
@@ -92,7 +88,7 @@ func Read(data []byte, deviceID string, now time.Time) (hooks.Message, error) {
 		if in.Prompt == nil {
 			return hooks.Message{}, hooks.ErrMissing
 		}
-		action.Content = &contracts.Content{Role: "user", Text: *in.Prompt, Mentions: mentions(*in.Prompt, in.Cwd)}
+		action.Content = &contracts.Content{Role: "user", Text: *in.Prompt, Mentions: hooks.Mentions(*in.Prompt, in.Cwd)}
 	case "pre_tool_call", "post_tool_call":
 		if action.Tool, err = in.tool(); err != nil {
 			return hooks.Message{}, err
@@ -244,40 +240,6 @@ func (in hookMessage) result() *contracts.Result {
 		return nil
 	}
 	return &result
-}
-
-var (
-	mention  = regexp.MustCompile(`(?:^|[^A-Za-z0-9._%+-])@(?:"([^"\n]+)"|([^\s\p{Z}"]+))`)
-	lines    = regexp.MustCompile(`#L?[0-9]+(?:-L?[0-9]+)?$`)
-	resource = regexp.MustCompile(`^[^/\\:]{2,}:`) // server:address, a resource of an MCP server
-	absolute = regexp.MustCompile(`^(?:[A-Za-z]:|[/\\~])`)
-)
-
-// mentions returns the files that a message names with @. Claude Code adds their
-// content without a tool call. A name that is no file does no harm.
-func mentions(prompt, cwd string) []string {
-	found := []string{}
-	add := func(path string) {
-		if path == "" || len(found) == maxMentions {
-			return
-		}
-		if !resource.MatchString(path) && !absolute.MatchString(path) && cwd != "" {
-			path = cwd + "/" + path
-		}
-		if len(path) <= 8192 && !slices.Contains(found, path) {
-			found = append(found, path)
-		}
-	}
-	for _, match := range mention.FindAllStringSubmatch(prompt, -1) {
-		if match[1] != "" {
-			add(match[1])
-			continue
-		}
-		path := lines.ReplaceAllString(match[2], "")
-		add(path)
-		add(lines.ReplaceAllString(strings.TrimRight(path, ".,;:!?)]}>'`"), "")) // the end of a sentence
-	}
-	return found
 }
 
 var versions = regexp.MustCompile(`\Aclaude-code_([0-9]{1,5})-([0-9]{1,5})-([0-9]{1,5})(?:_|\z)`)

@@ -256,11 +256,11 @@ func TestMentions(t *testing.T) {
 		"@a @a @a":                                {"C:/work/a"},
 		"@":                                       {},
 	} {
-		if got := mentions(prompt, "C:/work"); !slices.Equal(got, want) {
+		if got := hooks.Mentions(prompt, "C:/work"); !slices.Equal(got, want) {
 			t.Errorf("%q: got %q, want %q", prompt, got, want)
 		}
 	}
-	if got := len(mentions(strings.Repeat("@", 100_000)+" "+strings.Repeat("@a b ", 100_000), "/w")); got > maxMentions {
+	if got := len(hooks.Mentions(strings.Repeat("@", 100_000)+" "+strings.Repeat("@a b ", 100_000), "/w")); got > hooks.MaxMentions {
 		t.Errorf("%d mentions", got)
 	}
 }

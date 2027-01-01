@@ -70,7 +70,7 @@ func changed(tool contracts.Tool, transform *contracts.Transform) (jsontext.Valu
 	if err := json.Unmarshal(input, &given); err != nil {
 		return nil, err
 	}
-	command := pinned(given.Command)
+	command := hooks.Pinned(given.Command)
 	if command == given.Command && transform == nil {
 		return nil, nil
 	}

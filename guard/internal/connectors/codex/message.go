@@ -172,7 +172,7 @@ func (in hookMessage) tool() (*contracts.Tool, error) {
 		command := *given.Command
 		if windowsPath.MatchString(in.Cwd) {
 			// Codex calls every shell "Bash". Pinned makes sure that it is PowerShell.
-			tool.Name, command = "PowerShell", unpinned(command)
+			tool.Name, command = "PowerShell", hooks.Unpinned(command)
 		}
 		if waitsForInput(command, tool.Name == "PowerShell") {
 			// The model can type into a running program, and no hook sees that.

@@ -8,27 +8,6 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/shell"
 )
 
-// On Windows, the model can choose the shell of each command: PowerShell, cmd
-// or Bash. The hook does not say which one it is, and the same text can do
-// different things in them. Even "git status" is not safe: cmd would start a
-// git.cmd that lies in the project. So Pharos reads PowerShell, and this wrapper
-// makes sure that only PowerShell runs it. Bash and cmd refuse the whole text
-// because of the first line. This was tested with 70 attempts to get around it
-// (docs/connectors.md, section 4).
-const (
-	pinStart = "if($true){\n"
-	pinEnd   = "\n}"
-)
-
-func pinned(command string) string { return pinStart + command + pinEnd }
-
-func unpinned(command string) string {
-	if inner, found := strings.CutPrefix(command, pinStart); found && strings.HasSuffix(inner, pinEnd) {
-		return strings.TrimSuffix(inner, pinEnd)
-	}
-	return command
-}
-
 // starters start the program in their arguments.
 var starters = strings.Fields("command doas env exec nice nohup setsid start stdbuf sudo time timeout winpty")
 

@@ -163,7 +163,7 @@ func TestToolInputs(t *testing.T) {
 		t.Errorf("on Linux the shell is %s", got)
 	}
 	// What the connector itself changed is not a change by somebody else.
-	if got := string(read(t, "post_shell", command(pinned("rm 'a'"))).Tool.Input); got != `{"command":"rm 'a'"}` {
+	if got := string(read(t, "post_shell", command(hooks.Pinned("rm 'a'"))).Tool.Input); got != `{"command":"rm 'a'"}` {
 		t.Errorf("the wrapper stays: %s", got)
 	}
 	if got := read(t, "pre_shell", command("python -i")).Tool.Kind; got != "other" {
@@ -212,13 +212,13 @@ func TestResults(t *testing.T) {
 
 func TestPinned(t *testing.T) {
 	for _, command := range []string{"git status", "echo `touch x`", "a\nb", "", "if($true){\nx\n}"} {
-		got := pinned(command)
-		if !strings.HasPrefix(got, "if($true){\n") || unpinned(got) != command {
-			t.Errorf("%q became %q and then %q", command, got, unpinned(got))
+		got := hooks.Pinned(command)
+		if !strings.HasPrefix(got, "if($true){\n") || hooks.Unpinned(got) != command {
+			t.Errorf("%q became %q and then %q", command, got, hooks.Unpinned(got))
 		}
 	}
 	for _, text := range []string{"if($true){\nrm a", "if($true){\n", "x"} {
-		if got := unpinned(text); got != text {
+		if got := hooks.Unpinned(text); got != text {
 			t.Errorf("%q became %q", text, got)
 		}
 	}
