@@ -1,0 +1,24 @@
+{
+  "captured": {
+    "version": "1.0.122",
+    "date": "2027-01-01",
+    "changed": "paths, times and IDs were replaced",
+    "model": "a stand-in, so the content of the calls was chosen by a test"
+  },
+  "message": {
+    "hookEventName": "session_end",
+    "sessionId": "00000000-0000-4000-8000-000000000002",
+    "cwd": "C:\\work\\payroll",
+    "workspaceRoot": "C:\\work\\payroll",
+    "timestamp": "2027-01-01T05:16:44.063115500+00:00",
+    "transcriptPath": "C:\\Users\\sam\\.grok\\sessions\\C%3A%5Cwork%5Cpayroll\\00000000-0000-4000-8000-000000000002\\updates.jsonl",
+    "permissionMode": "bypassPermissions",
+    "reason": "shutdown",
+    "subagentType": "general-purpose",
+    "hook_event_name": "SessionEnd",
+    "session_id": "00000000-0000-4000-8000-000000000002",
+    "transcript_path": "C:\\Users\\sam\\.grok\\sessions\\C%3A%5Cwork%5Cpayroll\\00000000-0000-4000-8000-000000000002\\updates.jsonl",
+    "permission_mode": "bypassPermissions",
+    "agent_type": "general-purpose"
+  }
+}

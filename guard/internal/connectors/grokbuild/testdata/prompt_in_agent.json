@@ -1,0 +1,23 @@
+{
+  "captured": {
+    "version": "1.0.122",
+    "date": "2027-01-01",
+    "changed": "paths, times and IDs were replaced",
+    "model": "a stand-in, so the content of the calls was chosen by a test"
+  },
+  "message": {
+    "hookEventName": "user_prompt_submit",
+    "sessionId": "00000000-0000-4000-8000-000000000002",
+    "cwd": "C:\\work\\payroll",
+    "workspaceRoot": "C:\\work\\payroll",
+    "timestamp": "2027-01-01T05:16:44.063115500+00:00",
+    "promptId": "00000000-0000-4000-8000-000000000009",
+    "permissionMode": "bypassPermissions",
+    "prompt": "INNER-TASK 1",
+    "subagentType": "general-purpose",
+    "hook_event_name": "UserPromptSubmit",
+    "session_id": "00000000-0000-4000-8000-000000000002",
+    "permission_mode": "bypassPermissions",
+    "agent_type": "general-purpose"
+  }
+}

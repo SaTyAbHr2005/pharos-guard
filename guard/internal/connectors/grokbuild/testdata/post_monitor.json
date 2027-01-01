@@ -1,0 +1,52 @@
+{
+  "captured": {
+    "version": "1.0.122",
+    "date": "2027-01-01",
+    "changed": "paths, times and IDs were replaced",
+    "model": "a stand-in, so the content of the calls was chosen by a test"
+  },
+  "message": {
+    "hookEventName": "post_tool_use",
+    "sessionId": "00000000-0000-4000-8000-000000000001",
+    "cwd": "C:\\work\\payroll",
+    "workspaceRoot": "C:\\work\\payroll",
+    "timestamp": "2027-01-01T05:16:44.063115500+00:00",
+    "transcriptPath": "C:\\Users\\sam\\.grok\\sessions\\C%3A%5Cwork%5Cpayroll\\00000000-0000-4000-8000-000000000001\\updates.jsonl",
+    "permissionMode": "bypassPermissions",
+    "toolName": "monitor",
+    "toolUseId": "call_results_10_0",
+    "toolInput": {
+      "command": "echo one; echo two",
+      "description": "m",
+      "persistent": false
+    },
+    "toolResult": {
+      "type": "Monitor",
+      "taskId": "5f731a2a-2035-4927-802c-f548fdff0785",
+      "timeoutMs": 36000000,
+      "persistent": false
+    },
+    "toolInputTruncated": false,
+    "toolResultTruncated": false,
+    "durationMs": 10,
+    "isBackgrounded": false,
+    "hook_event_name": "PostToolUse",
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "transcript_path": "C:\\Users\\sam\\.grok\\sessions\\C%3A%5Cwork%5Cpayroll\\00000000-0000-4000-8000-000000000001\\updates.jsonl",
+    "permission_mode": "bypassPermissions",
+    "tool_name": "monitor",
+    "tool_input": {
+      "command": "echo one; echo two",
+      "description": "m",
+      "persistent": false
+    },
+    "tool_response": {
+      "type": "Monitor",
+      "taskId": "5f731a2a-2035-4927-802c-f548fdff0785",
+      "timeoutMs": 36000000,
+      "persistent": false
+    },
+    "tool_use_id": "call_results_10_0",
+    "duration_ms": 10
+  }
+}

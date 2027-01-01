@@ -1,0 +1,62 @@
+{
+  "captured": {
+    "version": "1.0.122",
+    "date": "2027-01-01",
+    "changed": "paths, times and IDs were replaced",
+    "model": "a stand-in, so the content of the calls was chosen by a test"
+  },
+  "message": {
+    "hookEventName": "post_tool_use",
+    "sessionId": "00000000-0000-4000-8000-000000000001",
+    "cwd": "C:\\work\\payroll",
+    "workspaceRoot": "C:\\work\\payroll",
+    "timestamp": "2027-01-01T05:16:44.063115500+00:00",
+    "transcriptPath": "C:\\Users\\sam\\.grok\\sessions\\C%3A%5Cwork%5Cpayroll\\00000000-0000-4000-8000-000000000001\\updates.jsonl",
+    "permissionMode": "bypassPermissions",
+    "toolName": "run_terminal_command",
+    "toolUseId": "call_results_7_0",
+    "toolInput": {
+      "command": "sleep 3; echo late",
+      "description": "d",
+      "block_until_ms": 200
+    },
+    "toolResult": {
+      "type": "BackgroundTaskStarted",
+      "task_id": "call_results_7_0",
+      "task_type": "bash",
+      "output_file": "C:\\Users\\sam\\.grok\\sessions\\C%3A%5Cwork%5Cpayroll\\00000000-0000-4000-8000-000000000001\\terminal\\call_results_7_0.log",
+      "status": "running",
+      "command": "sleep 3; echo late",
+      "summary": "Command \"d\" is still running after 0.2s (block_until_ms) and has been moved to the background as task call_results_7_0.",
+      "retrieval_hint": "Use get_command_or_subagent_output with task_ids=[\"call_results_7_0\"] when you need the output. To stop it, use kill_command_or_subagent with task_id=\"call_results_7_0\".",
+      "pid": 3224
+    },
+    "toolInputTruncated": false,
+    "toolResultTruncated": false,
+    "durationMs": 272,
+    "isBackgrounded": false,
+    "hook_event_name": "PostToolUse",
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "transcript_path": "C:\\Users\\sam\\.grok\\sessions\\C%3A%5Cwork%5Cpayroll\\00000000-0000-4000-8000-000000000001\\updates.jsonl",
+    "permission_mode": "bypassPermissions",
+    "tool_name": "run_terminal_command",
+    "tool_input": {
+      "command": "sleep 3; echo late",
+      "description": "d",
+      "block_until_ms": 200
+    },
+    "tool_response": {
+      "type": "BackgroundTaskStarted",
+      "task_id": "call_results_7_0",
+      "task_type": "bash",
+      "output_file": "C:\\Users\\sam\\.grok\\sessions\\C%3A%5Cwork%5Cpayroll\\00000000-0000-4000-8000-000000000001\\terminal\\call_results_7_0.log",
+      "status": "running",
+      "command": "sleep 3; echo late",
+      "summary": "Command \"d\" is still running after 0.2s (block_until_ms) and has been moved to the background as task call_results_7_0.",
+      "retrieval_hint": "Use get_command_or_subagent_output with task_ids=[\"call_results_7_0\"] when you need the output. To stop it, use kill_command_or_subagent with task_id=\"call_results_7_0\".",
+      "pid": 3224
+    },
+    "tool_use_id": "call_results_7_0",
+    "duration_ms": 272
+  }
+}
