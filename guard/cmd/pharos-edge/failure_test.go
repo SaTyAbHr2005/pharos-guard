@@ -279,12 +279,15 @@ func TestMessagesThatNobodyUnderstands(t *testing.T) {
 	t.Parallel()
 	m := newMachine(t)
 	m.run(t, io.Discard)
-	for agent, files := range map[string][2]string{"claude_code": {"claudecode", "pre_bash"}, "codex": {"codex", "pre_shell"}, "github_copilot": {"githubcopilot", "pre_shell"}, "grok_build": {"grokbuild", "pre_shell"}} {
+	for agent, files := range map[string][2]string{"claude_code": {"claudecode", "pre_bash"}, "codex": {"codex", "pre_shell"}, "github_copilot": {"githubcopilot", "pre_shell"}, "grok_build": {"grokbuild", "pre_shell"}, "cursor": {"cursor", "pre_shell"}} {
 		name := func(field string) string { return field }
 		if agent == "github_copilot" {
 			name = func(field string) string {
 				return map[string]string{"session_id": "sessionId", "tool_name": "toolName", "tool_input": "toolArgs"}[field]
 			}
+		}
+		if agent == "cursor" {
+			name = func(field string) string { return strings.Replace(field, "session_id", "conversation_id", 1) }
 		}
 		good := messageOf(t, files[0], files[1], nil)
 		for title, message := range map[string][]byte{
@@ -304,7 +307,7 @@ func TestMessagesThatNobodyUnderstands(t *testing.T) {
 				continue // its messages do not name the event
 			}
 			code, out, problems := m.hookOf(t, agent, message)
-			stopped := code == stopAction && out == "" && problems != "" || strings.Contains(out, `"permissionDecision":"deny"`)
+			stopped := code == stopAction && out == "" && problems != "" || strings.Contains(out, `"permissionDecision":"deny"`) || strings.Contains(out, `"permission":"deny"`)
 			if !stopped {
 				t.Errorf("%s, %s: exit code %d, %q, %q", agent, title, code, out, problems)
 			}

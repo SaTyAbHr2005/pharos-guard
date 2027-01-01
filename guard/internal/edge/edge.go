@@ -24,6 +24,7 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/analyse"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/claudecode"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/codex"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/cursor"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/githubcopilot"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/grokbuild"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
@@ -144,6 +145,11 @@ var connectors = map[string]connector{
 		githubcopilot.SettingsFiles, githubcopilot.SettingsPatterns, githubcopilot.ChangesHooks, githubcopilot.SwitchesOff, githubcopilot.HidesSettings,
 		"GitHub Copilot", githubcopilot.MinimumVersion, githubcopilot.Check, false,
 	},
+	cursor.ID: {
+		cursor.Abilities, cursor.Harmless,
+		cursor.SettingsFiles, cursor.SettingsPatterns, cursor.ChangesHooks, cursor.SwitchesOff, cursor.HidesSettings,
+		"Cursor", cursor.MinimumVersion, cursor.Check, false,
+	},
 	grokbuild.ID: {
 		grokbuild.Abilities, grokbuild.Harmless,
 		grokbuild.SettingsFiles, grokbuild.SettingsPatterns, grokbuild.ChangesHooks, grokbuild.SwitchesOff, grokbuild.HidesSettings,
@@ -224,20 +230,19 @@ func New(files *local.Files, events *store.Store, program string, log *slog.Logg
 func (e *Edge) Decide(ctx context.Context, action contracts.Action) (contracts.Verdict, error) {
 	now := e.rules.Load()
 	e.worked.Store(time.Now().Unix())
-	again, twice := "", action.Agent.Connector == grokbuild.ID
-	if twice {
-		again = nameOf(action)
-		if verdict, found := e.answered.get(again, e.clock()); found {
+	done := func(contracts.Verdict, error) {}
+	if asksTwice(action) {
+		verdict, found, first := e.answered.ask(ctx, nameOf(action), e.clock())
+		if found {
 			return verdict, nil
 		}
+		done = first
 	}
 	e.adopt(ctx, &action)
 	verdict, err := e.decide(ctx, now, action)
 	verdict.BundleVersion = max(verdict.BundleVersion, now.version) // new policies can come while the server is asked
 	verdict.Message = forPerson(e.files.Language, action, verdict)
-	if twice && err == nil {
-		e.answered.keep(again, verdict, e.clock())
-	}
+	done(verdict, err)
 	return verdict, err
 }
 

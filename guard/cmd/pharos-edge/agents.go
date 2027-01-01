@@ -8,6 +8,7 @@ import (
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/claudecode"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/codex"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/cursor"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/githubcopilot"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/grokbuild"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
@@ -23,6 +24,7 @@ type agent struct {
 	answer  func(hooks.Message, contracts.Verdict) ([]byte, error)
 	// The exit code after this answer. Without it, the code is always 0.
 	exitCode func(answer []byte) int
+	quietly  []byte // what to print when there is nothing to decide
 	unread   []byte // what to print when a message cannot be checked, besides the exit code
 	layout   hooks.Layout
 	user     func() (string, error) // the settings file of the person
@@ -54,6 +56,13 @@ var agents = map[string]agent{
 		layout: githubcopilot.Layout, user: githubcopilot.UserSettings, managed: githubcopilot.ManagedFile,
 		next:  "A folder that you trust in Copilot can switch the hooks off. Look at its files before you trust it.",
 		quiet: "Start a new session.",
+	},
+	cursor.ID: {
+		name: "Cursor", program: "cursor", minimum: cursor.MinimumVersion,
+		read: cursor.Read, answer: cursor.Answer, quietly: cursor.Quiet, unread: cursor.Unread,
+		layout: cursor.Layout, user: cursor.UserSettings, managed: cursor.ManagedFile,
+		next:  "This connector was never tried in the app itself. Ask the agent for something that Pharos stops, and look if it does.",
+		quiet: "Start a new chat.",
 	},
 	grokbuild.ID: {
 		name: "Grok Build", program: "grok", minimum: grokbuild.MinimumVersion,

@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/cursor"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/grokbuild"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
@@ -27,7 +28,8 @@ const (
 
 // runHook answers one message of an agent. Whatever goes wrong here must lead to
 // the stricter answer, because the agent carries on when a hook says nothing.
-func runHook(ctx context.Context, from agent, in io.Reader, out, problems io.Writer) int {
+func runHook(ctx context.Context, id string, in io.Reader, out, problems io.Writer) int {
+	from := agents[id]
 	refuse := func() int {
 		fmt.Fprintln(problems, "Pharos could not read this message, so it stopped the action.")
 		_, _ = out.Write(from.unread) // the exit code counts, also without it
@@ -37,8 +39,11 @@ func runHook(ctx context.Context, from agent, in io.Reader, out, problems io.Wri
 	if err != nil {
 		return refuse()
 	}
+	// Both also start the hooks that are meant for another agent.
 	if grokbuild.Sent(data) {
-		from = agents[grokbuild.ID] // it also starts the hooks that are meant for another agent
+		from = agents[grokbuild.ID]
+	} else if cursor.Sent(data) {
+		from = agents[cursor.ID]
 	}
 	files := &local.Files{}
 	folder, err := local.Folder()
@@ -54,6 +59,9 @@ func runHook(ctx context.Context, from agent, in io.Reader, out, problems io.Wri
 		return refuse()
 	}
 	if message.Action == nil {
+		if _, err := out.Write(from.quietly); err != nil {
+			return refuse()
+		}
 		return 0
 	}
 	verdict, err := decide(ctx, files, err == nil, *message.Action)

@@ -63,7 +63,7 @@ func TestInstallCommand(t *testing.T) {
 	if text() != "{ // marker" {
 		t.Error("damaged settings were changed")
 	}
-	for _, args := range [][]string{{"install"}, {"install", "cursor"}, {"install", "claude_code", "--scope", "world"}, {"uninstall", "claude_code", "x"}} {
+	for _, args := range [][]string{{"install"}, {"install", "nobody"}, {"install", "claude_code", "--scope", "world"}, {"uninstall", "claude_code", "x"}} {
 		m.output(t, 2, args...)
 	}
 }

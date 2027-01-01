@@ -21,8 +21,8 @@ const usage = `Usage: pharos-edge <command>
                                              without a window
   status                                     Show if Pharos is running, and its policies
   events [--limit <number>] [--json]         Show the newest events
-  install <agent> [--scope user|managed]     Watch over claude_code, codex, github_copilot or
-                                             grok_build, for you or, as an administrator
+  install <agent> [--scope user|managed]     Watch over claude_code, codex, github_copilot,
+                                             cursor or grok_build, for you or, as an administrator
                                              and not for grok_build, for everybody on
                                              this machine
   uninstall <agent> [--scope ...]            Take that back
@@ -48,8 +48,8 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if len(os.Args) == 3 && os.Args[1] == "hook" {
-		if from, known := agents[os.Args[2]]; known {
-			os.Exit(runHook(ctx, from, os.Stdin, os.Stdout, os.Stderr))
+		if _, known := agents[os.Args[2]]; known {
+			os.Exit(runHook(ctx, os.Args[2], os.Stdin, os.Stdout, os.Stderr))
 		}
 	}
 	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
