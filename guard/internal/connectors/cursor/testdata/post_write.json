@@ -1,0 +1,29 @@
+{
+  "captured": {
+    "version": "Grok Build 1.0.122 in the terminal, which imitates the hooks of Cursor",
+    "date": "2027-01-01",
+    "changed": "paths and IDs were replaced",
+    "model": "a stand-in, so the content of the calls was chosen by a test"
+  },
+  "message": {
+    "conversation_id": "00000000-0000-4000-8000-000000000001",
+    "generation_id": "",
+    "model": "",
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "hook_event_name": "postToolUse",
+    "cursor_version": "1.0.0",
+    "workspace_roots": [
+      "C:\\work\\payroll"
+    ],
+    "user_email": null,
+    "transcript_path": "C:\\Users\\sam\\.grok\\sessions\\C%3A%5Cwork%5Cpayroll\\00000000-0000-4000-8000-000000000001\\updates.jsonl",
+    "tool_use_id": "call_cur_2_0",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "C:\\work\\payroll\\new.txt",
+      "content": "abc"
+    },
+    "tool_output": "{\"type\":\"SearchReplace\",\"EditsApplied\":{\"old_string\":\"\",\"new_string\":\"abc\",\"tool_output_for_prompt\":\"The file C:\\\\work\\\\payroll\\\\new.txt has been created.\",\"tool_output_for_prompt_concise\":\"The file C:\\\\work\\\\payroll\\\\new.txt has been created.\",\"absolute_path\":\"C:\\\\work\\\\payroll\\\\new.txt\",\"edits\":{\"details\":[{\"old_string\":\"\",\"old_line\":1,\"new_string\":\"abc\",\"new_line\":1,\"context_before\":\"\",\"context_after\":\"\",\"line_prefix\":\"\"}]}}}",
+    "duration": 10
+  }
+}

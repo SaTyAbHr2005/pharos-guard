@@ -1,0 +1,26 @@
+{
+  "captured": {
+    "version": "Grok Build 1.0.122 in the terminal, which imitates the hooks of Cursor",
+    "date": "2027-01-01",
+    "changed": "paths and IDs were replaced",
+    "model": "a stand-in, so the content of the calls was chosen by a test"
+  },
+  "message": {
+    "conversation_id": "00000000-0000-4000-8000-000000000001",
+    "generation_id": "00000000-0000-4000-8000-000000000009",
+    "model": "",
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "hook_event_name": "subagentStart",
+    "cursor_version": "1.0.0",
+    "workspace_roots": [
+      "C:\\work\\payroll"
+    ],
+    "user_email": null,
+    "transcript_path": "C:\\Users\\sam\\.grok\\sessions\\C%3A%5Cwork%5Cpayroll\\00000000-0000-4000-8000-000000000001\\updates.jsonl",
+    "subagent_id": "00000000-0000-4000-8000-000000000002",
+    "subagent_type": "generalPurpose",
+    "task": "inner",
+    "parent_conversation_id": "00000000-0000-4000-8000-000000000001",
+    "is_parallel_worker": false
+  }
+}

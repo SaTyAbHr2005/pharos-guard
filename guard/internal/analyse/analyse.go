@@ -248,6 +248,10 @@ func (r *reader) tool(tool contracts.Tool) {
 			r.patch(in.need("command"))
 			return
 		}
+		if tool.Name == "Delete" { // of Cursor
+			r.fileTool(in, "delete")
+			return
+		}
 		r.fileTool(in, "write")
 	case "file_search":
 		r.search(tool.Name, in)

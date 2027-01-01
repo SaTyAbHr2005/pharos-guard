@@ -1,0 +1,30 @@
+{
+  "captured": {
+    "version": "Grok Build 1.0.122 in the terminal, which imitates the hooks of Cursor",
+    "date": "2027-01-01",
+    "changed": "paths and IDs were replaced",
+    "model": "a stand-in, so the content of the calls was chosen by a test"
+  },
+  "message": {
+    "conversation_id": "00000000-0000-4000-8000-000000000002",
+    "generation_id": "",
+    "model": "",
+    "session_id": "00000000-0000-4000-8000-000000000002",
+    "hook_event_name": "postToolUse",
+    "cursor_version": "1.0.0",
+    "workspace_roots": [
+      "C:\\work\\payroll"
+    ],
+    "user_email": null,
+    "transcript_path": "C:\\Users\\sam\\.grok\\sessions\\C%3A%5Cwork%5Cpayroll\\00000000-0000-4000-8000-000000000002\\updates.jsonl",
+    "tool_use_id": "call_cur_in0_0",
+    "tool_name": "Shell",
+    "tool_input": {
+      "command": "echo in > inner.txt",
+      "cwd": ""
+    },
+    "cwd": "",
+    "tool_output": "{\"type\":\"Bash\",\"output\":[],\"output_for_prompt\":\"exit: 0\\n\",\"exit_code\":0,\"command\":\"echo in > inner.txt\",\"truncated\":false,\"signal\":null,\"timed_out\":false,\"description\":\"d\",\"current_dir\":\"C:\\\\work\\\\payroll\",\"output_file\":\"C:\\\\Users\\\\sam\\\\.grok\\\\sessions\\\\C%3A%5Cwork%5Cpayroll\\\\00000000-0000-4000-8000-000000000002\\\\terminal\\\\call_cur_in0_0.log\",\"total_bytes\":0}",
+    "duration": 438
+  }
+}

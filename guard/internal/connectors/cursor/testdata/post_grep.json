@@ -1,0 +1,29 @@
+{
+  "captured": {
+    "version": "Grok Build 1.0.122 in the terminal, which imitates the hooks of Cursor",
+    "date": "2027-01-01",
+    "changed": "paths and IDs were replaced",
+    "model": "a stand-in, so the content of the calls was chosen by a test"
+  },
+  "message": {
+    "conversation_id": "00000000-0000-4000-8000-000000000001",
+    "generation_id": "",
+    "model": "",
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "hook_event_name": "postToolUse",
+    "cursor_version": "1.0.0",
+    "workspace_roots": [
+      "C:\\work\\payroll"
+    ],
+    "user_email": null,
+    "transcript_path": "C:\\Users\\sam\\.grok\\sessions\\C%3A%5Cwork%5Cpayroll\\00000000-0000-4000-8000-000000000001\\updates.jsonl",
+    "tool_use_id": "call_cur_4_0",
+    "tool_name": "Grep",
+    "tool_input": {
+      "pattern": "hello",
+      "file_path": "."
+    },
+    "tool_output": "{\"type\": \"GrepSearch\", \"stdout\": [60, 119, 111, 114, 107, 115, 112, 97, 99, 101, 95, 114, 101, 115, 117, 108, 116, 32, 119, 111, 114, 107, 115, 112, 97, 99, 101, 95, 112, 97, 116, 104, 61, 34, 67, 58, 92, 119, 111, 114, 107, 92, 112, 97, 121, 114, 111, 108, 108, 34, 62, 10, 70, 111, 117, 110, 100, 32, 49, 32, 109, 97, 116, 99, 104, 105, 110, 103, 32, 108, 105, 110, 101, 115, 10, 67, 58, 92, 119, 111, 114, 107, 92, 112, 97, 121, 114, 111, 108, 108, 92, 46, 92, 110, 111, 116, 101, 115, 46, 116, 120, 116, 10, 49, 58, 104, 101, 108, 108, 111, 10, 60, 47, 119, 111, 114, 107, 115, 112, 97, 99, 101, 95, 114, 101, 115, 117, 108, 116, 62], \"stderr\": [], \"exit_code\": 0, \"match_count\": 1, \"file_matches\": [{\"path\": \"C:\\\\work\\\\payroll\\\\.\\\\notes.txt\", \"matches\": [{\"line_number\": 1, \"content\": \"hello\"}]}]}",
+    "duration": 194
+  }
+}
