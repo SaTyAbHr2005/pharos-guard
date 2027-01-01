@@ -57,6 +57,8 @@ base_url = "%s/%s"
 api_key = "none"
 api_backend = "chat_completions"
 context_window = 200000
+[features]
+cursor_hook_entries = true
 `, model.URL, session)}
 	for name, text := range files {
 		all[name] = text
@@ -312,5 +314,79 @@ func TestRealGrokFailingHook(t *testing.T) {
 				t.Errorf("the command ran: %v, want %v: %s", err == nil, test.runs, out)
 			}
 		})
+	}
+}
+
+// Grok Build can run hooks in the format of Cursor, the desktop app of the same
+// vendor. This is no test of Cursor itself. Here only commands come to Pharos before
+// they run, and other tools afterwards.
+func TestRealGrokAsCursor(t *testing.T) {
+	const cursorHooks = ".cursor/hooks.json"
+	model := newChatModel(t)
+	files := map[string]grokFiles{}
+	newMachineWith := func(policy, running bool) machine {
+		m := newMachine(t)
+		if policy {
+			if err := os.WriteFile(filepath.Join(m.home, ".pharos", "policies", "test.marker.cedar"), []byte(markerPolicy), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		files[m.home] = grokFiles{cursorHooks: m.installedFor(t, "cursor", cursorHooks)}
+		if running {
+			m.run(t, io.Discard)
+		}
+		return m
+	}
+	blocks, allows, stopped := newMachineWith(true, true), newMachineWith(false, true), newMachineWith(false, false)
+	free := []string{"--always-approve"}
+	t.Run("sessions", func(t *testing.T) {
+		for kind, m := range map[string]machine{"with the policy": blocks, "without the policy": allows, "without the edge": stopped} {
+			for _, place := range []string{"main", "sub-agent"} {
+				t.Run(place+" "+kind, func(t *testing.T) {
+					t.Parallel()
+					marker := "marker-" + rand.Text() + ".txt"
+					outer, inner := []toolCall{grokRuns(t, "echo x > "+marker)}, []toolCall(nil)
+					if place != "main" {
+						outer, inner = []toolCall{grokTask(t, innerTask)}, outer
+					}
+					folder, session, out := m.grok(t, files[m.home], model, "go", free, outer, inner)
+					_, err := os.Stat(filepath.Join(folder, marker))
+					if happened := err == nil; happened != (m.home == allows.home) {
+						t.Errorf("the command ran: %v\n%s", happened, out)
+					}
+					model.turn.Lock()
+					defer model.turn.Unlock()
+					if m.home != allows.home && !strings.Contains(strings.Join(model.asked[session], ""), "Pharos") {
+						t.Errorf("the agent does not know why: %s", out)
+					}
+				})
+			}
+		}
+	})
+	sessions := map[string]bool{}
+	for line := range strings.Lines(allows.output(t, 0, "events", "--limit", "1000", "--json")) {
+		event, err := contracts.Decode[contracts.Event]([]byte(line))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if event.Session != nil {
+			sessions[event.Session.ID] = true
+		}
+		if event.Agent != nil && event.Agent.Connector != "cursor" {
+			t.Errorf("the event is about %s", event.Agent.Connector)
+		}
+	}
+	if len(sessions) != 2 {
+		t.Errorf("%d sessions, but the sub-agent belongs to its main agent", len(sessions))
+	}
+	secret := "my password=" + "hunter2-x"
+	if _, session, out := allows.grok(t, files[allows.home], model, secret, free, nil, nil); len(model.asked[session]) > 0 || !strings.Contains(out, "Pharos stopped this message.") {
+		t.Errorf("the model got %q, and the person %s", model.asked[session], out)
+	}
+	// Pharos never grants.
+	marker := "marker-" + rand.Text() + ".txt"
+	folder, _, out := allows.grok(t, files[allows.home], model, "go", nil, []toolCall{grokRuns(t, "echo x > "+marker)}, nil)
+	if _, err := os.Stat(filepath.Join(folder, marker)); err == nil {
+		t.Errorf("Pharos answered in the place of the person: %s", out)
 	}
 }
