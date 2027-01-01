@@ -1056,6 +1056,18 @@ Both are only in the memory of the edge. When it starts again, there are more qu
 
 ---
 
+## D-086: One event of Grok Build that comes twice gets one answer
+
+**Date:** 1 January 2027
+
+**Meaning:** Grok Build also starts the hooks that Pharos installed for Claude Code. So two hooks can ask about one event, one after the other. The connector answers as `grok_build` in both. When a whole message is the same, also its time, the edge gives the same answer again for one minute and records nothing new.
+
+**Why:** otherwise the first question would use up an approval, and the second one would stop the action. Each action would also stand twice in the history. To stay silent in one of the hooks would be worse: a session that started before the other hook was installed would have no protection.
+
+**Cost:** up to 1,000 answers in memory. This counts only for Grok Build. The same command with the same ID at another time is a new action, because something can have happened since then.
+
+---
+
 ## Open questions
 
 | ID | Question | Needed by | Suggested answer |

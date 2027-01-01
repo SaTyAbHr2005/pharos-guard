@@ -161,6 +161,9 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-130 | A downloaded repository switches the hooks of GitHub Copilot off with one line in its settings | Copilot asks the person first if they trust the folder. Pharos stops an agent that writes such a file. **When the person trusts the folder, nothing stops it.** Hooks of an administrator are not affected, as GitHub says (F-23) | M25 |
 | T-131 | An action runs because the hook of GitHub Copilot needed too long, or its answer was not clean JSON | Pharos answers within 5 seconds, the limit is 60, and it prints one JSON text in one piece. A no also ends with exit code 2, which counts without the text | M25 |
 | T-132 | A sub-agent of GitHub Copilot reads private data for the main agent, or goes on after a stop | Every sub-agent counts to the main session, at every depth. Pharos remembers this itself, so a folder that an agent makes changes nothing (D-085) | M25 |
+| T-133 | An agent of Grok Build writes `@salaries.csv` into the task of a sub-agent, and the file is read without a tool call | Pharos reads the task and treats it as reading this file. More than 999 files in one task are refused | M25 |
+| T-134 | Grok Build cuts a long input, or writes a result as numbers, and hides something from Pharos | A call with a cut input is stopped. Numbers are turned back into text before the search | M25 |
+| T-135 | Somebody works with Grok Build in a folder that they do not trust there, and no hook runs | Installing says so. **Nothing stops it**, because Grok Build does not start Pharos | M25 |
 
 When a module adds a new way in, add a row here.
 

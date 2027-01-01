@@ -27,7 +27,8 @@ Vendors change these formats often. Before starting a connector module, open its
 | `claude_enterprise` | Claude apps for Enterprise | M23 | Web request from the vendor | `partly_protected` |
 | `copilot_studio` | Microsoft Copilot Studio | M24 | Web request from the vendor | `partly_protected` |
 | `github_copilot` | GitHub Copilot | M25 | Command hook | `partly_protected` |
-| `cursor` | Cursor | M25 | Command hook | `partly_protected` |
+| `grok_build` | Grok Build in the terminal | M25 | Command hook | `partly_protected` |
+| `cursor` | Cursor, now the desktop app of Grok Build | M25 | Command hook | `partly_protected` |
 | `chatgpt_logs` | ChatGPT Enterprise | M26 | Reads logs afterwards | `monitor_only` |
 | `openai_agents` | OpenAI Agents SDK | M27 | Library | `partly_protected` |
 | `browser` | AI chat websites | M28 | Browser extension | `partly_protected` |
@@ -36,20 +37,20 @@ Left out: Gemini CLI. Its own documentation says Antigravity CLI replaced it on 
 
 ### Abilities of agents on a computer
 
-Every `yes` for `claude_code`, `codex` and `github_copilot` is Tested, unless a fact is named. The other columns come from the vendors' pages.
+Every `yes` for `claude_code`, `codex`, `github_copilot` and `grok_build` is Tested, unless a fact is named. The other columns come from the vendors' pages.
 
-| Ability | `claude_code` | `codex` | `mcp_gateway` | `python_sdk` | `langchain` | `github_copilot` |
-|---|---|---|---|---|---|---|
-| `sees_prompt` | yes | yes | no | no | yes | yes |
-| `can_block_prompt` | yes | yes | no | no | yes | yes |
-| `can_block_tool_call` | yes | yes | yes | yes | yes | yes |
-| `can_rewrite_tool_call` | yes | yes | yes | yes | yes | yes |
-| `can_ask_user` | yes | no | no | no | yes, when the developer's program shows the question | yes, F-24 |
-| `sees_tool_result` | yes | yes | yes | yes | yes | yes |
-| `can_rewrite_tool_result` | yes | no | yes | no, the value goes back to the developer's program | yes | yes |
-| `covers_all_tools` | yes, from v2.1.332 | no | no, only MCP tools | no, only wrapped functions | no, see section 11 | no |
-| `strict_on_failure` | yes, with `onFailure`, from v2.1.295 | yes, with `onFailure`, from 0.173.0 | yes | yes | yes | no, a hook that runs out of time lets the tool run |
-| `user_cannot_disable` | no. Unknown when installed by an admin (F-12) | no. Unknown when installed by an admin (F-13) | no | no | no | no. Unknown when installed by an admin (F-23) |
+| Ability | `claude_code` | `codex` | `mcp_gateway` | `python_sdk` | `langchain` | `github_copilot` | `grok_build` |
+|---|---|---|---|---|---|---|---|
+| `sees_prompt` | yes | yes | no | no | yes | yes | yes |
+| `can_block_prompt` | yes | yes | no | no | yes | yes | yes |
+| `can_block_tool_call` | yes | yes | yes | yes | yes | yes | yes |
+| `can_rewrite_tool_call` | yes | yes | yes | yes | yes | yes | yes |
+| `can_ask_user` | yes | no | no | no | yes, when the developer's program shows the question | yes, F-24 | yes |
+| `sees_tool_result` | yes | yes | yes | yes | yes | yes | yes |
+| `can_rewrite_tool_result` | yes | no | yes | no, the value goes back to the developer's program | yes | yes | yes |
+| `covers_all_tools` | yes, from v2.1.332 | no | no, only MCP tools | no, only wrapped functions | no, see section 11 | no | no, not in a folder that the person does not trust |
+| `strict_on_failure` | yes, with `onFailure`, from v2.1.295 | yes, with `onFailure`, from 0.173.0 | yes | yes | yes | no, a hook that runs out of time lets the tool run | yes, with `onFailure`, in 1.0.122 |
+| `user_cannot_disable` | no. Unknown when installed by an admin (F-12) | no. Unknown when installed by an admin (F-13) | no | no | no | no. Unknown when installed by an admin (F-23) | no |
 
 ## 2. Rules for every connector
 
@@ -737,26 +738,40 @@ A failing hook never stops a message, also not with exit code 2. So Pharos print
 
 ### Cursor, now Grok Build
 
-**No connector is built yet.** cursor.com says "Cursor is now Grok Build", and its pages lead to docs.grok.com. **These are two programs with different hooks:**
+cursor.com says "Cursor is now Grok Build", and its pages lead to docs.grok.com. **These are two programs with different hooks:**
 
 | | Desktop app, the old Cursor | Terminal program `grok` |
 |---|---|---|
 | Source | [hooks of the desktop app](https://docs.grok.com/build/agents-window/hooks) | [hooks of the terminal](https://docs.grok.com/build/features/hooks), [settings](https://docs.grok.com/build/settings/reference), [enterprise](https://docs.grok.com/build/enterprise) |
 | Hook files | `hooks.json` in `.cursor`, in the home folder or in a project | `*.json` in `.grok/hooks`, in the home folder or in a project |
-| Can Pharos test it? | Only with an account. Nothing was tried | Yes. It takes an own model, so no account is needed |
+| Connector | `cursor`, not built yet. It needs an account to test it | `grok_build`. It takes an own model, so no account is needed |
 
 All pages were read in full on 30 December 2026.
 
 **The desktop app (Verified, not tested).** `preToolUse` comes before every tool. `permission` set to `deny` stops it, `ask` has no effect there, and `updated_input` changes the input. `beforeSubmitPrompt` stops a message with `continue` set to `false`. A crash or a timeout lets the action run, unless the hook has `failClosed` set to `true`. Invalid JSON stops it. On Windows, commands run through PowerShell. For everybody on a machine: `C:\ProgramData\Cursor\hooks.json`, `/etc/cursor/hooks.json` or `/Library/Application Support/Cursor/hooks.json`. Messages have `conversation_id`, `hook_event_name`, `cursor_version`, `tool_name`, `tool_input` and `tool_use_id`, and also `user_email`, which Pharos must not keep.
 
-**The terminal program. Tested** with version 1.0.122 on Windows 11, on 30 December 2026, with a stand-in for the model, without an account and without the internet:
+#### The terminal program
 
-- Every message has `hook_event_name`, `session_id`, `cwd` and `permission_mode`. Tool messages have `tool_name`, `tool_input`, `tool_use_id`, and afterwards `tool_response`. The same fields come a second time in the spelling `toolName`.
-- `toolInputTruncated` says that a part of the input is missing. Such a call must count as unreadable.
-- A sub-agent has a `session_id` of its own. `SubagentStart` names it in `agent_id`, together with the `session_id` of the agent that started it.
-- Tools: `run_terminal_command` and `monitor` run commands, on Windows in PowerShell 5.1. Others are `read_file`, `write`, `search_replace`, `list_dir`, `grep`, `spawn_subagent`. An MCP tool comes as `<server>__<tool>`, and its arguments are inside `tool_input.tool_input`.
+**Tested** with version 1.0.122 on Windows 11, on 30 December 2026 and 1 January 2027, with a stand-in for the model, without an account and without the internet. The program also writes its own guide to the disk, in `~/.grok/docs/user-guide`. Its chapter `10-hooks.md` was read, and facts from there are marked Verified.
 
-| The `PreToolUse` hook | Without `failClosed` | With it |
+**Messages (Tested)**
+
+| Topic | Fact |
+|---|---|
+| Fields | `hook_event_name`, `session_id`, `cwd`, `timestamp`, `permission_mode`. For tools also `tool_name`, `tool_input`, `tool_use_id`, and afterwards `tool_response` or `error`. The same fields come a second time in the spelling `toolName`. None of them names the version |
+| Long inputs | Above 128 KiB, long texts are cut and `toolInputTruncated` is `true`. A command and the input of an MCP tool are never cut. Pharos stops a cut call |
+| Results | The output of some tools is a list of bytes. Pharos turns it into text, or nobody would find a password in it |
+| Commands | `run_terminal_command` and `monitor`. On Windows, PowerShell runs them, or Git Bash with `GROK_SHELL=bash`. The message does not say which one. So Pharos puts each command into the same wrapper as for Codex, and Git Bash refuses it |
+| MCP tools | `<server>__<tool>`, with the arguments in `tool_input.tool_input`. When the agent keeps them in a file, they still come in full. There is never a second `__` in a name (Verified). Nothing says who set the server up |
+| Other tools | `read_file` has the path in `target_file`, and `list_dir` in `target_directory`. `write`, `search_replace`, `grep`, `web_fetch`, `spawn_subagent` |
+| Sub-agents | They have a `session_id` of their own and an `agent_type`. `SubagentStart` names one in `agent_id`, with the `session_id` of the agent that started it. It ends before the first tool of the sub-agent |
+| Copies of a session | A new `session_id`. The file `summary.json` next to the conversation has the old one in `parent_session_id` |
+
+**Files named with `@` (Tested).** The program adds their content to a message without a tool call. **It does the same in the task that an agent writes for a sub-agent.** So Pharos reads such a task as reading these files.
+
+**Answers (Tested).** The form of Claude Code works: `deny`, `ask` and `updatedInput`, which needs no decision next to it. With `-p`, an `ask` is a no. An empty answer leaves the program's own question in place. `UserPromptSubmit` stops a message with `block`, and the model never got it. After a tool, `updatedToolOutput` replaces what the model reads.
+
+| The `PreToolUse` hook | Without `onFailure` | With `"onFailure": "block"` |
 |---|---|---|
 | answers `deny`, or ends with exit code 2 | Stopped | Stopped |
 | ends with exit code 1 | **Runs** | Stopped |
@@ -765,12 +780,26 @@ All pages were read in full on 30 December 2026.
 | prints cut off JSON | Not tried | Stopped |
 | prints other text or nothing | Not tried | **Runs** |
 
-- The form of Claude Code works too: its `deny`, its `ask`, and `updatedInput`. With `-p`, an `ask` is a no.
-- An empty answer or `allow` leaves the program's own question in place.
-- `UserPromptSubmit` stops a message with `block`, and with `failClosed` also when the hook fails. The model never got it.
-- **It also runs the hooks in the settings of Claude Code**, with the same answers. `GROK_CLAUDE_HOOKS_ENABLED=false`, or `hooks = false` under `[compat.claude]` in its settings, switches these off, and its own hooks go on. When both kinds are there, one `deny` is enough.
-- **When Pharos is installed only for Claude Code, it stops every tool of `grok`** (14 sessions with the real edge). Commands, reading, writing, searching, notes, sub-agents and MCP tools all got `base.unreadable`, because the connector for Claude Code does not know their names. The same happened without the edge. A message with a password was stopped, and other messages went through. So nothing gets past Pharos, but `grok` cannot be used, and the events say `claude_code`. **A connector for `grok` has to stop this first**, or everything stays blocked.
-- The page says that it reads the file of the desktop app too. In the test it reported errors for that file and ran none of its hooks.
+**It also runs the hooks in the settings of Claude Code (Tested)**, one after the other, until one says no. Both get the same message with the same `timestamp`.
+
+- Pharos sees from the message that it comes from Grok Build, and answers as the connector `grok_build`. Before that, it stopped every tool, because nobody knew their names.
+- When both hooks are installed, the edge gives the second one the same answer (D-086).
+- With only the hooks for Claude Code, **sub-agents are stopped**, because nothing says where they belong. `pharos-edge install grok_build` solves that.
+
+The hooks of Codex are not read (Verified). Those of the desktop app are read only with `GROK_CURSOR_HOOK_ENTRIES=1` or a setting (Tested).
+
+**Installing.** `pharos-edge install grok_build` writes `hooks/pharos.json` in `GROK_HOME` or in `.grok` of the home folder. With `args` in it, no shell reads the path of Pharos (Tested).
+
+**Known gaps**
+
+| Gap | What Pharos does |
+|---|---|
+| **In a folder that the person has not trusted in Grok Build, no hook of the person runs** (Verified). With `-p` they do run (Tested) | Says so after installing |
+| A person can switch single hooks off with `/hooks` (Verified) | `status` then shows that nothing is installed. Stops an agent that writes this file |
+| There is no installation for everybody on a machine. On Linux and macOS, `/etc/grok/requirements.toml` can hold hooks that nobody switches off (Verified). On Windows there is no such file (Verified) | Nothing yet. An administrator can add the lines by hand |
+| Another hook of the person can change a command after Pharos has read it (Verified) | The edge compares the command afterwards and warns |
+| Git Bash as the shell | Every command is refused |
+| `workflow`, scheduled tasks and tools for pictures and videos | Stopped, because Pharos does not know what they do |
 
 ---
 

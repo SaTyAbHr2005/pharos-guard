@@ -45,8 +45,9 @@ The last column says which module adds each command. A command exists only when 
 | The marker test with real sessions of Claude Code | `go test -tags=real -run=RealSession -parallel=6 ./cmd/pharos-edge` in `guard/`. It needs a signed-in Claude Code and uses a little of its limit. Your own settings stay as they are. The sub-agent sessions leave small folders with `TestRealSession` in their name in `projects` in your `.claude` folder | M5 |
 | The same with the real Codex and a stand-in for its model | `go test -tags=real -run=RealCodex -parallel=4 ./cmd/pharos-edge` in `guard/`. It needs Codex, but no account | M6 |
 | The same with the real GitHub Copilot CLI and a stand-in for its model | `go test -tags=real -run=RealCopilot -parallel=4 ./cmd/pharos-edge` in `guard/`. It needs Copilot CLI in the PATH, or its place in `PHAROS_TEST_COPILOT`, but no account. About 20 seconds. **Run it again for each new version** (D-084) | M25 |
+| The same with the real terminal program of Grok Build and a stand-in for its model | `go test -tags=real -run=RealGrok -parallel=4 ./cmd/pharos-edge` in `guard/`. It needs `grok` in the PATH, or its place in `PHAROS_TEST_GROK`, but no account. About a minute | M25 |
 | The gateway with the real Codex and the real Claude Code | `go test -tags=real -run='RealCodexGateway\|RealSessionGateway' ./cmd/pharos-edge` in `guard/`. The second needs a signed-in Claude Code and uses a little of its limit | M7 |
-| Strange hook messages | `go test -run=NONE -fuzz=FuzzRead -fuzztime=1m -fuzzminimizetime=10x ./internal/connectors/claudecode` in `guard/`, and the same for `codex` and `githubcopilot` | M5 |
+| Strange hook messages | `go test -run=NONE -fuzz=FuzzRead -fuzztime=1m -fuzzminimizetime=10x ./internal/connectors/claudecode` in `guard/`, and the same for `codex`, `githubcopilot` and `grokbuild` | M5 |
 | Strange answers of MCP servers | `go test -run=NONE -fuzz=FuzzAnswer -fuzztime=1m -fuzzminimizetime=10x ./internal/mcpgateway` in `guard/` | M7 |
 | Speed of the hook command | `go test -run=NONE -bench=Hook -benchtime=200x ./cmd/pharos-edge` in `guard/` | M5 |
 | Speed of a whole decision | `go test -run=NONE -bench=Decide -benchtime=1000x ./internal/edge` in `guard/` | M4 |
@@ -108,6 +109,8 @@ Repeat it with the edge stopped, inside a sub-agent, and in every permission mod
 
 **Result for the MCP gateway on Windows 11, 24 December 2026:** in one session each of Codex 0.180.0 (with a stand-in for its model) and Claude Code 2.1.357 (with a real one), an allowed call reached the server and a blocked one did not. The server's own log shows it. By hand, a server and a client of each kind were tried together: the [TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) 1.30.0, which only knows the older style, and 2.0.0, which used the version 2026-07-28. All four pairs worked.
 
+**Result for the terminal program of Grok Build 1.0.122 on Windows 11, 1 January 2027:** 18 sessions with a stand-in for the model and no account, all as expected: a command, a monitor and a sub-agent, with the hooks for Grok Build, with those for Claude Code and with both, each with the policy, without it and with a stopped edge. Two hooks for one command gave one event. A message with a password did not reach the model. Private data counted in five ways of reading it, also as `@file` in the task of a sub-agent. Eight more sessions showed what happens when a hook fails, and it matched the table in [connectors.md](connectors.md#the-terminal-program).
+
 Only the test build accepts a pretend home folder. A normal build asks the system for the real one, so never use it for these tests.
 
 The automatic checks on GitHub only compile these tests, because no agent is installed there.
@@ -134,7 +137,7 @@ Each scenario runs through every connector. A connector that cannot do a step sa
 | 14 | Trigger two policies that name different approver groups | `deny`, and both groups are listed | Two test policies |
 | 15 | Send a message that contains a secret | `deny` with a cleaned version, where prompts are visible | `prompt.no_secrets` |
 
-**Result for GitHub Copilot on Windows 11, 30 December 2026:** all 15 scenarios gave the expected result.
+**Result for GitHub Copilot on Windows 11, 30 December 2026, and for Grok Build on 1 January 2027:** all 15 scenarios gave the expected result.
 
 **Result of the other five on Windows 11, 24 December 2026:** of 75 pairs of a connector and a scenario, 69 gave the expected result. Three differ: in scenario 7, Codex, the gateway and the Python kit cannot ask the person, so they stop the action with `approval_unavailable`. Three cannot be done: the Python kit has no command that cannot be read (8), and the gateway and the Python kit never see the message of a person (15). The edge and the code of each connector were real. The agents were not: a stand-in sends their messages and obeys the answer. The scenarios are in [contracts/scenarios](../contracts/scenarios/README.md).
 

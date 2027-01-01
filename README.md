@@ -2,7 +2,7 @@
 
 One place to see what people ask AI agents and what the agents do, to stop risky actions, and to explain why in plain words. It is designed for many agents, not for one vendor.
 
-> **Status: early.** Pharos works on your own machine with Claude Code, OpenAI Codex, GitHub Copilot CLI, agents that use MCP, and agents that you build in Python. A server for a whole company and a dashboard to read the sessions run too. The [plan](docs/plan.md) shows what is built.
+> **Status: early.** Pharos works on your own machine with Claude Code, OpenAI Codex, GitHub Copilot CLI, Grok Build in the terminal, agents that use MCP, and agents that you build in Python. A server for a whole company and a dashboard to read the sessions run too. The [plan](docs/plan.md) shows what is built.
 
 ![A short demo. An agent reads a salary list and wants to send it outside, and Pharos stops that and says why. Then the agent wants to switch Pharos off, and that is stopped too. The dashboard shows the same kind of session as a story.](docs/images/demo.gif)
 
@@ -28,7 +28,7 @@ The answers in this demo come from Pharos itself. The agent is a stand-in, and t
 - protects its own files, and the settings that make the agents ask it;
 - records every decision in an encrypted database.
 
-This was [tested in real sessions](docs/testing.md#4-the-marker-test) of Claude Code 2.1.357 on Windows 11: a blocked command never ran in any permission mode, in a sub-agent or with Pharos stopped, and the same command did run without the policy. A shorter version of the same test passed with Codex 0.180.0, mostly with a stand-in for OpenAI's model, because the hooks belong to the program and not to the model. It also passed with GitHub Copilot CLI 1.0.129, but **only with a stand-in for the model and without an account**. Linux and macOS only have automatic tests so far.
+This was [tested in real sessions](docs/testing.md#4-the-marker-test) of Claude Code 2.1.357 on Windows 11: a blocked command never ran in any permission mode, in a sub-agent or with Pharos stopped, and the same command did run without the policy. A shorter version of the same test passed with Codex 0.180.0, mostly with a stand-in for OpenAI's model, because the hooks belong to the program and not to the model. It also passed with GitHub Copilot CLI 1.0.129 and the terminal program of Grok Build 1.0.122, but **only with a stand-in for the model and without an account**. Linux and macOS only have automatic tests so far.
 
 **For agents without hooks there is an MCP gateway.** It stands between an agent and its MCP servers, checks every tool call, removes passwords and keys from the answers, and hides a tool when its server changes the text that the agent reads. It was tested with Claude Code and Codex as agents, and with servers and clients made with the Go and TypeScript kits for MCP.
 
@@ -72,7 +72,7 @@ The detectors have weak spots too: on new texts they found 49% of the names and 
 
 ### Try it
 
-You need [Git](https://git-scm.com), [Go](https://go.dev/dl/) 1.27.5 or newer, and one of these agents: Claude Code 2.1.332, Codex 0.173.0 or GitHub Copilot CLI 1.0.115, or newer. Get the code and go to the folder `guard`:
+You need [Git](https://git-scm.com), [Go](https://go.dev/dl/) 1.27.5 or newer, and one of these agents: Claude Code 2.1.332, Codex 0.173.0, GitHub Copilot CLI 1.0.115 or Grok Build 1.0.122, or newer. Get the code and go to the folder `guard`:
 
 ```powershell
 git clone https://github.com/SaTyAbHr2005/pharos-guard.git
@@ -103,6 +103,8 @@ In a second window, connect Claude Code:
 For Codex, write `codex` instead of `claude_code`. **Then start Codex, type `/hooks` and trust the hooks of Pharos.** Without this step Codex skips them, and nothing is protected.
 
 For GitHub Copilot CLI, write `github_copilot`. **A project that you trust in Copilot can switch the hooks off** with one line in its settings, so look at a downloaded project before you trust it.
+
+For Grok Build in the terminal, the program `grok` that Cursor has become, write `grok_build`. **In a folder that you have not trusted there, Grok Build runs no hooks, and nothing is protected.** It also uses the hooks for Claude Code. So install both when you have both, or its sub-agents are blocked.
 
 Then see how well it protects, and what happened:
 
@@ -235,6 +237,7 @@ Good to know before you start:
 - Tools from MCP servers are blocked until you list them in `settings.json`, because Pharos cannot know what they do.
 - Codex cannot ask you from a hook. With a server, you say yes on the approval page. Without one, such an action is blocked. It also starts PowerShell for each hook, which costs about 0.6 seconds for each tool call.
 - GitHub Copilot lets an action go on when a hook needs too long. Pharos answers within 5 seconds and has 60. Its tools from MCP servers need a line in `settings.json` with the server `unknown:`.
+- For Grok Build on Windows, Pharos only knows PowerShell. With Git Bash as its shell, every command is refused. Its tools from MCP servers need a line with the server `unknown:` and the name, such as `unknown:github`.
 - Without a server, nobody but you can be asked. An action that needs somebody else's approval is blocked.
 - With a server, a stopped action comes with a link to a page. There, somebody who may decide sees what would happen and says yes or no. A yes counts for exactly this action, once. The agent then has to run it again.
 - An admin changes the policies in the dashboard, with a form or as Cedar text. A test on past events shows what the change would have done, and a second person has to publish it. A new policy can be silent at first: it stops nobody and writes down what it would have done.
@@ -263,7 +266,7 @@ Its answers were [compared with Cedar's own tool](docs/decisions.md#d-026-check-
 
 ## What is different for each agent
 
-The same [15 scenarios](docs/testing.md#5-stage-1-scenarios) ran through all six ways to connect an agent, with stand-ins for the agents. The decision was the same, except here:
+The same [15 scenarios](docs/testing.md#5-stage-1-scenarios) ran through all seven ways to connect an agent, with stand-ins for the agents. The decision was the same, except here:
 
 | Way | What it cannot do | What happens instead |
 |---|---|---|
@@ -273,9 +276,9 @@ The same [15 scenarios](docs/testing.md#5-stage-1-scenarios) ran through all six
 
 ## Planned agents
 
-- **Works now:** Claude Code, OpenAI Codex, GitHub Copilot CLI, any agent that uses MCP, and agents built in Python, including with LangChain and LangGraph.
+- **Works now:** Claude Code, OpenAI Codex, GitHub Copilot CLI, Grok Build in the terminal, any agent that uses MCP, and agents built in Python, including with LangChain and LangGraph.
 - **Built, but never tried with a real account:** Claude apps for Enterprise and Microsoft Copilot Studio.
-- **Later:** Cursor, ChatGPT Enterprise (history only), OpenAI Agents SDK and AI chat websites.
+- **Later:** Cursor, which is now the desktop app of Grok Build, ChatGPT Enterprise (history only), OpenAI Agents SDK and AI chat websites.
 
 What each one lets Pharos see and stop is listed in [connector facts](docs/connectors.md).
 

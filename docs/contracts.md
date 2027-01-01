@@ -721,7 +721,7 @@ The schema cannot catch a misspelled label or site inside a rule, because both a
 ### What self-protection stops
 
 1. Every action on the folder of Pharos, also reading it, because it holds the token and the keys.
-2. Changing or removing Pharos's program, or the settings that make an agent ask Pharos. For Claude Code these are its settings files, its plugins, the file `.claude.json` that lists its MCP servers, and a skill, agent or command file that gets hooks of its own. For Codex these are `hooks.json`, `config.toml`, `.env` in its folder and its plugins, and `.zshenv`. For GitHub Copilot these are the folders `hooks`, `installed-plugins` and `extensions` and its settings in `.copilot`, the folder `.github/hooks` and the settings in `.github/copilot` of a repository, and an agent file that gets hooks of its own. Also starting an agent without its hooks.
+2. Changing or removing Pharos's program, or the settings that make an agent ask Pharos. For Claude Code these are its settings files, its plugins, the file `.claude.json` that lists its MCP servers, and a skill, agent or command file that gets hooks of its own. For Codex these are `hooks.json`, `config.toml`, `.env` in its folder and its plugins, and `.zshenv`. For GitHub Copilot these are the folders `hooks`, `installed-plugins` and `extensions` and its settings in `.copilot`, the folder `.github/hooks` and the settings in `.github/copilot` of a repository, and an agent file that gets hooks of its own. For Grok Build these are its hooks, settings, plugins and the list of trusted folders in `.grok`, the notes about a session, and an agent file that gets hooks of its own. Also starting an agent without its hooks.
 3. Commands that reach these places through a pattern such as `.pha*`, or through a folder that holds them: deleting it, copying or unpacking into it, packing it, or searching through all files in it. So an agent cannot search through a whole home folder.
 4. For MCP tools and other tools whose input Pharos does not know: every text in the input that is a path to one of these places.
 5. When Pharos cannot see what a command does: naming the folder `.pharos` in it.
@@ -924,7 +924,7 @@ They live in `%USERPROFILE%\.pharos\` on Windows and `~/.pharos/` elsewhere. Pha
 | `policies-known.json` | The built-in policies that this folder has already got. A newer version of Pharos adds its new ones once, and a policy that the person deleted does not come back |
 | `levels.json` | The protection levels that were recorded last |
 | `missed/` | One empty file for each session that read something while the edge did not answer |
-| `agents/` | One file for each sub-agent of GitHub Copilot, with the ID of its main session. Deleted after 30 days, when the next one starts |
+| `agents/` | One file for each sub-agent of GitHub Copilot and Grok Build, with the ID of its main session. Deleted after 30 days, when the next one starts |
 
 Until version `1.0`, `edge.db` does not keep events over a change of `schema_version`: `pharos-edge events` then fails until the file is deleted. That also deletes the labels of open sessions.
 
@@ -964,7 +964,7 @@ A login comes from `pharos` (typed once with `pharos-edge mcp login`), from `env
 
 1. It waits at most 5 seconds for the running edge, and at most 0.5 seconds when a session ends, because agents give that event very little time.
 2. If the edge does not answer, it applies the risk rule in [architecture.md](architecture.md) section 7 by itself and tells the person that Pharos is not running.
-3. If it cannot even read the vendor's message, it exits with code 2 and a short text on stderr. Claude Code, Codex and GitHub Copilot treat that as a block of an action. For a message of the person, Copilot needs a `block` in the output as well, so the hook prints one. The same happens when it cannot mark a session that reads something.
+3. If it cannot even read the vendor's message, it exits with code 2 and a short text on stderr. Claude Code, Codex, GitHub Copilot and Grok Build treat that as a block of an action. For a message of the person, Copilot needs a `block` in the output as well, so the hook prints one. The same happens when it cannot mark a session that reads something.
 4. If the edge runs but refuses the message, for example because it is larger than 1 MiB, the hook sends it again without the details. An action is then denied and recorded, and a result counts as not seen. A person's message of that size is stopped and not recorded.
 
 ### Local API
