@@ -279,7 +279,7 @@ func TestMessagesThatNobodyUnderstands(t *testing.T) {
 	t.Parallel()
 	m := newMachine(t)
 	m.run(t, io.Discard)
-	for agent, files := range map[string][2]string{"claude_code": {"claudecode", "pre_bash"}, "codex": {"codex", "pre_shell"}, "github_copilot": {"githubcopilot", "pre_shell"}} {
+	for agent, files := range map[string][2]string{"claude_code": {"claudecode", "pre_bash"}, "codex": {"codex", "pre_shell"}, "github_copilot": {"githubcopilot", "pre_shell"}, "grok_build": {"grokbuild", "pre_shell"}} {
 		name := func(field string) string { return field }
 		if agent == "github_copilot" {
 			name = func(field string) string {

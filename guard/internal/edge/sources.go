@@ -673,6 +673,7 @@ var agentPrograms = map[string]string{
 	"claude": "claude_code", "@anthropic-ai/claude-code": "claude_code",
 	"codex": "codex", "@openai/codex": "codex",
 	"copilot": "github_copilot", "@github/copilot": "github_copilot",
+	"grok": "grok_build", "@xai-official/grok": "grok_build",
 }
 
 // startsAgents remembers a command that starts another agent.

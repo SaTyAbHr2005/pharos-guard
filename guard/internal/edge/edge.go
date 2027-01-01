@@ -25,6 +25,7 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/claudecode"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/codex"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/githubcopilot"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/grokbuild"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/decision"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/detect"
@@ -81,6 +82,7 @@ type Edge struct {
 	levels map[string]string
 	// Agents that a command starts just now.
 	starting []starting
+	answered answered
 	orders   orders
 	talks    map[string]*talk // by session
 }
@@ -141,6 +143,11 @@ var connectors = map[string]connector{
 		githubcopilot.Abilities, githubcopilot.Harmless,
 		githubcopilot.SettingsFiles, githubcopilot.SettingsPatterns, githubcopilot.ChangesHooks, githubcopilot.SwitchesOff, githubcopilot.HidesSettings,
 		"GitHub Copilot", githubcopilot.MinimumVersion, githubcopilot.Check, false,
+	},
+	grokbuild.ID: {
+		grokbuild.Abilities, grokbuild.Harmless,
+		grokbuild.SettingsFiles, grokbuild.SettingsPatterns, grokbuild.ChangesHooks, grokbuild.SwitchesOff, grokbuild.HidesSettings,
+		"Grok Build", grokbuild.MinimumVersion, grokbuild.Check, false,
 	},
 	// Its settings are in the folder of Pharos, which no agent may touch at all.
 	mcpgateway.ID: {
@@ -217,10 +224,20 @@ func New(files *local.Files, events *store.Store, program string, log *slog.Logg
 func (e *Edge) Decide(ctx context.Context, action contracts.Action) (contracts.Verdict, error) {
 	now := e.rules.Load()
 	e.worked.Store(time.Now().Unix())
+	again, twice := "", action.Agent.Connector == grokbuild.ID
+	if twice {
+		again = nameOf(action)
+		if verdict, found := e.answered.get(again, e.clock()); found {
+			return verdict, nil
+		}
+	}
 	e.adopt(ctx, &action)
 	verdict, err := e.decide(ctx, now, action)
 	verdict.BundleVersion = max(verdict.BundleVersion, now.version) // new policies can come while the server is asked
 	verdict.Message = forPerson(e.files.Language, action, verdict)
+	if twice && err == nil {
+		e.answered.keep(again, verdict, e.clock())
+	}
 	return verdict, err
 }
 

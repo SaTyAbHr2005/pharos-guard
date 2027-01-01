@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/grokbuild"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/edge"
@@ -35,6 +36,9 @@ func runHook(ctx context.Context, from agent, in io.Reader, out, problems io.Wri
 	data, err := io.ReadAll(io.LimitReader(in, hooks.MaxMessage+1))
 	if err != nil {
 		return refuse()
+	}
+	if grokbuild.Sent(data) {
+		from = agents[grokbuild.ID] // it also starts the hooks that are meant for another agent
 	}
 	files := &local.Files{}
 	folder, err := local.Folder()

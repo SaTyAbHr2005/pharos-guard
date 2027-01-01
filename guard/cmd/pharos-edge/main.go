@@ -21,9 +21,10 @@ const usage = `Usage: pharos-edge <command>
                                              without a window
   status                                     Show if Pharos is running, and its policies
   events [--limit <number>] [--json]         Show the newest events
-  install <agent> [--scope user|managed]     Watch over claude_code, codex or github_copilot,
-                                             for you or, as an administrator, for
-                                             everybody on this machine
+  install <agent> [--scope user|managed]     Watch over claude_code, codex, github_copilot or
+                                             grok_build, for you or, as an administrator
+                                             and not for grok_build, for everybody on
+                                             this machine
   uninstall <agent> [--scope ...]            Take that back
   enroll [--no-browser] <address> <company>  Connect this device to the server of a company.
                                              You sign in with your browser

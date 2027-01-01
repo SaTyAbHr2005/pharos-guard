@@ -9,6 +9,7 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/claudecode"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/codex"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/githubcopilot"
+	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/grokbuild"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
 )
@@ -25,8 +26,8 @@ type agent struct {
 	unread   []byte // what to print when a message cannot be checked, besides the exit code
 	layout   hooks.Layout
 	user     func() (string, error) // the settings file of the person
-	// For everybody on the machine. Without functions of its own, the file is
-	// changed like the one of a person.
+	// For everybody on the machine, where the agent has a file for that. Without
+	// functions of its own, the file is changed like the one of a person.
 	managed          func() string
 	installManaged   func(program string) error
 	uninstallManaged func() error
@@ -53,6 +54,12 @@ var agents = map[string]agent{
 		layout: githubcopilot.Layout, user: githubcopilot.UserSettings, managed: githubcopilot.ManagedFile,
 		next:  "A folder that you trust in Copilot can switch the hooks off. Look at its files before you trust it.",
 		quiet: "Start a new session.",
+	},
+	grokbuild.ID: {
+		name: "Grok Build", program: "grok", minimum: grokbuild.MinimumVersion,
+		read: grokbuild.Read, answer: grokbuild.Answer, layout: grokbuild.Layout, user: grokbuild.UserSettings,
+		next:  "Grok Build runs no hooks in a folder that you have not trusted there, so nothing is protected in it.",
+		quiet: "Start a new session, in a folder that you trust in Grok Build.",
 	},
 }
 

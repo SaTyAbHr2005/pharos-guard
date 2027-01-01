@@ -338,7 +338,7 @@ func removeUnused(ctx context.Context, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		for _, path := range []string{where, one.managed()} {
+		for _, path := range append([]string{where}, forAll(one)...) {
 			if program, _ := one.layout.Installed(path); program != "" {
 				return nil
 			}
@@ -360,4 +360,12 @@ func removeUnused(ctx context.Context, out io.Writer) error {
 		fmt.Fprintln(out, "No agent asks Pharos any more, so it no longer starts when you sign in. If your own programs use it, turn that on again with: pharos-edge autostart on")
 	}
 	return err
+}
+
+// forAll returns the file with the hooks for everybody, when the agent has one.
+func forAll(one agent) []string {
+	if one.managed == nil {
+		return nil
+	}
+	return []string{one.managed()}
 }

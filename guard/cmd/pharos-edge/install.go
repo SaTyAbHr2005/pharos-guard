@@ -40,13 +40,13 @@ func install(ctx context.Context, id, scope string, out io.Writer) error {
 	if fromGoRun.MatchString(program) {
 		return errors.New("build the program first (go build ./cmd/pharos-edge) and install with that. \"go run\" deletes it again")
 	}
-	// Whoever can change the program can switch the protection off.
-	if scope == "managed" && !local.OnlyAdmins(program) {
-		return errors.New("first copy pharos-edge to a folder that only administrators can change (on Windows below C:\\Program Files), and run it from there")
-	}
 	where, err := settingsOf(to, scope)
 	if err != nil {
 		return err
+	}
+	// Whoever can change the program can switch the protection off.
+	if scope == "managed" && !local.OnlyAdmins(program) {
+		return errors.New("first copy pharos-edge to a folder that only administrators can change (on Windows below C:\\Program Files), and run it from there")
 	}
 	if scope == "managed" && to.installManaged != nil {
 		err = to.installManaged(program)
@@ -79,10 +79,13 @@ func install(ctx context.Context, id, scope string, out io.Writer) error {
 }
 
 func settingsOf(to agent, scope string) (string, error) {
-	if scope == "managed" {
-		return to.managed(), nil
+	if scope != "managed" {
+		return to.user()
 	}
-	return to.user()
+	if to.managed == nil {
+		return "", fmt.Errorf("%s has no file of its own for everybody on a machine, so Pharos can only be installed for one person", to.name)
+	}
+	return to.managed(), nil
 }
 
 func installIn(id, path, program string, forAll bool) error {
