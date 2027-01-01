@@ -11,6 +11,7 @@ const AGENTS: Record<string, string> = {
   claude_enterprise: "Claude for Enterprise",
   copilot_studio: "Microsoft Copilot Studio",
   github_copilot: "GitHub Copilot",
+  grok_build: "Grok Build",
   cursor: "Cursor",
   openai_agents: "OpenAI Agents SDK",
   browser: "AI chat websites",
