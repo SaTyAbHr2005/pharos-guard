@@ -42,6 +42,7 @@ func newChatModel(t *testing.T) *chatModel {
 	c := &chatModel{outer: map[string][]toolCall{}, inner: map[string][]toolCall{}, tasks: map[string][]toolCall{}, asked: map[string][]string{}}
 	c.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
+			Tools    []any `json:"tools"`
 			Messages []struct {
 				Role    string `json:"role"`
 				Content any    `json:"content"`
@@ -74,7 +75,7 @@ func newChatModel(t *testing.T) *chatModel {
 		c.asked[session] = append(c.asked[session], all)
 		c.turn.Unlock()
 		delta, reason := map[string]any{"role": "assistant", "content": "done"}, "stop"
-		if done < len(plan) {
+		if done < len(plan) && len(body.Tools) > 4 { // another question is about a title
 			next := plan[done]
 			delta, reason = map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{
 				"index": 0, "id": "call_" + rand.Text(), "type": "function", "function": map[string]string{"name": next.Name, "arguments": next.Arguments},
