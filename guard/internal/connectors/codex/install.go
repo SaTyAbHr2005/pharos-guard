@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strings"
 
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/connectors/hooks"
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/contracts"
@@ -24,50 +23,13 @@ var Layout = hooks.Layout{
 		{Name: "PostToolUse", Matcher: "*", Timeout: 10},
 		{Name: "SessionEnd", Timeout: 3}, // the most that Codex gives
 	},
-	Hook:    func(program string) hooks.Handler { return hooks.Handler{Command: commandLine(program, runtime.GOOS)} },
-	Program: func(hook hooks.Handler) string { return programIn(hook.Command) },
+	Hook: func(program string) hooks.Handler {
+		return hooks.Handler{Command: hooks.CommandLine(program, ending, runtime.GOOS)}
+	},
+	Program: func(hook hooks.Handler) string { return hooks.ProgramIn(hook.Command, ending) },
 }
 
 const ending = " hook " + ID
-
-var simplePath = regexp.MustCompile(`\A[A-Za-z0-9_:\\./-]+\z`)
-
-// commandLine writes the start of a program for the shell that Codex uses.
-// PowerShell only prints a quoted path that stands alone. Codex takes that for
-// success, and nothing is protected. So it needs the & in front.
-func commandLine(program, system string) string {
-	switch {
-	case system != "windows":
-		return "'" + strings.ReplaceAll(program, "'", `'\''`) + "'" + ending
-	case simplePath.MatchString(program):
-		return program + ending
-	}
-	return "& '" + strings.ReplaceAll(program, "'", "''") + "'" + ending
-}
-
-// programIn returns the program of Pharos in a command. Other tools can have a
-// command with the same ending.
-func programIn(command string) string {
-	program := unquoted(command)
-	if !strings.HasPrefix(strings.ToLower(program[strings.LastIndexAny(program, `/\\`)+1:]), "pharos-edge") {
-		return ""
-	}
-	return program
-}
-
-func unquoted(command string) string {
-	program, found := strings.CutSuffix(command, ending)
-	if !found {
-		return ""
-	}
-	if inner, windows := strings.CutPrefix(program, "& '"); windows {
-		return strings.ReplaceAll(strings.TrimSuffix(inner, "'"), "''", "'")
-	}
-	if inner, quoted := strings.CutPrefix(program, "'"); quoted {
-		return strings.ReplaceAll(strings.TrimSuffix(inner, "'"), `'\''`, "'")
-	}
-	return program
-}
 
 // UserSettings returns the hooks file of the current person.
 func UserSettings() (string, error) {

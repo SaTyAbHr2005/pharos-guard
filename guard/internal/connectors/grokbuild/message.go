@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -277,7 +278,7 @@ func (in hookMessage) tool() (*contracts.Tool, error) {
 	switch {
 	case tool.Kind == "shell":
 		tool.Name = "Bash"
-		if windowsPath.MatchString(in.Cwd) {
+		if runtime.GOOS == "windows" || windowsPath.MatchString(in.Cwd) {
 			// Pinned makes sure that it is PowerShell.
 			tool.Name = "PowerShell"
 			if command, err := json.Marshal(hooks.Unpinned(text("command"))); err == nil && input["command"].Kind() == '"' {
@@ -344,7 +345,7 @@ func (in hookMessage) result() *contracts.Result {
 		return nil // the edge then expects the worst
 	}
 	if found, ok := value.(map[string]any); ok && found["type"] != "MCP" {
-		value = texts(found)
+		value = hooks.Texts(found)
 		shown, there := found["output_for_prompt"].(string)
 		if there {
 			value = shown // the rest says the same again
@@ -362,27 +363,4 @@ func (in hookMessage) result() *contracts.Result {
 	}
 	result.Value = data
 	return &result
-}
-
-// texts turns lists of bytes into text. Grok Build writes the output of some tools
-// in this way, and nobody could find a password in it.
-func texts(value any) any {
-	switch value := value.(type) {
-	case map[string]any:
-		for name, one := range value {
-			value[name] = texts(one)
-		}
-	case []any:
-		bytes := make([]byte, 0, len(value))
-		for i, one := range value {
-			if sign, ok := one.(float64); ok && sign >= 0 && sign <= 255 && sign == float64(byte(sign)) {
-				bytes = append(bytes, byte(sign))
-			}
-			value[i] = texts(one)
-		}
-		if len(value) > 0 && len(bytes) == len(value) {
-			return strings.ToValidUTF8(string(bytes), "\uFFFD")
-		}
-	}
-	return value
 }

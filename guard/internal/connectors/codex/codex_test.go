@@ -335,13 +335,13 @@ func TestCommandLine(t *testing.T) {
 		{"/opt/pharos/pharos-edge", "linux", "'/opt/pharos/pharos-edge' hook codex"},
 		{"/home/a's/pharos-edge", "darwin", `'/home/a'\''s/pharos-edge' hook codex`},
 	} {
-		got := commandLine(test.program, test.system)
-		if got != test.want || programIn(got) != test.program {
-			t.Errorf("%s: got %s, back %s", test.program, got, programIn(got))
+		got := hooks.CommandLine(test.program, ending, test.system)
+		if got != test.want || hooks.ProgramIn(got, ending) != test.program {
+			t.Errorf("%s: got %s, back %s", test.program, got, hooks.ProgramIn(got, ending))
 		}
 	}
 	for _, other := range []string{"", "x", "pharos-edge hook claude_code", "hook codex", "rtk hook codex", "/opt/pharos-edge/other hook codex", " hook codex"} {
-		if got := programIn(other); got != "" {
+		if got := hooks.ProgramIn(other, ending); got != "" {
 			t.Errorf("%q: got %q", other, got)
 		}
 	}

@@ -41,6 +41,9 @@ type Layout struct {
 	// Program returns the program that a hook starts. It is empty when the hook
 	// was not made by Pharos.
 	Program func(Handler) string
+	// Flat is for an agent that lists the hooks of an event without groups, next to
+	// the version of the file.
+	Flat bool
 	// Whole replaces all of that for an agent that reads a file of Pharos alone.
 	Whole *Whole
 }
@@ -132,8 +135,31 @@ func (l Layout) Group(event Event, program string) Group {
 	return Group{Matcher: event.Matcher, Hooks: []Handler{hook}}
 }
 
+// flatHook is a hook in a file without groups.
+type flatHook struct {
+	Command    string `json:"command"`
+	Matcher    string `json:"matcher,omitzero"`
+	Timeout    int    `json:"timeout,omitzero"`
+	FailClosed bool   `json:"failClosed,omitzero"`
+}
+
+// entry returns what stands in the list of one event.
+func (l Layout) entry(event Event, program string) any {
+	if l.Flat {
+		return flatHook{l.Hook(program).Command, event.Matcher, event.Timeout, event.Blocks}
+	}
+	return l.Group(event, program)
+}
+
 // ours returns the place of the hook of Pharos in a group, or -1.
 func (l Layout) ours(raw jsontext.Value) int {
+	if l.Flat {
+		var hook Handler
+		if json.Unmarshal(raw, &hook) != nil || l.Program(hook) == "" {
+			return -1
+		}
+		return 0
+	}
 	var found struct {
 		Hooks []jsontext.Value `json:"hooks"`
 	}
@@ -265,6 +291,19 @@ func (l Layout) Installed(path string) (program string, all bool) {
 			Hooks   []jsontext.Value `json:"hooks"`
 		}
 		raw := settings.Hooks[event.Name][at]
+		if l.Flat {
+			var hook Handler
+			if json.Unmarshal(raw, &hook) != nil {
+				return "", false
+			}
+			if program == "" {
+				program = l.Program(hook)
+			}
+			if !same(raw, l.entry(event, program)) {
+				return "", false
+			}
+			continue
+		}
 		if json.Unmarshal(raw, &found, json.RejectUnknownMembers(true)) != nil || found.Matcher != event.Matcher {
 			return "", false
 		}
@@ -277,12 +316,16 @@ func (l Layout) Installed(path string) (program string, all bool) {
 			program = l.Program(hook)
 		}
 		// Somebody can weaken a hook with one more word, such as "async".
-		want, err := json.Marshal(l.Group(event, program).Hooks[0])
-		if err != nil || got.Canonicalize() != nil || (*jsontext.Value)(&want).Canonicalize() != nil || !bytes.Equal(got, want) {
+		if !same(got, l.Group(event, program).Hooks[0]) {
 			return "", false
 		}
 	}
 	return program, true
+}
+
+func same(got jsontext.Value, wanted any) bool {
+	want, err := json.Marshal(wanted)
+	return err == nil && got.Canonicalize() == nil && (*jsontext.Value)(&want).Canonicalize() == nil && bytes.Equal(got, want)
 }
 
 // ReadSettings returns the text of a settings file.
@@ -466,6 +509,11 @@ func (e *edit) member(at, level int, name, empty, path string) (int, error) {
 
 func (e *edit) addHooks(l Layout, program string) error {
 	root := bytes.IndexByte(e.text, '{')
+	if l.Flat {
+		if _, err := e.member(root, 1, "version", "1", "version"); err != nil {
+			return err
+		}
+	}
 	for _, event := range l.Events {
 		// The place of everything can move with each change, so look again.
 		hooks, err := e.member(root, 1, "hooks", "{}", "hooks")
@@ -487,7 +535,7 @@ func (e *edit) addHooks(l Layout, program string) error {
 		if e.unit != "" {
 			options = append(options, jsontext.WithIndentPrefix(strings.Repeat(e.unit, 3)), jsontext.WithIndent(e.unit))
 		}
-		text, err := json.Marshal(l.Group(event, program), options...)
+		text, err := json.Marshal(l.entry(event, program), options...)
 		if err != nil {
 			return err
 		}
@@ -530,6 +578,10 @@ func (e *edit) removeHooks(l Layout, members []string) (bool, error) {
 			}
 			if at := slices.IndexFunc(groups, func(one child) bool { return l.ours(e.text[one.value:one.end]) >= 0 }); at >= 0 {
 				found = true
+				if l.Flat {
+					e.remove(list, groups, at)
+					continue
+				}
 				place := l.ours(e.text[groups[at].value:groups[at].end])
 				hooks, _, err := find(groups[at].value, "hooks")
 				if err != nil {
