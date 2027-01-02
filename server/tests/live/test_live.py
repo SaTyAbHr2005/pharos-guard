@@ -1032,7 +1032,9 @@ def test_the_overview_counts(people):
         "sam": "company",
         "gita": "company",
     }
-    assert {"agent": agent, "sessions": 3, "stopped": 1} in after["priya"]["agents"]
+    assert {"agent": agent, "sessions": 3, "stopped": 1, "only_watched": False} in after["priya"][
+        "agents"
+    ]
     assert label in {one["label"] for one in after["priya"]["labels"]}
     assert device.user_id not in json.dumps(after["sam"])
     assert "Priya" not in json.dumps(after["sam"])
