@@ -21,7 +21,7 @@ Kind = Literal["session", "agent"]
 # Whether all devices of a session stand for accounts at a vendor that Pharos can only watch. The
 # name of the app does not decide it, because an app gives itself any name.
 ONLY_WATCHED = """(cardinality(device_ids) > 0 AND device_ids <@ ARRAY(
-    SELECT device_id FROM vendor_people WHERE tenant_id = $1 AND vendor = 'chatgpt_logs'))"""
+    SELECT device_id FROM devices WHERE tenant_id = $1 AND vendor = 'chatgpt_logs'))"""
 
 _SELECT = """SELECT stop.stop_id, stop.kind, stop.session_id, stop.user_id, person.name, stop.agent,
         stop.reason, stop.incident_id, stop.made_by, maker.name AS made_by_name, stop.made_at,

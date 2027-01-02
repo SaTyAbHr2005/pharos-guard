@@ -610,6 +610,18 @@ def test_history_twice_changes_nothing(vendor, people, records):
     assert story(priya, session, 3)["steps"] == first["steps"]
 
 
+def _other_device(person):
+    """Return a person and a new device of theirs that stands for a vendor."""
+    user_id, device_id = person.enroll().user_id, new_id("dev")
+    sql(
+        "INSERT INTO devices (tenant_id, device_id, user_id, kind) VALUES ($1, $2, $3, 'vendor')",
+        person.tenant_id,
+        device_id,
+        user_id,
+    )
+    return user_id, device_id
+
+
 def test_log_files_become_a_story_that_nobody_can_stop(vendor, people, records):
     """ChatGPT Enterprise: the real detectors look at it, and no switch pretends to stop it."""
     priya, sam = people["priya"], people["sam"]
@@ -645,6 +657,13 @@ def test_log_files_become_a_story_that_nobody_can_stop(vendor, people, records):
     read_logs(vendor, cloud)
     time.sleep(3)  # the worker had time to store everything again
     assert story(priya, session, 3)["steps"] == first["steps"]
+    # The account goes on to another device, for example when somebody signs in for the first time.
+    sql(
+        "UPDATE vendor_people SET user_id = $2, device_id = $3 WHERE tenant_id = $1 "
+        "AND vendor_user_id = $4",
+        priya.tenant_id, *_other_device(people["leo"]), who.id,
+    )  # fmt: skip
+    assert story(priya, session, 3)["only_watched"] is True
     for what in (
         {"kind": "session", "session_id": session, "user_id": user_id},
         {"kind": "agent", "agent": "chatgpt"},
