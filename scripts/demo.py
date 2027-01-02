@@ -524,7 +524,7 @@ def past_session(company: str, person) -> None:
         parts = {"chats": False, "local_sessions": False, "remote_sessions": True}
         source = Source(key=records.key, days=29, **parts)
         worker = Worker(
-            database, queue, engine, {company: source}, lambda key: Records(key, address)
+            database, queue, engine, {company: source}, lambda one: Records(one.key, address)
         )
         await database.open()
         try:

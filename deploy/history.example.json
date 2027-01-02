@@ -6,6 +6,14 @@
       "chats": true,
       "local_sessions": true,
       "remote_sessions": true
+    },
+    "chatgpt_logs": {
+      "key": "",
+      "workspace": "00000000-0000-0000-0000-000000000000",
+      "days": 30,
+      "chats": true,
+      "apps": true,
+      "codex": false
     }
   }
 }

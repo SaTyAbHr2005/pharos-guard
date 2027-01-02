@@ -1,21 +1,24 @@
-"""A small client for the Compliance API of the vendor. See docs/connectors.md, section 7.
+"""Small clients for the records of two vendors. See docs/connectors.md, sections 7 and 10.
 
-It can only read. The key can read every conversation of the company, so it is never in an
-address, an error or a log, and it is only ever sent to one fixed address.
+They can only read. The key can read every conversation of the company, so it is never in an
+address, an error or a log, and it is only ever sent to one fixed address of its vendor.
 """
 
 import asyncio
+import hashlib
+import ipaddress
 import json
 import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from http import HTTPStatus
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 
 ADDRESS = "https://api.anthropic.com"
+LOG_ADDRESS = "https://api.chatgpt.com"
 _VERSION = "2026-10-21"
 _TIME = httpx.Timeout(60, connect=10)
 _MOST = 64 << 20  # bytes of one answer
@@ -50,20 +53,20 @@ class TooLargeError(RecordsError):
         super().__init__("An answer of the vendor is too large.")
 
 
-class Records:
-    """The records of one company."""
+class _Client:
+    """Asks one vendor, slowly enough and again when that helps."""
 
     def __init__(
         self,
-        key: str,
-        address: str = "",
+        address: str,
+        headers: dict[str, str],
         transport: Any = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._client = httpx.AsyncClient(
-            base_url=(address or ADDRESS) + "/v1/compliance",
-            headers={"x-api-key": key, "anthropic-version": _VERSION},
+            base_url=address,
+            headers=headers,
             timeout=_TIME,
             follow_redirects=False,  # the key goes nowhere else
             trust_env=False,
@@ -78,14 +81,20 @@ class Records:
 
     async def get(self, path: str, query: dict[str, Any]) -> dict[str, Any]:
         """Return one answer. It waits and asks again as the vendor wants it."""
+        _, body = await self._ask(path, query, HTTPStatus.OK)
+        return _read(body)
+
+    async def _ask(
+        self, path: str, query: dict[str, Any], wanted: int
+    ) -> tuple[httpx.Headers, bytes]:
         for number in range(_TRIES):
             await self._keep_pace()
             pause = float(2**number)
             try:
                 async with self._client.stream("GET", path, params=query) as answer:
                     status = answer.status_code
-                    if status == HTTPStatus.OK:
-                        return _read(await _body(answer))
+                    if status == wanted:
+                        return answer.headers, await _body(answer)
                     again = status in _AGAIN or status == HTTPStatus.INTERNAL_SERVER_ERROR
                     if not again or answer.headers.get("x-should-retry") == "false":
                         raise RecordsRefusedError(status)
@@ -102,6 +111,14 @@ class Records:
         if self._next > now:
             await self._sleep(self._next - now)
         self._next = max(now, self._next) + _PACE
+
+
+class Records(_Client):
+    """The records of one company."""
+
+    def __init__(self, key: str, address: str = "", *how: Any) -> None:
+        headers = {"x-api-key": key, "anthropic-version": _VERSION}
+        super().__init__((address or ADDRESS) + "/v1/compliance", headers, *how)
 
     # The messages of one conversation, page by page. Only a few are in memory at a time.
 
@@ -139,6 +156,78 @@ class Records:
             if page.get("next_page") is None:
                 return
             query = {"page": following(page["next_page"], query.get("page"))}
+
+
+class LogFiles(_Client):
+    """The log files of one workspace. Each holds the records of a few minutes."""
+
+    def __init__(
+        self, key: str, workspace: str, address: str = "", transport: Any = None, *how: Any
+    ) -> None:
+        self._here = address  # only in tests
+        super().__init__(
+            f"{address or LOG_ADDRESS}/v1/compliance/workspaces/{quote(workspace, safe='')}",
+            {"Authorization": f"Bearer {key}"},
+            transport,
+            *how,
+        )
+        # The files are at another host, which must not get the key.
+        self._files = httpx.AsyncClient(
+            timeout=_TIME, follow_redirects=False, trust_env=False, transport=transport
+        )
+
+    async def close(self) -> None:
+        """Close every connection."""
+        await self._files.aclose()
+        await super().close()
+
+    async def listed(self, kind: str, after: str) -> dict[str, Any]:
+        """Return a page with the files that ended after this time, the oldest first."""
+        return await self.get("/logs", {"event_type": kind, "after": after, "limit": 100})
+
+    async def download(self, about: dict[str, Any]) -> bytes:
+        """Return a file, when it is exactly the one from the list."""
+        name = about.get("id")
+        if not is_id(name):
+            raise RecordsRefusedError(HTTPStatus.NOT_FOUND)
+        headers, _ = await self._ask(
+            f"/logs/{quote(name, safe='')}", {}, HTTPStatus.TEMPORARY_REDIRECT
+        )
+        place = headers.get("location", "")
+        if not self._may_open(place):
+            raise RecordsError("The vendor named no address for a file.")
+        # The address is as good as a password, so it is in no error.
+        try:
+            async with self._files.stream("GET", place) as answer:
+                if answer.status_code != HTTPStatus.OK:
+                    raise RecordsError(f"A file of the vendor answered {answer.status_code}.")
+                data = await _body(answer)
+        except httpx.HTTPError as problem:
+            text = f"A file of the vendor does not come: {type(problem).__name__}."
+            raise RecordsError(text) from None
+        if (
+            len(data) != about.get("file_size")
+            or hashlib.sha256(data).hexdigest() != str(about.get("file_sha256")).lower()
+        ):
+            raise RecordsError("A file of the vendor is not the one from its list.")
+        return data
+
+    def _may_open(self, place: str) -> bool:
+        """Say whether this is a public address. A file never comes from inside the company."""
+        if self._here and place.startswith(f"{self._here}/"):
+            return True
+        try:
+            parts = urlsplit(place)
+            host = parts.hostname or ""
+        except ValueError:
+            return False
+        if parts.scheme != "https" or parts.username is not None or "." not in host.strip("."):
+            return False
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            return True
+        return False
 
 
 def rows(page: dict[str, Any], name: str) -> list[dict[str, Any]]:

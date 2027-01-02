@@ -247,7 +247,7 @@ services:
   history:
     <<: *server
     profiles: ["history"]
-    command: ["python", "-m", "pharos_server.workers.vendor_history"]
+    command: ["python", "-m", "pharos_server.workers.vendor_records"]
     environment:
       PHAROS_DATABASE_URL: postgresql://pharos_app:${PHAROS_POSTGRES_APP_PASSWORD:?run scripts/dev.py}@postgres:5432/pharos
       PHAROS_NATS_URL: nats://nats:4222

@@ -1,7 +1,6 @@
-"""Read the records of vendors: conversations, and what they say about their hook.
+"""Read the records of a vendor: conversations, and what it says about its hook.
 
-Run it with: python -m pharos_server.workers.vendor_history
-PHAROS_HISTORY_FILE names a file like deploy/history.example.json. Nobody could stop what is
+vendor_records.py starts it. Nobody could stop what is
 read here, so it becomes events with `imported` (D-080). Reading twice changes nothing, so every
 run can break off anywhere and starts again a little before the place where the last one was.
 """
@@ -12,17 +11,15 @@ import logging
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import Field, TypeAdapter
+from pydantic import Field
 
 from .. import retention
 from ..api.callers import write_time
 from ..bundles import DecisionError, Engine, RefusedError
-from ..chat.config import TenantName, Token, _Part, read_private
+from ..chat.config import Token, _Part
 from ..compliance import (
-    Records,
     RecordsError,
     RecordsRefusedError,
     TooLargeError,
@@ -35,9 +32,7 @@ from ..history import IMPORTED_FROM
 from ..ids import new_id
 from ..incidents import add_history, save
 from ..queue import Batch, Queue, QueueError
-from ..settings import read_settings
 from . import sequences
-from .loop import serve, stop_signal
 from .vendor_events import PERSON, parts
 
 _log = logging.getLogger("pharos.history")
@@ -83,20 +78,7 @@ class Source(_Part):
     remote_sessions: bool
 
 
-class Company(_Part):
-    """The vendors of one company."""
-
-    claude_enterprise: Source
-
-
-_FILE = TypeAdapter(dict[TenantName, Company])
-_KNOWN = {VENDOR, *Source.model_fields}
-
-
-def read_sources(path: Path) -> dict[str, Source]:
-    """Read and check the file."""
-    found = read_private(path, "history", _FILE, _KNOWN)
-    return {tenant_id: company.claude_enterprise for tenant_id, company in found.items()}
+_Work = list[tuple[str, Callable[[], Awaitable[None]]]]
 
 
 class StoppedError(RuntimeError):
@@ -106,18 +88,22 @@ class StoppedError(RuntimeError):
 class Worker:
     """Reads for every company in the file. No company waits for another one."""
 
+    vendor = VENDOR
+    path = "claude-enterprise"  # at pharos-decision
+    turn = "vendor-history"
+
     def __init__(
         self,
         database: Database,
         queue: Queue,
         engine: Engine,
-        sources: dict[str, Source],
-        records: Callable[[str], Records],
+        sources: dict[str, Any],
+        records: Callable[[Any], Any],
         stop: asyncio.Event | None = None,
     ) -> None:
         self._database, self._queue, self._engine = database, queue, engine
         self._sources = sources
-        self._records = {name: records(one.key) for name, one in sources.items()}
+        self._records = {name: records(one) for name, one in sources.items()}
         self._stop = stop or asyncio.Event()
 
     async def close(self) -> None:
@@ -127,7 +113,7 @@ class Worker:
 
     async def once(self, tenant_id: str) -> float:
         """Read what is new for one company, and say how long to wait."""
-        turn = await self._database.take_turn(f"vendor-history/{tenant_id}", tenant_id)
+        turn = await self._database.take_turn(f"{self.turn}/{tenant_id}", tenant_id)
         if turn is None:
             return _SOON
         try:
@@ -143,41 +129,46 @@ class Worker:
             known = await connection.fetchval(
                 "SELECT cursors FROM vendor_imports WHERE tenant_id = $1 AND vendor = $2",
                 tenant_id,
-                VENDOR,
+                self.vendor,
             )
             kept = (await retention.days(connection, tenant_id))["events"]
         # What the company would have deleted by now must not come back.
         source = source.model_copy(update={"days": min(source.days, kept)})
-        run = _Run(self, tenant_id, source, self._records[tenant_id], json.loads(known or "{}"))
-        work: list[tuple[str, Callable[[], Awaitable[None]]]] = [("the hook", run.activities)]
-        if source.chats:
-            work.append(("chats", run.chats))
-        if source.local_sessions:
-            work.append(("local sessions", lambda: run.sessions("local")))
-        if source.remote_sessions:
-            work.append(("remote sessions", lambda: run.sessions("remote")))
-        problems = []
+        run, work = self._work(tenant_id, source, json.loads(known or "{}"))
+        problems: list[str] = []
         for name, one in work:
             try:
                 await one()
             except (RecordsError, DecisionError, QueueError) as problem:
                 # The key can have the right for one part and not for another one.
                 problems.append(f"{name}: {problem}")
-        if run.skipped:
-            problems.append(f"{run.skipped} conversations could not be read completely")
+        again = _SOON if problems else _EVERY
+        problems.extend(run.notes())
         text = "; ".join(problems)[:300] or None
         async with self._database.company(tenant_id) as connection:
-            await connection.execute(_RAN, tenant_id, VENDOR, text)
+            await connection.execute(_RAN, tenant_id, self.vendor, text)
         if text:
             _log.warning("%s: %s", tenant_id, text)
-        return _SOON if len(problems) > bool(run.skipped) else _EVERY
+        return again
+
+    def _work(self, tenant_id: str, source: Any, cursors: Any) -> tuple[Any, _Work]:
+        """Return the run, and its parts with their names."""
+        run = _Run(self, tenant_id, source, self._records[tenant_id], cursors)
+        work: _Work = [("the hook", run.activities)]
+        if source.chats:
+            work.append(("chats", run.chats))
+        if source.local_sessions:
+            work.append(("local sessions", lambda: run.sessions("local")))
+        if source.remote_sessions:
+            work.append(("remote sessions", lambda: run.sessions("remote")))
+        return run, work
 
 
 class _Run:
     """One time through the records of a company."""
 
     def __init__(
-        self, worker: Worker, tenant_id: str, source: Source, records: Records, cursors: Any
+        self, worker: Worker, tenant_id: str, source: Any, records: Any, cursors: Any
     ) -> None:
         self._worker, self._tenant_id = worker, tenant_id
         self._source, self._records, self._cursors = source, records, cursors
@@ -185,6 +176,12 @@ class _Run:
         self._oldest = self._now - timedelta(days=source.days)
         self._new = 0  # events that no earlier run had
         self.skipped = 0
+
+    def notes(self) -> list[str]:
+        """Return what is missing, although the vendor answered."""
+        if not self.skipped:
+            return []
+        return [f"{self.skipped} conversations could not be read completely"]
 
     def _state(self, name: str) -> dict[str, Any]:
         return self._cursors.setdefault(name, {})
@@ -195,7 +192,7 @@ class _Run:
 
     async def _save_in(self, connection: Any) -> None:
         text = json.dumps(self._cursors)
-        await connection.execute(_SAVE, self._tenant_id, VENDOR, text, self._new)
+        await connection.execute(_SAVE, self._tenant_id, self._worker.vendor, text, self._new)
         self._new = 0
 
     # Conversations
@@ -282,27 +279,16 @@ class _Run:
         if self._worker._stop.is_set():
             raise StoppedError
         user = about.get("user") if isinstance(about.get("user"), dict) else {}
-        account = _text(user.get("id"))
-        async with self._worker._database.company(self._tenant_id) as connection:
-            # Somebody who was forgotten here must not be made again for something old.
-            gone = await connection.fetchval(_GONE, self._tenant_id, VENDOR, account)
-            if gone and (_moment(about.get("updated_at")) or gone) <= gone:
-                return
-            # Without a user it belongs to nobody who is known.
-            person = await connection.fetchrow(
-                PERSON,
-                self._tenant_id,
-                VENDOR,
-                account,
-                _text(user.get("email_address")) or None,
-                new_id("usr"),
-                new_id("dev"),
-            )
-            # What was deleted for this person must not come back from the vendor.
-            erased = await connection.fetchval(_ERASED, self._tenant_id, person["user_id"])
-            erased = max((one for one in (erased, gone) if one), default=None)
+        known = await self._person(
+            _text(user.get("id")),
+            _text(user.get("email_address")),
+            _moment(about.get("updated_at")),
+        )
+        if known is None:
+            return
+        person, erased = known
         session = {"id": _text(about.get("id")), "surface": _text(surface) or None}
-        told = _Conversation(self, session, dict(person), _moment(state.get("done")))
+        told = _Conversation(self, session, person, _moment(state.get("done")))
         since = self._since(state)
         try:
             async for message in messages:
@@ -326,6 +312,30 @@ class _Run:
             await told.finish()
             self.skipped += 1
         self.skipped += told.refused
+
+    async def _person(
+        self, account: str, email: str, latest: datetime | None
+    ) -> tuple[dict[str, Any], datetime | None] | None:
+        """Return who this is and until when their data was deleted, or None when nothing of it
+        may come back. Without an account it belongs to nobody who is known."""
+        vendor = self._worker.vendor
+        async with self._worker._database.company(self._tenant_id) as connection:
+            # Somebody who was forgotten here must not be made again for something old.
+            gone = await connection.fetchval(_GONE, self._tenant_id, vendor, account)
+            if gone and (latest or gone) <= gone:
+                return None
+            person = await connection.fetchrow(
+                PERSON,
+                self._tenant_id,
+                vendor,
+                account,
+                email or None,
+                new_id("usr"),
+                new_id("dev"),
+            )
+            # What was deleted for this person must not come back from the vendor.
+            erased = await connection.fetchval(_ERASED, self._tenant_id, person["user_id"])
+        return dict(person), max((one for one in (erased, gone) if one), default=None)
 
     # What the vendor says about the hook
 
@@ -456,6 +466,8 @@ async def report(
 class _Conversation:
     """Sends the messages of one conversation to pharos-decision, and the events into the queue."""
 
+    most = _MOST_MESSAGES
+
     def __init__(
         self, run: _Run, session: dict[str, Any], person: dict[str, Any], done: datetime | None
     ) -> None:
@@ -471,9 +483,7 @@ class _Conversation:
         if size > _MOST_BYTES:
             self.refused = 1
             return
-        if self._waiting and (
-            len(self._waiting) == _MOST_MESSAGES or self._size + size > _MOST_BYTES
-        ):
+        if self._waiting and (len(self._waiting) == self.most or self._size + size > _MOST_BYTES):
             # A call and its answer belong together, so an open call goes into the next part.
             keep = 1 if len(self._waiting) > 1 and _calls(self._waiting[-1][0]) else 0
             if keep and self._waiting[-1][1] + size > _MOST_BYTES:
@@ -502,8 +512,9 @@ class _Conversation:
             "person": self._person,
             "messages": messages,
         }
+        worker = self._run._worker
         try:
-            found = await self._run._worker._engine.read_history(_encode(asked))
+            found = await worker._engine.read_history(worker.path, _encode(asked))
         except RefusedError:
             if len(messages) == 1:
                 self.refused = 1
@@ -526,9 +537,7 @@ class _Conversation:
         if at is None:
             raise DecisionError("pharos-decision answered something else")
         moment = round(at.timestamp() * 1000)
-        place = min(self._places[moment], 999)
-        self._places[moment] += 1
-        number = moment * 1000 + place
+        number = moment * 1000 + self._place(moment, value)
         try:
             event = from_value(
                 Event, value | {"device_sequence": number, "received_at": received_at}
@@ -546,6 +555,12 @@ class _Conversation:
         if self._done is None or at > self._done:
             self._run._new += 1
         return event.model_dump(exclude_unset=True)
+
+    def _place(self, moment: int, _: dict[str, Any]) -> int:
+        """Return a number below 1000 for an event of this moment, the same one each time."""
+        place = min(self._places[moment], 999)
+        self._places[moment] += 1
+        return place
 
 
 def _message(found: dict[str, Any]) -> dict[str, Any] | None:
@@ -589,31 +604,3 @@ def _moment(value: Any) -> datetime | None:
     except (TypeError, ValueError):
         return None
     return moment.astimezone(UTC) if moment.tzinfo else moment.replace(tzinfo=UTC)
-
-
-async def _main() -> None:
-    settings = read_settings().need(
-        "database_url", "nats_password", "decision_token", "history_file"
-    )
-    sources = read_sources(Path(settings.history_file))
-    stop = stop_signal()
-    database = Database(settings.database_url)
-    queue = Queue(settings.nats_url, settings.nats_user, settings.nats_password)
-    engine = Engine(settings.decision_url, settings.decision_token)
-    worker = Worker(
-        database, queue, engine, sources, lambda key: Records(key, settings.history_url), stop
-    )
-    await database.open()
-    try:
-        await serve(sources, worker.once, stop, _log)
-    finally:
-        await worker.close()
-        await engine.close()
-        await queue.close()
-        await database.close()
-
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)  # it would write down every request
-    asyncio.run(_main())

@@ -112,9 +112,9 @@ class Engine:
         """Decide recorded questions with two sets of policies."""
         return await self._ask("POST", "/v1/decide-again", body)
 
-    async def read_history(self, body: bytes) -> list[dict[str, Any]]:
+    async def read_history(self, vendor: str, body: bytes) -> list[dict[str, Any]]:
         """Turn messages from the records of a vendor into events, without their numbers."""
-        found = await self._ask("POST", "/v1/claude-enterprise/history", body)
+        found = await self._ask("POST", f"/v1/{vendor}/history", body)
         try:
             events = found["events"]
         except (KeyError, TypeError):

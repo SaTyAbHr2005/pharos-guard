@@ -22,7 +22,8 @@ from pharos_server.history import IMPORTED_FROM
 from pharos_server.ids import new_id
 from pharos_server.settings import Settings, SettingsError
 from pharos_server.workers import sequences, vendor_history
-from pharos_server.workers.vendor_history import Source, Worker, read_sources
+from pharos_server.workers.vendor_history import Source, Worker
+from pharos_server.workers.vendor_records import read_companies
 
 ROOT = Path(__file__).parents[2]
 
@@ -132,7 +133,8 @@ class Decision:
     def __init__(self):
         self.asked, self.refuses, self.broken = [], None, {}
 
-    async def read_history(self, body):
+    async def read_history(self, vendor, body):
+        assert vendor == "claude-enterprise"
         assert len(body) < 16 << 20
         asked = json.loads(body)
         self.asked.append(asked)
@@ -208,8 +210,9 @@ class World:
 
     def run(self):
         async def once():
+            shared = (self.database, self.queue, self.decision)
             worker = Worker(
-                self.database, self.queue, self.decision, {COMPANY: self.source}, self.records
+                *shared, {COMPANY: self.source}, lambda source: self.records(source.key)
             )
             try:
                 return await worker.once(COMPANY)
@@ -594,7 +597,7 @@ def test_an_answer_that_nobody_knows(body):
     world = World(local_sessions=False, remote_sessions=False)
     worker = Worker(
         world.database, world.queue, world.decision, {COMPANY: world.source},
-        lambda key: world.records(key, lambda _: httpx.Response(200, content=body)),
+        lambda one: world.records(one.key, lambda _: httpx.Response(200, content=body)),
     )  # fmt: skip
     assert asyncio.run(worker.once(COMPANY)) == vendor_history._SOON
     assert "The vendor answered something else." in world.problem
@@ -605,7 +608,7 @@ def test_pages_without_an_end():
     page = {"data": [], "next_page": "x", "has_more": True, "first_id": "x", "last_id": "x"}
     worker = Worker(
         world.database, world.queue, world.decision, {COMPANY: world.source},
-        lambda key: world.records(key, lambda _: httpx.Response(200, json=page)),
+        lambda one: world.records(one.key, lambda _: httpx.Response(200, json=page)),
     )  # fmt: skip
     asyncio.run(worker.once(COMPANY))
     assert world.problem.count("does not say where the next page is") == 2
@@ -743,7 +746,7 @@ def test_the_file(tmp_path):
 
     def read(**changes):
         path.write_text(json.dumps({COMPANY: {"claude_enterprise": part | changes}}))
-        return read_sources(path)
+        return {name: one.claude_enterprise for name, one in read_companies(path).items()}
 
     assert read()[COMPANY].days == 30 and KEY not in repr(read())
     for wrong in (
@@ -783,7 +786,7 @@ def test_what_pharos_decision_answers():
     async def read(status, content):
         one = engine(status, content)
         try:
-            return await one.read_history(b"{}")
+            return await one.read_history("claude-enterprise", b"{}")
         finally:
             await one.close()
 

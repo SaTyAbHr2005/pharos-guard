@@ -248,7 +248,7 @@ def serve() -> int:
     if os.environ.get("PHAROS_ALERTS_FILE"):
         commands["alerts"] = [sys.executable, "-m", "pharos_server.workers.alerts"]
     if os.environ.get("PHAROS_HISTORY_FILE"):
-        commands["history"] = [sys.executable, "-m", "pharos_server.workers.vendor_history"]
+        commands["history"] = [sys.executable, "-m", "pharos_server.workers.vendor_records"]
     running = [
         subprocess.Popen(command, env={**os.environ, **environment(part)})  # noqa: S603
         for part, command in commands.items()

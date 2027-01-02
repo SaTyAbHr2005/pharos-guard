@@ -530,7 +530,7 @@ def read_records(vendor, records, **source):
         engine = Engine(vendor.url, values["PHAROS_DECISION_TOKEN"])
         company = vendor.companies["acme"]
         sources = {company: Source(**{"key": records.key, **wanted, **source})}
-        worker = Worker(database, queue, engine, sources, lambda key: Records(key, address))
+        worker = Worker(database, queue, engine, sources, lambda one: Records(one.key, address))
         await database.open()
         try:
             await worker.once(company)
