@@ -135,6 +135,7 @@ class Worker:
         # What the company would have deleted by now must not come back.
         source = source.model_copy(update={"days": min(source.days, kept)})
         run, work = self._work(tenant_id, source, json.loads(known or "{}"))
+        run.kept = kept
         problems: list[str] = []
         for name, one in work:
             try:
@@ -176,6 +177,7 @@ class _Run:
         self._oldest = self._now - timedelta(days=source.days)
         self._new = 0  # events that no earlier run had
         self.skipped = 0
+        self.kept = source.days  # how many days the company keeps events
 
     def notes(self) -> list[str]:
         """Return what is missing, although the vendor answered."""
@@ -475,7 +477,7 @@ class _Conversation:
         self._waiting: list[tuple[dict[str, Any], int]] = []
         self._size = 0
         self._places: Counter[int] = Counter()  # events of the same moment
-        self.refused = 0
+        self.refused = self.unchecked = 0
 
     async def add(self, message: dict[str, Any]) -> None:
         """Take one more message, in order."""
@@ -514,7 +516,7 @@ class _Conversation:
         }
         worker = self._run._worker
         try:
-            found = await worker._engine.read_history(worker.path, _encode(asked))
+            found, unchecked = await worker._engine.read_history(worker.path, _encode(asked))
         except RefusedError:
             if len(messages) == 1:
                 self.refused = 1
@@ -525,6 +527,7 @@ class _Conversation:
                 *await self._events(messages[:half]),
                 *await self._events(messages[half:]),
             ]
+        self.unchecked += unchecked
         received_at = write_time(datetime.now(UTC))
         return [self._event(one, received_at) for one in found]
 
@@ -601,6 +604,6 @@ def _text(value: Any) -> str:
 def _moment(value: Any) -> datetime | None:
     try:
         moment = datetime.fromisoformat(value)
-    except (TypeError, ValueError):
+        return moment.astimezone(UTC) if moment.tzinfo else moment.replace(tzinfo=UTC)
+    except (TypeError, ValueError, OverflowError):  # the year 1 in another zone is no year
         return None
-    return moment.astimezone(UTC) if moment.tzinfo else moment.replace(tzinfo=UTC)

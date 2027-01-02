@@ -29,18 +29,18 @@ class Decision:
     """Makes one event of each block, as pharos-decision would."""
 
     def __init__(self):
-        self.asked, self.away, self.refuses, self.after = [], False, None, None
+        self.asked, self.away, self.refuses, self.unchecked = [], False, None, 0
 
     async def read_history(self, vendor, body):
         assert vendor == "chatgpt-logs"
         asked = json.loads(body)
-        if self.away or (self.after is not None and len(self.asked) >= self.after):
+        if self.away:
             raise DecisionError("pharos-decision answered 503")
         if self.refuses and self.refuses in body.decode():
             raise RefusedError("pharos-decision answered 422")
         assert len(asked["messages"]) <= 100
         self.asked.append(asked)
-        return [self._event(asked, one) for one in asked["messages"]]
+        return [self._event(asked, one) for one in asked["messages"]], self.unchecked
 
     def _event(self, asked, message):
         name = sim.hashlib.sha256(message["id"].encode()).hexdigest()[:25].upper()
@@ -340,7 +340,62 @@ def test_a_file_that_is_gone_before_it_was_read(world):
     world.run()
     assert world.problem == "1 files were deleted by the vendor before they were read"
     world.run()
+    assert "were deleted" in world.problem  # a notice that is gone after one run helps nobody
+    world.now += timedelta(days=8)
+    world.run()
     assert world.problem is None
+
+
+def test_a_long_stop_does_not_drop_what_is_older_than_the_first_run(monkeypatch):
+    world = World(monkeypatch, days=1)
+    world.cloud.add(message(hours=30), message(hours=2))
+    world.run()
+    assert len(world.names) == 1
+    at = START + timedelta(hours=1)
+    world.cloud.add(logs.says(PRIYA, "chat-2", WORDS, at), end=at)
+    world.now = START + timedelta(days=5)
+    world.run()
+    assert len(world.names) == 2 and world.problem is None
+
+
+YEARS = ("0001-01-01T00:00:00+01:00", "9999-12-31T23:59:59-01:00")
+
+
+@pytest.mark.parametrize("wrong", [*YEARS, "deep"])
+def test_one_strange_record_stops_nothing(world, wrong):
+    strange = logs.app(PRIYA, "chat-1", "drive", ago(hours=1), input={})
+    if wrong == "deep":
+        for _ in range(3000):
+            strange["input"] = {"x": strange["input"]}
+        text = json.dumps({**strange, "input": 0})[:-1]
+        line = text.replace('"input": 0', '"input": ' + '{"x":' * 3000 + "0" + "}" * 3000) + "}"
+    else:
+        line = json.dumps(strange | {"timestamp": wrong})
+    good = json.dumps(logs.app(PRIYA, "chat-1", "drive", ago(hours=1), input={}))
+    world.cloud.add_data("APP_LOG", f"{line}\n{good}\n".encode(), ago(minutes=30))
+    world.cloud.add(logs.codex(PRIYA, "PROMPT_SENT", ago(hours=1), prompt_text=WORDS))
+    assert world.run() == 900
+    assert len(world.names) == 2 and world.problem == "1 records could not be read"
+
+
+def test_one_file_that_the_vendor_refuses_holds_up_no_other(world):
+    world.cloud.add(message(chat="a"), end=ago(minutes=30))
+    world.cloud.add(message(chat="b"), end=ago(minutes=20))
+    first, reply = world.cloud.files[0]["id"], world._reply
+
+    async def refuse(request):
+        return httpx.Response(403) if first in str(request.url) else await reply(request)
+
+    world._reply = refuse
+    world.run()
+    assert len(world.names) == 1 and "could not be read yet" in world.problem
+
+
+def test_what_the_detectors_did_not_see_is_told(world):
+    world.cloud.add(message())
+    world.decision.unchecked = 1
+    world.run()
+    assert world.problem == "1 messages or uses of a tool were not looked at completely"
 
 
 def test_only_what_the_company_wants_and_keeps(monkeypatch):
@@ -385,7 +440,8 @@ def test_one_message_that_is_refused_takes_no_other_with_it(world):
 @pytest.mark.parametrize(
     "place",
     ["http://files.example.net/x", "https://127.0.0.1/x", "https://[::1]/x", "https://localhost/x",
-     "https://10.0.0.1/x", "https://a@files.example.net/x", "file:///etc/passwd", "", "/x"],
+     "https://10.0.0.1/x", "https://a@files.example.net/x", "file:///etc/passwd", "", "/x",
+     "https://127.1/x", "https://127.0.0.1./x", "https://a.example.net:x/"],
 )  # fmt: skip
 def test_a_file_comes_only_from_a_public_address(world, place):
     world.cloud.add(message())

@@ -112,16 +112,17 @@ class Engine:
         """Decide recorded questions with two sets of policies."""
         return await self._ask("POST", "/v1/decide-again", body)
 
-    async def read_history(self, vendor: str, body: bytes) -> list[dict[str, Any]]:
-        """Turn messages from the records of a vendor into events, without their numbers."""
+    async def read_history(self, vendor: str, body: bytes) -> tuple[list[dict[str, Any]], int]:
+        """Turn messages from the records of a vendor into events, without their numbers. Return
+        also how many things the detectors could not look at."""
         found = await self._ask("POST", f"/v1/{vendor}/history", body)
         try:
-            events = found["events"]
-        except (KeyError, TypeError):
-            events = None
+            events, unchecked = found["events"], int(found.get("unchecked", 0))
+        except (KeyError, TypeError, ValueError):
+            events, unchecked = None, 0
         if not isinstance(events, list) or not all(isinstance(one, dict) for one in events):
             raise DecisionError("pharos-decision answered something else")
-        return events
+        return events, unchecked
 
     async def _ask(self, method: str, path: str, content: bytes | None = None) -> Any:
         try:

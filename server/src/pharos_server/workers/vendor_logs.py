@@ -8,6 +8,7 @@ so a file that comes twice changes nothing.
 
 import hashlib
 import json
+import logging
 from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta
 from http import HTTPStatus
@@ -16,7 +17,6 @@ from typing import Annotated, Any
 from pydantic import Field
 
 from ..api.callers import write_time
-from ..bundles import DecisionError
 from ..chat.config import Token, _Part
 from ..compliance import (
     LogFiles,
@@ -26,15 +26,30 @@ from ..compliance import (
     is_id,
     rows,
 )
+from ..queue import QueueError
 from . import vendor_history
-from .vendor_history import StoppedError, _Conversation, _moment, _Run, _text, _Work
+from .vendor_history import (
+    StoppedError,
+    _Conversation,
+    _encode,
+    _moment,
+    _Run,
+    _text,
+    _Work,
+)
 
+_log = logging.getLogger("pharos.history")
 VENDOR = "chatgpt_logs"
 _KEPT = timedelta(days=30)  # by the vendor
 _OVERLAP = timedelta(hours=2)  # a file can appear in the list after a newer one
 _MOST_FAILURES = 3  # one after the other. Then the rest waits for the next run
-_TELL_GAP = timedelta(days=7)
+_TELL = timedelta(days=7)  # so long somebody can read what is missing
 _OPEN_CALLS = 1000
+_MISSED = {
+    "lost": "files were deleted by the vendor before they were read",
+    "unread": "records could not be read",
+    "unchecked": "messages or uses of a tool were not looked at completely",
+}
 _CHAT, _WORK, _CODEX = "chatgpt", "chatgpt_work", "chatgpt_codex"  # agent.product
 
 
@@ -75,34 +90,41 @@ class _LogRun(_Run):
         super().__init__(*about)
         self._files: LogFiles = self._records
         self._waiting = 0  # files that have to be read again
-        self._lost = 0  # files that are gone
         self._gaps: list[str] = []
+        self._missed: dict[str, int] = {}
 
     def notes(self) -> list[str]:
         """Return what is missing, although the vendor answered."""
         found = list(dict.fromkeys(self._gaps))  # each kind can have the same one
-        if self._lost:
-            found.append(f"{self._lost} files were deleted by the vendor before they were read")
+        for name, text in _MISSED.items():
+            if self._missed.get(name):
+                found.append(f"{self._missed[name]} {text}")
         if self._waiting:
             found.append(f"{self._waiting} files could not be read yet, and are tried again")
-        if self.skipped:
-            found.append(f"{self.skipped} records could not be read")
         return found
 
     async def files(self, kind: str) -> None:
         """Read the files of one kind that are new, the oldest first.
 
         The state has: after, the end of the newest file that came up. done, the files before it
-        that can still be in the list. missing, those that could not be read.
+        that can still be in the list. missing, those that could not be read. missed, what will
+        never come, for a week. oldest, where the first run began.
         """
         state = self._state(kind)
         done: dict[str, str] = state.setdefault("done", {})
         missing: dict[str, dict[str, Any]] = state.setdefault("missing", {})
+        # How far back counts only for the first run. After a long stop, older ones are new too.
+        state.setdefault("oldest", self._oldest.isoformat())
+        if self._now - (_moment(state.get("missed", {}).get("at")) or self._now) > _TELL:
+            del state["missed"]
         try:
             await self._again(kind, missing, done)
             await self._new_files(kind, state, missing, done)
         finally:
             self._waiting += len(missing)
+            for name in _MISSED:
+                count = state.get("missed", {}).get(name, 0)
+                self._missed[name] = self._missed.get(name, 0) + count
 
     async def _again(self, kind: str, missing: dict[str, Any], done: dict[str, str]) -> None:
         failures = 0
@@ -173,7 +195,7 @@ class _LogRun(_Run):
                 "told": write_time(self._now),
             }
         gap = state.get("gap")
-        if gap and self._now - (_moment(gap["told"]) or self._oldest) > _TELL_GAP:
+        if gap and self._now - (_moment(gap["told"]) or self._oldest) > _TELL:
             del state["gap"]
         elif gap:
             text = f"Records from {gap['from'][:10]} to {gap['to'][:10]} are lost"
@@ -183,30 +205,40 @@ class _LogRun(_Run):
         """Read one file, and say whether it is done. A problem of the queue ends the run."""
         if self._worker._stop.is_set():
             raise StoppedError
-        before = self._new, self.skipped
+        before, missed = self._new, {"lost": 0, "unread": 0, "unchecked": 0}
         try:
-            data = await self._files.download(about)
-            await self._tell(kind, data)
-        except RecordsRefusedError as problem:
-            if problem.status not in (HTTPStatus.NOT_FOUND, HTTPStatus.GONE):
-                raise
-            self._lost += 1
+            await self._tell(kind, await self._files.download(about), missed)
         except TooLargeError:
-            self.skipped += 1
-        except (RecordsError, DecisionError):
-            self._new, self.skipped = before
-            return False
+            missed["unread"] += 1
+        except (StoppedError, QueueError):
+            raise
+        except Exception as problem:  # noqa: BLE001 - one file must not hold up all others
+            status = problem.status if isinstance(problem, RecordsRefusedError) else None
+            if status not in (HTTPStatus.NOT_FOUND, HTTPStatus.GONE):
+                # Its text could be private.
+                _log.warning("%s: a file waits: %s", self._tenant_id, type(problem).__name__)
+                self._new = before
+                return False
+            missed["lost"] += 1
+        if any(missed.values()):
+            kept = self._state(kind).setdefault("missed", {})
+            kept |= {name: kept.get(name, 0) + count for name, count in missed.items()}
+            kept["at"] = self._now.isoformat()
         return True
 
-    async def _tell(self, kind: str, data: bytes) -> None:
+    async def _tell(self, kind: str, data: bytes, missed: dict[str, int]) -> None:
         """Send everything in a file on, one conversation after the other."""
         groups: dict[tuple[str, str, str], list[_Record]] = {}
         for record in self._read(kind, data):
             if record is None:
-                self.skipped += 1
+                missed["unread"] += 1
             else:
                 name = (record.account, record.session, record.surface)
                 groups.setdefault(name, []).append(record)
+        oldest = max(
+            _moment(self._state(kind)["oldest"]) or self._oldest,
+            self._now - timedelta(days=self.kept),
+        )
         for (account, session, surface), found in groups.items():
             if self._worker._stop.is_set():
                 raise StoppedError
@@ -219,11 +251,12 @@ class _LogRun(_Run):
             told = _LogConversation(self, {"id": session, "surface": surface}, person, None)
             calls = _OpenCalls()
             for one in found:
-                in_time = self._oldest <= one.at <= self._now + timedelta(days=1)
+                in_time = oldest <= one.at <= self._now + timedelta(days=1)
                 if in_time and not (erased and one.at <= erased):
                     await told.add(calls.join(one))
             await told.finish()
-            self.skipped += told.refused
+            missed["unread"] += told.refused
+            missed["unchecked"] += told.unchecked
 
     def _read(self, kind: str, data: bytes) -> "Iterator[_Record | None]":
         """Return the records that are about what somebody or an agent did, and None for each
@@ -238,6 +271,7 @@ class _LogRun(_Run):
                     raise ValueError  # noqa: TRY301
                 record = _Record(value)
                 message = read(value, record)
+                _encode(message)  # one that is too deep cannot be sent
             except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
                 yield None
                 continue

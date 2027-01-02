@@ -142,7 +142,7 @@ class Decision:
         assert 1 <= len(asked["messages"]) <= 1000
         if self.refuses and any(self.refuses in json.dumps(one) for one in asked["messages"]):
             raise RefusedError("pharos-decision answered 422")
-        return [self._event(asked, one) | self.broken for one in asked["messages"]]
+        return [self._event(asked, one) | self.broken for one in asked["messages"]], 0
 
     def _event(self, asked, message):
         at = datetime.fromisoformat(message["created_at"])
@@ -790,7 +790,8 @@ def test_what_pharos_decision_answers():
         finally:
             await one.close()
 
-    assert asyncio.run(read(200, {"events": [{}]})) == [{}]
+    assert asyncio.run(read(200, {"events": [{}]})) == ([{}], 0)
+    assert asyncio.run(read(200, {"events": [], "unchecked": 2})) == ([], 2)
     for status in (400, 413, 422):
         with pytest.raises(RefusedError):
             asyncio.run(read(status, {}))

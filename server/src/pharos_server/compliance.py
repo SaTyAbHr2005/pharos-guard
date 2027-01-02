@@ -6,7 +6,6 @@ address, an error or a log, and it is only ever sent to one fixed address of its
 
 import asyncio
 import hashlib
-import ipaddress
 import json
 import re
 import time
@@ -31,6 +30,8 @@ _PAGE = 200  # messages in one answer
 # For a session, -1 is about 1 MiB. For a chat it would be no limit at all.
 _WHOLE_CHAT = {"tool_use_input_max_chars": 1 << 20, "tool_result_max_chars": 1 << 20}
 _WHOLE_SESSION = {"tool_use_input_max_bytes": -1, "tool_result_max_bytes": -1}
+# The last part has a letter, so this is a name and not a number that means a computer.
+_PUBLIC = re.compile(r"([a-z0-9-]+\.)+[a-z][a-z0-9-]*")
 _ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.=~+-]{0,255}")
 
 
@@ -202,7 +203,7 @@ class LogFiles(_Client):
                 if answer.status_code != HTTPStatus.OK:
                     raise RecordsError(f"A file of the vendor answered {answer.status_code}.")
                 data = await _body(answer)
-        except httpx.HTTPError as problem:
+        except (httpx.HTTPError, httpx.InvalidURL) as problem:
             text = f"A file of the vendor does not come: {type(problem).__name__}."
             raise RecordsError(text) from None
         if (
@@ -221,13 +222,11 @@ class LogFiles(_Client):
             host = parts.hostname or ""
         except ValueError:
             return False
-        if parts.scheme != "https" or parts.username is not None or "." not in host.strip("."):
-            return False
-        try:
-            ipaddress.ip_address(host)
-        except ValueError:
-            return True
-        return False
+        return (
+            parts.scheme == "https"
+            and parts.username is None
+            and _PUBLIC.fullmatch(host) is not None
+        )
 
 
 def rows(page: dict[str, Any], name: str) -> list[dict[str, Any]]:
