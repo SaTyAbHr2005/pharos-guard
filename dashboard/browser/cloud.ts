@@ -19,6 +19,7 @@ export const ID = {
   checked: "ses_01MAH2YB1Q5B81W74ME4CZFSH0",
   imported: "ses_01MAH2YB1Q5B81W74ME4CZFSH1",
   mixed: "ses_01MAH2YB1Q5B81W74ME4CZFSH2",
+  watched: "ses_01MAH2YB1Q5B81W74ME4CZFSH3",
   incident: "inc_01MAH2YB6B9JZAATB9Z45T92ZG",
 };
 const ROLES: Record<string, Role[]> = {
@@ -58,7 +59,15 @@ const call = (name: string, more: Partial<Step> = {}) =>
   });
 const late = { imported: true, decision: null, reason_code: null };
 
-const STORIES: Record<string, { agent: string; steps: Step[] }> = {
+const STORIES: Record<string, { agent: string; steps: Step[]; only_watched?: boolean }> = {
+  [ID.watched]: {
+    agent: "chatgpt",
+    only_watched: true,
+    steps: [
+      step("prompt", { preview: "Make this salary list shorter", ...late }),
+      call("drive", { ...late, result: "unknown" }),
+    ],
+  },
   [ID.checked]: {
     agent: "claude_ai",
     steps: [
@@ -161,6 +170,20 @@ export const VENDORS: Record<string, Vendor[] | null> = {
       today: { requests: 90, denied: 3, refused: 0, unknown_types: 0, late: 2 },
       tools_unknown: [{ server: "copilot:env-1/agent-1", tool: "Send email [tool-1]", count: 4 }],
       history: null,
+    },
+  ],
+  logs: [
+    {
+      vendor: "chatgpt_logs",
+      last_request_at: null,
+      last_verdict_ms: null,
+      today: { requests: 0, denied: 0, refused: 0, unknown_types: 0, late: 0 },
+      tools_unknown: [],
+      history: {
+        last_run_at: ago(5),
+        problem: "2 files could not be read yet, and are tried again",
+        events: 5120,
+      },
     },
   ],
   none: [],
@@ -322,8 +345,13 @@ function answerTo(path: string, name: string, vendors: Vendor[] | null | undefin
   if (path === "/sessions") {
     return { sessions: Object.keys(STORIES).map(sessionOf), next_cursor: null };
   }
-  if (path === "/overview")
-    return { scope: "own", from: ago(9999), days: [], agents: [], labels: [] };
+  if (path === "/overview") {
+    const agents = [
+      { agent: "cowork", sessions: 3, stopped: 0, only_watched: false },
+      { agent: "chatgpt", sessions: 9, stopped: 0, only_watched: true },
+    ];
+    return { scope: "own", from: ago(9999), days: [], agents, labels: [] };
+  }
   if (path.startsWith("/sessions/") && STORIES[id]) {
     return {
       session: sessionOf(id),
@@ -332,6 +360,7 @@ function answerTo(path: string, name: string, vendors: Vendor[] | null | undefin
       reports: {},
       events_missing: id === ID.checked ? 2 : 0,
       in_cloud: true,
+      only_watched: STORIES[id].only_watched ?? false,
       truncated: false,
       next_cursor: null,
     };

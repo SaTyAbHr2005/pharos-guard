@@ -100,6 +100,31 @@ test("Copilot Studio has its own words @phone", async ({ browser }) => {
   await page.context().close();
 });
 
+test("an agent that Pharos only watches never looks as if it could be stopped @phone", async ({
+  browser,
+}) => {
+  cloud.say("logs");
+  const page = await pageOf(browser, "sam");
+  await page.goto("/agents");
+  const part = page.getByRole("region", { name: "Connections to vendor clouds" });
+  await expect(part.getByRole("heading", { name: "ChatGPT Enterprise" })).toBeVisible();
+  await expect(part.getByText("Pharos can see actions and cannot stop them.")).toBeVisible();
+  await expect(part.getByText("Not everything could be read: 2 files")).toBeVisible();
+  await expect(part).not.toContainText(/never asked|stopped today|protect|requests/i);
+  await checkPage(page);
+
+  await page.goto(`/sessions/${ID.watched}`);
+  await expect(page.getByText("Pharos can only watch this agent.")).toBeVisible();
+  await expect(page.getByText(/^Stop (this session|ChatGPT)/)).toHaveCount(0);
+  await expect(page.getByText("what Pharos decided")).toHaveCount(0);
+  await checkPage(page);
+
+  await page.goto("/stops");
+  await expect(page.locator("main")).toContainText("Claude Cowork");
+  await expect(page.locator("main")).not.toContainText("ChatGPT");
+  await page.context().close();
+});
+
 test("the line for a tool can be copied", async ({ browser }) => {
   cloud.say("bad");
   const page = await pageOf(browser, "ada", { permissions: ["clipboard-read", "clipboard-write"] });

@@ -29,7 +29,10 @@ export default async function StopsPage() {
   const lifted = old.ok ? old.value.stops : [];
   const stopped = new Set(now.filter(forAll).map((stop) => stop.agent));
   const agents = known.ok
-    ? known.value.agents.map((row) => row.agent).filter((agent) => !stopped.has(agent))
+    ? known.value.agents
+        // A stop would do nothing where Pharos only reads the records.
+        .filter((row) => !row.only_watched && !stopped.has(row.agent))
+        .map((row) => row.agent)
     : [];
 
   return (

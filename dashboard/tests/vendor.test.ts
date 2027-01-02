@@ -70,6 +70,16 @@ describe("a connection to the cloud of a vendor", () => {
     expect(serverWords("copilot:env/agent")).toContain("ID in brackets");
   });
 
+  it("never asks a vendor for more than its records when it only has those", () => {
+    const logs = { vendor: "chatgpt_logs", last_request_at: null, last_verdict_ms: null };
+    expect(ids(logs)).toEqual([]);
+    const all = [null, { last_run_at: null, problem: "x", events: 0 }].flatMap((history) =>
+      troubles(vendor({ ...logs, history }), NOW),
+    );
+    expect(all.map((one) => one.id)).toEqual(["history_off", "history_problem"]);
+    expect(JSON.stringify(all)).not.toMatch(/hook|never asked|let through|protect|stop/i);
+  });
+
   it("says that today is the day in UTC", () => {
     expect(dayWords("Asia/Kolkata", NOW)).toBe(
       "Today is the day in UTC. It began at 05:30 in your time.",

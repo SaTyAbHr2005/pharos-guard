@@ -34,16 +34,21 @@ export interface Trouble {
 const TEST =
   "Use “Test connection” in the settings of the hook at the vendor. Then load this page again.";
 
+/** Vendors that never ask. Pharos reads what they have written down. */
+const ONLY_READ = ["chatgpt_logs"];
+export const onlyRead = ({ vendor }: Pick<Vendor, "vendor">): boolean => ONLY_READ.includes(vendor);
+
 const STUDIO = "copilot_studio";
 const SAVE =
   "Save the setup in the Power Platform admin center again, because that asks Pharos once. Then load this page again.";
 
 /** Everything that somebody should look at, the most serious first. */
 export function troubles(vendor: Vendor, now = Date.now()): Trouble[] {
-  const { last_request_at, last_verdict_ms, today, history } = vendor;
+  const { last_request_at, last_verdict_ms, today } = vendor;
   const found: Trouble[] = [];
   const add = (id: string, what: string, means: string, next: string) =>
     found.push({ id, what, means, next });
+  if (onlyRead(vendor)) return historyTroubles(vendor, now);
   const studio = vendor.vendor === STUDIO;
   const test = studio ? SAVE : TEST;
 
@@ -100,6 +105,17 @@ export function troubles(vendor: Vendor, now = Date.now()): Trouble[] {
     );
   }
   if (studio) return found; // it has no history that Pharos can read
+  return [...found, ...historyTroubles(vendor, now)];
+}
+
+function historyTroubles(vendor: Vendor, now: number): Trouble[] {
+  const { history } = vendor;
+  const found: Trouble[] = [];
+  const add = (id: string, what: string, means: string, next: string) =>
+    found.push({ id, what, means, next });
+  const missing = onlyRead(vendor)
+    ? "What people did with this agent may be missing here."
+    : "What the vendor let through without asking Pharos may be missing here.";
   if (!history) {
     add(
       "history_off",
@@ -110,9 +126,13 @@ export function troubles(vendor: Vendor, now = Date.now()): Trouble[] {
   } else if (history.problem) {
     add(
       "history_problem",
-      `The history could not be read: ${history.problem}`,
-      "What the vendor let through without asking Pharos may be missing here.",
-      "Check the key for the history and its rights at the vendor.",
+      onlyRead(vendor)
+        ? `Not everything could be read: ${history.problem}.`
+        : `The history could not be read: ${history.problem}.`,
+      missing,
+      onlyRead(vendor)
+        ? "When this stays for a day, check the key and its rights at the vendor, and whether pharos-decision and its detectors run."
+        : "Check the key for the history and its rights at the vendor.",
     );
   } else if (!history.last_run_at || now - Date.parse(history.last_run_at) > LATE) {
     add(
@@ -120,7 +140,7 @@ export function troubles(vendor: Vendor, now = Date.now()): Trouble[] {
       history.last_run_at
         ? `The history was not read for ${length(history.last_run_at, new Date(now).toISOString())}.`
         : "The history was never read.",
-      "What the vendor let through without asking Pharos may be missing here.",
+      missing,
       "The program that reads it has to run all the time. Ask the person who runs the server.",
     );
   }

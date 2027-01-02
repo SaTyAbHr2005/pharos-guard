@@ -13,6 +13,7 @@ const AGENTS: Record<string, string> = {
   github_copilot: "GitHub Copilot",
   grok_build: "Grok Build",
   cursor: "Cursor",
+  chatgpt_logs: "ChatGPT Enterprise",
   openai_agents: "OpenAI Agents SDK",
   browser: "AI chat websites",
 };
@@ -24,6 +25,9 @@ const CLOUD_APPS: Record<string, string> = {
   claude_in_chrome: "Claude in Chrome",
   office: "Claude for Microsoft 365",
   unknown: "an unknown app",
+  chatgpt: "ChatGPT",
+  chatgpt_work: "ChatGPT Work",
+  chatgpt_codex: "Codex in ChatGPT",
 };
 const NAMES = { ...AGENTS, ...CLOUD_APPS };
 
@@ -115,6 +119,8 @@ const RESULTS: Record<Result, string | null> = {
 };
 
 /** What was read from the records of a vendor. */
+/** About an agent whose records are all that Pharos gets. */
+export const WATCHED = "Pharos can only watch this agent. It cannot stop anything that it does.";
 export const AFTERWARDS = "Read afterwards. Nobody could stop it";
 
 export function resultWords(step: Step): string | null {

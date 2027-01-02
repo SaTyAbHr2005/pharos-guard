@@ -276,6 +276,8 @@ export interface Story {
   events_missing: number;
   /** It came from the cloud of a vendor and not from a computer. An older server does not say it */
   in_cloud?: boolean;
+  /** Pharos only reads the records of this agent, so it can stop nothing of it */
+  only_watched?: boolean;
   truncated: boolean;
   next_cursor: string | null;
 }
@@ -284,7 +286,7 @@ export interface Overview {
   scope: "own" | "company";
   from: string;
   days: { from: string; sessions: number; stopped: number }[];
-  agents: { agent: string; sessions: number; stopped: number }[];
+  agents: { agent: string; sessions: number; stopped: number; only_watched?: boolean }[];
   labels: { label: string; sessions: number }[];
 }
 

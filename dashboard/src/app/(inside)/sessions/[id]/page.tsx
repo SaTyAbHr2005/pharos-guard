@@ -32,6 +32,7 @@ import {
   stateOf,
   stoppedWithOthers,
   titleOf,
+  WATCHED,
 } from "@/words";
 import { StopSwitch } from "../../stops/switch";
 import css from "./page.module.css";
@@ -101,7 +102,8 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
     </>
   );
   const security = me.value.roles.includes("pharos-security");
-  const stops = security ? await getStops() : null;
+  const watched = story.only_watched === true;
+  const stops = security && !watched ? await getStops() : null;
   const { user: person, agent } = session;
   const told = own && !story.truncated && stoppedByTeam(steps);
   const more = new URLSearchParams({
@@ -135,12 +137,14 @@ export default async function StoryPage({ params, searchParams }: PageProps<"/se
                 {story.truncated || cursor ? "This part" : "This session"} was read afterwards from
                 the records of the vendor.
               </strong>{" "}
-              Nobody could stop anything in it.
+              {watched ? WATCHED : "Nobody could stop anything in it."}
             </p>
-            <p>
-              The same conversation can also be here as another session, with what Pharos decided
-              while it went on.
-            </p>
+            {!watched && (
+              <p>
+                The same conversation can also be here as another session, with what Pharos decided
+                while it went on.
+              </p>
+            )}
           </div>
         )}
         {stops?.ok && (

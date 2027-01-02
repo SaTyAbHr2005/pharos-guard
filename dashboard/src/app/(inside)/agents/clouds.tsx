@@ -3,8 +3,18 @@ import { plain, short } from "@/text";
 import { Hostile } from "@/ui/hostile";
 import { Sign } from "@/ui/signs";
 import { When } from "@/ui/when";
-import { arrives, dayWords, FILL_IN, serverWords, tookWords, toolLine, troubles } from "@/vendor";
-import { agentName, count, EFFECT_NAMES } from "@/words";
+import {
+  arrives,
+  dayWords,
+  FILL_IN,
+  onlyRead,
+  serverWords,
+  type Trouble,
+  tookWords,
+  toolLine,
+  troubles,
+} from "@/vendor";
+import { agentName, count, EFFECT_NAMES, LEVELS } from "@/words";
 import css from "./clouds.module.css";
 import { Line } from "./line";
 
@@ -24,7 +34,8 @@ export function Clouds({
       <header>
         <h2 id="clouds">Connections to vendor clouds</h2>
         <p className="small quiet">
-          The cloud of a vendor asks Pharos before a message, a tool call or a file goes on.
+          Most clouds ask Pharos before a message, a tool call or a file goes on. From the others,
+          Pharos can only read afterwards what happened.
         </p>
       </header>
       {!found.ok && <p>The connections could not be loaded right now. Try again in a minute.</p>}
@@ -35,9 +46,13 @@ export function Clouds({
         </p>
       )}
       {found.ok &&
-        found.value.vendors.map((vendor) => (
-          <Cloud key={vendor.vendor} vendor={vendor} zoneName={zoneName} />
-        ))}
+        found.value.vendors.map((vendor) =>
+          onlyRead(vendor) ? (
+            <Records key={vendor.vendor} vendor={vendor} zoneName={zoneName} />
+          ) : (
+            <Cloud key={vendor.vendor} vendor={vendor} zoneName={zoneName} />
+          ),
+        )}
     </section>
   );
 }
@@ -82,24 +97,7 @@ function Cloud({ vendor, zoneName }: { vendor: Vendor; zoneName: string }) {
           it brought {count(history.events, "event")}.
         </p>
       )}
-      {wrong.length > 0 && (
-        <section>
-          <h4>What to look at</h4>
-          <ul className={css.wrong}>
-            {wrong.map(({ id, what, means, next }) => (
-              <li key={id}>
-                <p>
-                  <strong>
-                    <Hostile>{what}</Hostile>
-                  </strong>{" "}
-                  {means}
-                </p>
-                <p>What to do: {next}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <Wrong list={wrong} />
       <section>
         <h4>What Pharos cannot see</h4>
         {vendor.vendor === "copilot_studio" ? (
@@ -120,6 +118,60 @@ function Cloud({ vendor, zoneName }: { vendor: Vendor; zoneName: string }) {
       </section>
       {tools_unknown.length > 0 && <Tools of={tools_unknown} />}
     </article>
+  );
+}
+
+/** A vendor that never asks. Nothing here may sound as if Pharos could stop something. */
+function Records({ vendor, zoneName }: { vendor: Vendor; zoneName: string }) {
+  const { history } = vendor;
+  return (
+    <article className={css.cloud}>
+      <header>
+        <h3>
+          <Hostile>{agentName(vendor.vendor)}</Hostile>
+        </h3>
+        <p className={css.state}>
+          <Sign of="monitor_only" /> {LEVELS.monitor_only.name}. {LEVELS.monitor_only.means}
+        </p>
+        {history?.last_run_at && (
+          <p className="small quiet">
+            The records were read last at <When at={history.last_run_at} zoneName={zoneName} />. So
+            far they brought {count(history.events, "event")}.
+          </p>
+        )}
+      </header>
+      <Wrong list={troubles(vendor)} />
+      <section>
+        <h4>What Pharos cannot see</h4>
+        <p>
+          The vendor writes its records down later, usually within half an hour, and keeps them for
+          30 days. The answers of the model are not kept here. What a file holds is not in the
+          records, only its name.
+        </p>
+      </section>
+    </article>
+  );
+}
+
+function Wrong({ list }: { list: Trouble[] }) {
+  if (list.length === 0) return null;
+  return (
+    <section>
+      <h4>What to look at</h4>
+      <ul className={css.wrong}>
+        {list.map(({ id, what, means, next }) => (
+          <li key={id}>
+            <p>
+              <strong>
+                <Hostile>{what}</Hostile>
+              </strong>{" "}
+              {means}
+            </p>
+            <p>What to do: {next}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
