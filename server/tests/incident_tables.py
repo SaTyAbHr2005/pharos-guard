@@ -49,6 +49,7 @@ class Tables:
         self.incidents, self.history, self.news, self.log = {}, [], [], []
         self.stops, self.wanted, self.facts, self.levels = {}, [], {}, {}
         self.sessions = set()  # session, person and agent
+        self.watched = set()  # the agents whose records are only read
         self.parents, self.devices, self.asked = {}, {DEVICE: PRIYA}, []
         self.hours, self.orders_at, self.held = 0, None, []
 
@@ -242,11 +243,13 @@ class Tables:
             person = next((one for one in PEOPLE.values() if one.user_id == values[1]), None)
             return person and SECURITY in person.roles
         if "AND session_id = $3" in query:
-            return (values[2], values[1]) in {one[:2] for one in self.sessions} or None
+            agents = [one[2] for one in self.sessions if one[:2] == (values[2], values[1])]
+            return agents[0] in self.watched if agents else None
         if "SELECT 1 FROM users" in query:
             return values[1] in NAMES or None
         if "AND agent = $2" in query:
-            return values[1] in {one[2] for one in self.sessions}
+            known = values[1] in {one[2] for one in self.sessions}
+            return values[1] in self.watched if known else None
         assert "SELECT 1 FROM incidents" in query, query
         return values[1] in self.incidents or None
 

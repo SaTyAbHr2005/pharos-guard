@@ -18,6 +18,11 @@ MOST_OPEN = 1000  # of one company, so that all of them fit into the orders for 
 MIN_REASON, MAX_REASON = 10, 300  # characters
 Kind = Literal["session", "agent"]
 
+# Whether all devices of a session stand for accounts at a vendor that Pharos can only watch. The
+# name of the app does not decide it, because an app gives itself any name.
+ONLY_WATCHED = """(cardinality(device_ids) > 0 AND device_ids <@ ARRAY(
+    SELECT device_id FROM vendor_people WHERE tenant_id = $1 AND vendor = 'chatgpt_logs'))"""
+
 _SELECT = """SELECT stop.stop_id, stop.kind, stop.session_id, stop.user_id, person.name, stop.agent,
         stop.reason, stop.incident_id, stop.made_by, maker.name AS made_by_name, stop.made_at,
         stop.lifted_by, lifter.name AS lifted_by_name, stop.lifted_at
@@ -34,6 +39,10 @@ class NothingToStopError(LookupError):
 
 class UnknownAgentError(ValueError):
     """Nobody has seen an agent with this name."""
+
+
+class OnlyWatchedError(ValueError):
+    """Pharos reads afterwards what this agent did, so a stop would do nothing."""
 
 
 class TooManyStopsError(RuntimeError):
@@ -147,21 +156,30 @@ async def _check_target(
     agent: str | None,
 ) -> None:
     if kind == "session":
-        query = "SELECT 1 FROM sessions WHERE tenant_id = $1 AND user_id = $2 AND session_id = $3"
-        if not await connection.fetchval(query, tenant_id, user_id, session_id):
+        query = f"""SELECT {ONLY_WATCHED} FROM sessions
+            WHERE tenant_id = $1 AND user_id = $2 AND session_id = $3"""  # noqa: S608
+        watched = await connection.fetchval(query, tenant_id, user_id, session_id)
+        if watched is None:
             raise NothingToStopError
+        if watched:
+            raise OnlyWatchedError
         return
     if user_id and not await connection.fetchval(
         "SELECT 1 FROM users WHERE tenant_id = $1 AND user_id = $2", tenant_id, user_id
     ):
         raise NothingToStopError
     # With a typing mistake, nothing would be stopped, and nobody would notice.
-    if agent not in KNOWN_AGENTS and not await connection.fetchval(
-        "SELECT EXISTS (SELECT 1 FROM sessions WHERE tenant_id = $1 AND agent = $2)",
+    if agent in KNOWN_AGENTS:
+        return
+    watched = await connection.fetchval(
+        f"SELECT bool_and({ONLY_WATCHED}) FROM sessions WHERE tenant_id = $1 AND agent = $2",  # noqa: S608
         tenant_id,
         agent,
-    ):
+    )
+    if watched is None:
         raise UnknownAgentError
+    if watched:
+        raise OnlyWatchedError
 
 
 async def lift(connection: Any, person: Person, stop_id: str, reason: str) -> Any:

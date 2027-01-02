@@ -106,6 +106,10 @@ async def make_stop(
         raise HTTPException(404, "There is no such session or person.") from None
     except stops.UnknownAgentError:
         raise HTTPException(422, "No agent of the company has this name.") from None
+    except stops.OnlyWatchedError:
+        raise HTTPException(
+            422, "Pharos only reads the records of this agent afterwards. It cannot stop it."
+        ) from None
     except stops.TooManyStopsError:
         raise HTTPException(409, "There are too many open stops. Lift some first.") from None
     if not is_new:

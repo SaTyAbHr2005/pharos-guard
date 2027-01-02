@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Query
 from starlette.exceptions import HTTPException
 
+from ..stops import ONLY_WATCHED
 from .callers import ADMIN, PRIVACY, SECURITY, Services, SignedIn, write_time
 
 router = APIRouter()
@@ -73,7 +74,8 @@ async def show_overview(
     async with outside.database.company(person.tenant_id) as connection:
         found = await connection.fetch(_DAYS, *who, starts)
         agents = await connection.fetch(
-            f"""SELECT agent, count(*) AS sessions, count(*) FILTER (WHERE stopped) AS stopped
+            f"""SELECT agent, count(*) AS sessions, count(*) FILTER (WHERE stopped) AS stopped,
+                    bool_and({ONLY_WATCHED}) AS only_watched
                 {_WHERE} GROUP BY agent ORDER BY sessions DESC, agent LIMIT {_MOST}""",  # noqa: S608
             *who,
             start,

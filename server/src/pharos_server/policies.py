@@ -21,6 +21,7 @@ from .bundles import DecisionError, PoliciesRefusedError, PolicySet
 from .contracts import ContractError, Number, PolicyId
 from .ids import new_id
 from .signin import Person
+from .stops import ONLY_WATCHED
 
 MOST_DRAFTS = 20  # of one person
 MOST_NAMES = 200  # of agents and of groups
@@ -317,7 +318,9 @@ async def starters(outside: Any, person: Person) -> dict[str, Any]:
     async with outside.database.company(person.tenant_id) as connection:
         current = await bundles.read(connection, outside.keys, person.tenant_id)
         agents = await connection.fetch(
-            "SELECT DISTINCT agent FROM sessions WHERE tenant_id = $1 ORDER BY agent LIMIT $2",
+            # A policy does nothing where Pharos only reads the records.
+            f"""SELECT agent FROM sessions WHERE tenant_id = $1
+                GROUP BY agent HAVING NOT bool_and({ONLY_WATCHED}) ORDER BY agent LIMIT $2""",  # noqa: S608
             person.tenant_id,
             MOST_NAMES,
         )

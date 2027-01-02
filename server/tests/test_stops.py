@@ -113,6 +113,17 @@ def test_stop_an_agent(api):
     assert unknown.status_code == 422 and "claude" not in unknown.text
 
 
+def test_what_pharos_only_watches_cannot_be_stopped(api):
+    """A stop that does nothing would be worse than none."""
+    watched = new_id("ses")
+    api.tables.sessions.add((watched, PRIYA, "chatgpt"))
+    api.tables.watched.add("chatgpt")
+    for what in (THIS | {"session_id": watched}, AGENT | {"agent": "chatgpt"}):
+        answer = stop(api, **what)
+        assert answer.status_code == 422 and "cannot stop it" in answer.text
+    assert api.tables.stops == {} and api.tables.log == []
+
+
 def test_what_is_not_there(api):
     for change in ({"session_id": new_id("ses")}, {"user_id": SAM}, {"incident_id": new_id("inc")}):
         assert stop(api, **THIS | change).status_code == 404, change

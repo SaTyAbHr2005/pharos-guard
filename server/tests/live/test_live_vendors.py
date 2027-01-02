@@ -20,15 +20,17 @@ from test_live import sql, story
 from pharos_server import approvals
 from pharos_server.approvals import MOST_OPEN
 from pharos_server.bundles import Engine
-from pharos_server.compliance import Records
+from pharos_server.compliance import LogFiles, Records
 from pharos_server.contracts import Approval
 from pharos_server.database import Database
 from pharos_server.ids import new_id
 from pharos_server.queue import Queue
 from pharos_server.signin import Device
+from pharos_server.workers import vendor_logs
 from pharos_server.workers.vendor_history import _GONE, Source, Worker
 
 sys.path.insert(0, str(ROOT / "testbed/src"))
+from pharos_testbed import log_cloud as logs  # noqa: E402
 from pharos_testbed import vendor_cloud as sim  # noqa: E402
 
 pytestmark = pytest.mark.live
@@ -547,6 +549,37 @@ def read_records(vendor, records, **source):
     )[0]
 
 
+def read_logs(vendor, cloud):
+    values, company = dev.environment("history"), vendor.companies["acme"]
+    parts = {"days": 30, "chats": True, "apps": True, "codex": True}
+    source = vendor_logs.Source(key=cloud.key, workspace=logs.WORKSPACE, **parts)
+
+    async def go(address):
+        database = Database(values["PHAROS_DATABASE_URL"])
+        queue = Queue(
+            values["PHAROS_NATS_URL"], values["PHAROS_NATS_USER"], values["PHAROS_NATS_PASSWORD"]
+        )
+        engine = Engine(vendor.url, values["PHAROS_DECISION_TOKEN"])
+        worker = vendor_logs.Worker(
+            database, queue, engine, {company: source},
+            lambda one: LogFiles(one.key, one.workspace, address),
+        )  # fmt: skip
+        await database.open()
+        try:
+            await worker.once(company)
+        finally:
+            for one in (worker, engine, queue, database):
+                await one.close()
+
+    with cloud.serve() as address:
+        asyncio.run(go(address))
+    return sql(
+        "SELECT problem, events FROM vendor_imports WHERE tenant_id = $1 AND vendor = $2",
+        company,
+        "chatgpt_logs",
+    )[0]
+
+
 @pytest.fixture
 def records(server):
     sql("DELETE FROM vendor_imports")
@@ -575,6 +608,59 @@ def test_history_twice_changes_nothing(vendor, people, records):
     assert read_records(vendor, records) == (None, events)
     time.sleep(3)  # the worker had time to store everything again
     assert story(priya, session, 3)["steps"] == first["steps"]
+
+
+def test_log_files_become_a_story_that_nobody_can_stop(vendor, people, records):
+    """ChatGPT Enterprise: the real detectors look at it, and no switch pretends to stop it."""
+    priya, sam = people["priya"], people["sam"]
+    cloud, at = logs.LogCloud("sk-" + secrets.token_hex(20)), datetime.now(UTC)
+    who, chat = account(priya), "chat-" + secrets.token_hex(6)
+    past = at - timedelta(minutes=40)
+    card = " ".join(("4111", "1111", "1111", "1111"))  # the test number of every card service
+    cloud.add(
+        logs.says(who, chat, "Find the offer for Lumen", past),
+        logs.says(who, chat, f"My card is {card}", past + timedelta(seconds=40)),
+        end=at - timedelta(minutes=30),
+    )
+    cloud.add(
+        logs.app(who, chat, "drive", past + timedelta(seconds=9), input={"query": "offer"}),
+        logs.app(who, chat, "drive", past + timedelta(seconds=11), output=[{"title": "Offer"}]),
+        end=at - timedelta(minutes=29),
+    )
+    assert read_logs(vendor, cloud) == (None, 4)
+    session, user_id = session_of(priya.tenant_id, who)
+
+    def whole():  # the answer of the app is an event of its own
+        found = story(priya, session, 3)
+        return found if "untrusted_content" in found["steps"][1]["labels_added"] else None
+
+    first = wait_for(whole)
+    assert first["only_watched"] is True and first["in_cloud"] is True
+    kinds = [(one["kind"], one["imported"], one["decision"]) for one in first["steps"]]
+    assert kinds == [("prompt", True, None), ("action", True, None), ("prompt", True, None)]
+    assert "personal_data" in first["steps"][2]["labels_added"]
+    assert card not in json.dumps(first)
+    # Nothing new, and the same again after the vendor sent a file twice.
+    cloud.files[0]["id"], cloud.data["log_again"] = "log_again", cloud.data[cloud.files[0]["id"]]
+    read_logs(vendor, cloud)
+    time.sleep(3)  # the worker had time to store everything again
+    assert story(priya, session, 3)["steps"] == first["steps"]
+    for what in (
+        {"kind": "session", "session_id": session, "user_id": user_id},
+        {"kind": "agent", "agent": "chatgpt"},
+    ):
+        answer = httpx.post(
+            f"{sam.server.url}/api/v1/stops",
+            json=what | {"reason": "It sends files to a strange place"},
+            headers={"Authorization": f"Bearer {sam.token}"},
+            timeout=30,
+        )
+        assert answer.status_code == 422 and "cannot stop it" in answer.text
+    agents = sam.get("/api/v1/overview").json()["agents"]
+    assert [one["only_watched"] for one in agents if one["agent"] == "chatgpt"] == [True]
+    shown = people["ada"].get("/api/v1/vendors").json()["vendors"]
+    (one,) = [one for one in shown if one["vendor"] == "chatgpt_logs"]
+    assert one["last_request_at"] is None and one["history"]["problem"] is None
 
 
 def test_an_unchecked_request_opens_an_incident(vendor, people, records):

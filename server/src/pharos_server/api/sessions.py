@@ -8,6 +8,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Query, Request
 from starlette.exceptions import HTTPException
 
+from .. import stops
 from ..accesslog import write_down, write_list
 from ..contracts import SessionId, UserId
 from ..history import MOST_EVENTS, Place
@@ -131,6 +132,12 @@ async def show_session(
             if own
             else {}
         )
+        only_watched = await connection.fetchval(
+            f"""SELECT {stops.ONLY_WATCHED}
+                FROM (SELECT $2::text[] AS device_ids) AS one""",  # noqa: S608
+            person.tenant_id,
+            row["device_ids"],
+        )
         in_cloud = await connection.fetchval(
             """SELECT EXISTS (SELECT FROM devices
                WHERE tenant_id = $1 AND device_id = ANY ($2) AND kind = 'vendor')""",
@@ -140,6 +147,7 @@ async def show_session(
     return {
         "session": _session(row),
         "in_cloud": in_cloud,
+        "only_watched": only_watched,
         "steps": steps,
         "policies": {
             one["policy_id"]: {name: one[name] for name in ("title", "what", "why", "next")}
