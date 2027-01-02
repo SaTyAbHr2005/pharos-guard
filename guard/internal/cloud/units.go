@@ -407,26 +407,7 @@ func (a *asking) detect(ctx context.Context) {
 	// as not checked.
 	ctx, cancel := context.WithTimeout(ctx, a.within(2*max(a.timeout(), defaultTime), a.connector.Pace.DetectBy))
 	defer cancel()
-	var open *question
-	var all []*question
-	add := func(one *unit, field, text string) {
-		if strings.TrimSpace(text) == "" {
-			return
-		}
-		if len(text) > maxPart {
-			text, one.seen.Complete = strings.ToValidUTF8(text[:maxPart], ""), false
-		}
-		if len(one.findings) > 0 { // otherwise there is nothing to take out
-			text = leaks.Redact(text)
-		}
-		part := partFrom("/"+strconv.Itoa(one.index)+field, "text", text)
-		size := sizeOf(part)
-		if open == nil || len(open.parts) == maxParts || open.size+size > maxRequest {
-			open = &question{}
-			all = append(all, open)
-		}
-		open.parts, open.of, open.size = append(open.parts, part), append(open.of, one), open.size+size
-	}
+	var all questions
 	for _, one := range a.units {
 		switch one.kind {
 		case message:
@@ -434,15 +415,15 @@ func (a *asking) detect(ctx context.Context) {
 				continue // it stops here anyway
 			}
 			for _, text := range one.texts {
-				add(one, textField, text)
+				all.add(one, textField, text)
 			}
 			for i, file := range one.files {
-				add(one, "/files/"+strconv.Itoa(i), file.Text)
+				all.add(one, "/files/"+strconv.Itoa(i), file.Text)
 			}
 		case result:
 			// The decision reads the labels again. Here they only save a question.
 			if len(without([]string{"confidential", "personal_data"}, a.first.labels)) > 0 && slices.ContainsFunc(one.effects, bringsContent) {
-				add(one, resultField, one.texts[0])
+				all.add(one, resultField, one.texts[0])
 			}
 		case call:
 			// Effects do not say to which part they belong, so each call has its own question.
@@ -450,25 +431,57 @@ func (a *asking) detect(ctx context.Context) {
 				continue
 			}
 			if parts := partsOf(*one.tool, one.effects); len(parts) > 0 {
-				all = append(all, a.aboutCall(one, parts))
+				all.list = append(all.list, a.aboutCall(one, parts))
 			}
 		}
 	}
+	a.sendAll(ctx, all.list, a.timeout()) // what has no answer counts as not checked
+	a.waitForOrders(ctx)
+}
+
+// questions collects texts for the detectors, many in one question.
+type questions struct {
+	list []*question
+	open *question
+}
+
+func (q *questions) add(one *unit, field, text string) {
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	if len(text) > maxPart {
+		text, one.seen.Complete = strings.ToValidUTF8(text[:maxPart], ""), false
+	}
+	if len(one.findings) > 0 { // otherwise there is nothing to take out
+		text = leaks.Redact(text)
+	}
+	part := partFrom("/"+strconv.Itoa(one.index)+field, "text", text)
+	size := sizeOf(part)
+	if q.open == nil || len(q.open.parts) == maxParts || q.open.size+size > maxRequest {
+		q.open = &question{}
+		q.list = append(q.list, q.open)
+	}
+	q.open.parts, q.open.of, q.open.size = append(q.open.parts, part), append(q.open.of, one), q.open.size+size
+}
+
+// sendAll sends the questions and hands out the answers. It returns why some have none.
+func (a *asking) sendAll(ctx context.Context, all []*question, timeout time.Duration) []error {
 	var work sync.WaitGroup
 	places := make(chan struct{}, maxAsking)
-	answers := make([]contracts.DetectAnswer, len(all))
+	answers, problems := make([]contracts.DetectAnswer, len(all)), make([]error, len(all))
 	for i, one := range all {
 		work.Go(func() {
 			select {
 			case places <- struct{}{}:
 			case <-ctx.Done():
+				problems[i] = ctx.Err()
 				return // the empty answer is not complete
 			}
 			defer func() { <-places }()
-			seen, err := a.server.Look(ctx, a.tenant, a.who.DeviceID, a.timeout(), one.parts)
+			seen, err := a.server.Look(ctx, a.tenant, a.who.DeviceID, timeout, one.parts)
 			if err != nil {
 				a.log.Warn("the detectors did not answer", "company", a.tenant, "error", err)
-				seen = contracts.DetectAnswer{}
+				seen, problems[i] = contracts.DetectAnswer{}, err
 			}
 			answers[i] = seen
 		})
@@ -477,7 +490,7 @@ func (a *asking) detect(ctx context.Context) {
 	for i, one := range all {
 		a.give(one, answers[i])
 	}
-	a.waitForOrders(ctx)
+	return problems
 }
 
 func sizeOf(part contracts.DetectPart) int {

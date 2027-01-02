@@ -16,10 +16,16 @@ import (
 	"github.com/SaTyAbHr2005/pharos-guard/guard/internal/ids"
 )
 
-const maxHistory = 1000 // messages of one request
+const (
+	maxHistory = 1000             // messages of one request
+	pastTime   = 20 * time.Second // for the detectors. Nobody waits for old messages
+)
 
 // ErrHistory means that a request with history does not have the right form.
 var ErrHistory = errors.New("the history does not have the right form")
+
+// ErrDetectors means that nobody could look at a history now. Asking again later helps.
+var ErrDetectors = errors.New("the detectors do not answer")
 
 // Conversation is a part of the history of one session.
 type Conversation struct {
@@ -63,61 +69,116 @@ func (c *Core) History(ctx context.Context, from Conversation) ([]jsontext.Value
 			}
 		}
 	}
-	found, known := []jsontext.Value{}, []string{}
+	type step struct {
+		*unit
+		message string
+		place   int // in the message
+		at      time.Time
+	}
+	var steps []step
 	for _, one := range from.Messages {
 		at, err := time.Parse(time.RFC3339Nano, one.CreatedAt)
 		if err != nil || one.ID == "" || at.Year() < 2000 || at.Year() > 2099 {
 			return nil, ErrHistory
 		}
 		for _, unit := range conversation(one.Parts, 0) {
-			if unit.kind == ran && unit.tool.VendorCallID != nil && answered[*unit.tool.VendorCallID] {
+			if unit.kind == ran && !c.connector.Watched && unit.tool.VendorCallID != nil && answered[*unit.tool.VendorCallID] {
 				continue // its answer has the event
 			}
-			event, labels := a.past(unit, known)
-			known = union(known, labels)
-			event.OccurredAt = at.UTC().Format(timeFormat)
-			if event.EventID, err = pastID("evt", at, from.TenantID, c.connector.ID, from.Session.ID, one.ID, strconv.Itoa(unit.index)); err != nil {
-				return nil, err
-			}
-			if unit.action == "" { // the vendor gave this part no ID
-				if unit.action, err = ids.From("act", event.EventID); err != nil {
-					return nil, err
-				}
-			}
-			for i := range event.Findings {
-				if event.Findings[i].FindingID, err = pastID("fnd", at, event.EventID, strconv.Itoa(i)); err != nil {
-					return nil, err
-				}
-			}
-			data, err := withoutSequence(event)
-			if err != nil {
-				return nil, err
-			}
-			found = append(found, data)
+			steps = append(steps, step{unit, one.ID, unit.index, at})
+			unit.index = len(steps) // the detectors need a number that is there once
+			a.units = append(a.units, unit)
+			a.lookAtPast(unit)
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 	}
-	return found, nil
+	if c.connector.Watched {
+		if err := a.detectPast(ctx); err != nil {
+			return nil, err
+		}
+	}
+	found, known := []jsontext.Value{}, []string{}
+	for _, one := range steps {
+		event, labels := a.past(one.unit, known)
+		known = union(known, labels)
+		event.OccurredAt = one.at.UTC().Format(timeFormat)
+		if event.EventID, err = pastID("evt", one.at, from.TenantID, c.connector.ID, from.Session.ID, one.message, strconv.Itoa(one.place)); err != nil {
+			return nil, err
+		}
+		if one.action == "" { // the vendor gave this part no ID
+			if one.action, err = ids.From("act", event.EventID); err != nil {
+				return nil, err
+			}
+		}
+		for i := range event.Findings {
+			if event.Findings[i].FindingID, err = pastID("fnd", one.at, event.EventID, strconv.Itoa(i)); err != nil {
+				return nil, err
+			}
+		}
+		data, err := withoutSequence(event)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, data)
+	}
+	return found, ctx.Err()
 }
 
-// past makes the event of one thing that happened.
-func (a *asking) past(one *unit, known []string) (contracts.Event, []string) {
+// lookAtPast does for an old message what needs no server.
+func (a *asking) lookAtPast(one *unit) {
 	if one.tool != nil {
 		one.tool = named(*one.tool)
 		one.action = a.actionID(one.tool.VendorCallID)
 	}
+	if one.kind == ran {
+		one.kind = call // nobody has its answer, so what it got is all there is
+	}
+	a.check(one)
+}
+
+// detectPast sends everything to the detectors. Nobody else has ever checked it, so a
+// text without an answer must not look like one without findings.
+func (a *asking) detectPast(ctx context.Context) error {
+	if !a.now.mayAsk() {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, pastTime)
+	defer cancel()
+	var all questions
+	for _, one := range a.units {
+		switch one.kind {
+		case call:
+			if strings.TrimSpace(one.shown) != "" && one.shown != "{}" {
+				all.list = append(all.list, a.aboutCall(one, []contracts.DetectPart{partFrom("/0"+inputField, "text", one.shown)}))
+			}
+		case result:
+			all.add(one, resultField, one.texts[0])
+		case message:
+			for _, text := range one.texts {
+				all.add(one, textField, text)
+			}
+		}
+	}
+	for _, err := range a.sendAll(ctx, all.list, longestTime) {
+		// What the API refuses, it refuses each time. The log has it.
+		if err != nil && (!errors.Is(err, errRefused) || errors.Is(err, errBusy)) {
+			return ErrDetectors
+		}
+	}
+	return nil
+}
+
+// past makes the event of one thing that happened.
+func (a *asking) past(one *unit, known []string) (contracts.Event, []string) {
 	kind, checkpoint := "prompt_submitted", "input"
 	if one.tool != nil {
 		kind, checkpoint = "action_finished", "post_tool_call"
 	}
 	outcome := &contracts.Outcome{Status: "unknown"}
-	if one.kind == ran {
-		one.kind = call // nobody has its answer, so what it got is all there is
-	}
-	a.check(one)
-	effects, labels := one.effects, union(one.labels, decision.LabelsOf(one.findings))
+	findings := few(slices.Concat(one.findings, one.seen.Findings))
+	effects, labels := one.effects, union(one.labels, decision.LabelsOf(findings))
 	if one.tool != nil {
 		effects = a.ranEffects(*one.tool)
 		labels = union(labels, readLabels(effects))
@@ -132,7 +193,7 @@ func (a *asking) past(one *unit, known []string) (contracts.Event, []string) {
 	}
 	event := a.event(one, kind, checkpoint)
 	event.Imported = true
-	event.Effects, event.Findings, event.Labels, event.LabelsAdded = redacted(effects), list(one.findings), union(known, labels), without(labels, known)
+	event.Effects, event.Findings, event.Labels, event.LabelsAdded = redacted(effects), list(findings), union(known, labels), without(labels, known)
 	if one.tool != nil {
 		event.Outcome = outcome
 	}

@@ -73,6 +73,9 @@ type Connector struct {
 	// HowToGoOn is the last sentence for a person whose message was stopped.
 	HowToGoOn func(product string) string
 	Pace      Pace
+	// Watched means that the vendor never asks, so its history is all that there is. Then
+	// the detectors look at it, and the input of a call counts as well as its answer.
+	Watched bool
 }
 
 // server is the Control API, or a pretend one in tests.

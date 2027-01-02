@@ -28,6 +28,9 @@ const (
 // errRefused means that the API is there and says no to a question.
 var errRefused = errors.New("the API refused a question")
 
+// errBusy means that the same question can have an answer later.
+var errBusy = fmt.Errorf("%w for now", errRefused)
+
 // Server asks the Control API. An error of it holds nothing private.
 type Server struct {
 	address, token string
@@ -125,6 +128,9 @@ func (s *Server) post(ctx context.Context, path string, question any) ([]byte, e
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxAnswer+1))
 	if err != nil || len(data) > maxAnswer {
 		return nil, errors.New("the answer of the API is too late or too large")
+	}
+	if response.StatusCode == http.StatusTooManyRequests {
+		return nil, errBusy
 	}
 	if response.StatusCode >= 400 && response.StatusCode < 500 {
 		return nil, fmt.Errorf("%w with %d", errRefused, response.StatusCode)

@@ -60,6 +60,7 @@ type use struct {
 type result struct {
 	at       int
 	id, name string
+	info     jsontext.Value // only in a history
 }
 
 // rest holds what came after maxParts.
@@ -238,7 +239,11 @@ func (c *collector) answer(f [fieldCount]jsontext.Value) {
 	}
 	part.Hash = c.sum(part.Role, part.Kind, name, id, failed, part.Text)
 	if c.put(part) {
-		c.results = append(c.results, result{len(c.list) - 1, id, name})
+		one := result{len(c.list) - 1, id, name, nil}
+		if c.history {
+			one.info = f[fieldInfo]
+		}
+		c.results = append(c.results, one)
 	}
 }
 
@@ -255,7 +260,7 @@ func (c *collector) link() {
 		if found && one.name == "" {
 			one.name = call.name
 		}
-		c.list[one.at].Tool = toolOf(one.name, one.id, jsontext.Value(`{}`), nil)
+		c.list[one.at].Tool = toolOf(one.name, one.id, jsontext.Value(`{}`), one.info)
 	}
 }
 

@@ -53,7 +53,7 @@ func run(ctx context.Context, setting func(string) string, out io.Writer) error 
 		address = defaultAddress
 	}
 	log := slog.New(slog.NewTextHandler(out, nil))
-	var core, studio *cloud.Core // nil without vendors
+	var core, studio, logs *cloud.Core // nil without vendors
 	var databases []*cloud.Database
 	var outer *http.Server
 	work, end := context.WithCancel(context.Background())
@@ -66,6 +66,7 @@ func run(ctx context.Context, setting func(string) string, out io.Writer) error 
 			defer cancel()
 			core.Close(limited)
 			studio.Close(limited)
+			logs.Close(limited)
 		}
 		for _, one := range databases {
 			one.Close()
@@ -82,9 +83,15 @@ func run(ctx context.Context, setting func(string) string, out io.Writer) error 
 			return err
 		}
 		databases = append(databases, database)
-		core, studio = first, second
+		third, database, err := openCore(watched, setting, log)
+		if err != nil {
+			return err
+		}
+		databases = append(databases, database)
+		core, studio, logs = first, second, third
 		background.Go(func() { core.Run(work) })
 		background.Go(func() { studio.Run(work) })
+		background.Go(func() { logs.Run(work) })
 	}
 	if path := setting("PHAROS_VENDORS_FILE"); path != "" {
 		file, err := openVendorFile(path, log)
@@ -106,7 +113,7 @@ func run(ctx context.Context, setting func(string) string, out io.Writer) error 
 		})
 	}
 	server := &http.Server{
-		Addr: address, Handler: handler(token, core, log),
+		Addr: address, Handler: handler(token, core, logs, log),
 		ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 60 * time.Second,
 		IdleTimeout: time.Minute, MaxHeaderBytes: 8 << 10,
 		// Its messages can hold parts of a request.
@@ -140,7 +147,7 @@ func run(ctx context.Context, setting func(string) string, out io.Writer) error 
 	return err
 }
 
-func handler(token string, core *cloud.Core, log *slog.Logger) http.Handler {
+func handler(token string, core, logs *cloud.Core, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/bundles/check", func(w http.ResponseWriter, r *http.Request) {
 		body, ok := read(w, r)
@@ -186,13 +193,13 @@ func handler(token string, core *cloud.Core, log *slog.Logger) http.Handler {
 		log.Info("decided again", "asked", result.Asked, "changed", len(result.Changed), "ms", time.Since(start).Milliseconds())
 		answer(w, http.StatusOK, result)
 	})
-	mux.HandleFunc("POST /v1/claude-enterprise/history", func(w http.ResponseWriter, r *http.Request) {
-		body, ok := read(w, r)
-		if !ok {
-			return
-		}
-		history(w, r, core, body, log)
-	})
+	for path, of := range map[string]*cloud.Core{"claude-enterprise": core, "chatgpt-logs": logs} {
+		mux.HandleFunc("POST /v1/"+path+"/history", func(w http.ResponseWriter, r *http.Request) {
+			if body, ok := read(w, r); ok {
+				history(w, r, of, body, log)
+			}
+		})
+	}
 	want := sha256.Sum256([]byte("Bearer " + token))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {

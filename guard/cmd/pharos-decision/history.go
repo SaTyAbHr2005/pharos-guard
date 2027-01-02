@@ -23,6 +23,8 @@ func history(w http.ResponseWriter, r *http.Request, core *cloud.Core, body []by
 	switch {
 	case errors.Is(err, cloud.ErrHistory):
 		answer(w, http.StatusUnprocessableEntity, problem{"The request does not have the right form.", http.StatusUnprocessableEntity})
+	case errors.Is(err, cloud.ErrDetectors):
+		answer(w, http.StatusServiceUnavailable, problem{"The detectors do not answer.", http.StatusServiceUnavailable})
 	case errors.Is(err, cloud.ErrNoPolicies):
 		answer(w, http.StatusServiceUnavailable, problem{"This company has no policies yet.", http.StatusServiceUnavailable})
 	case err != nil:

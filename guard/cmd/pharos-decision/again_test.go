@@ -65,7 +65,7 @@ func post(t testing.TB, log *bytes.Buffer, request any) (int, string) {
 	asked := httptest.NewRequestWithContext(t.Context(), "POST", "/v1/decide-again", bytes.NewReader(body))
 	asked.Header.Set("Authorization", "Bearer "+token)
 	recorder := httptest.NewRecorder()
-	handler(token, nil, slog.New(slog.NewTextHandler(log, nil))).ServeHTTP(recorder, asked)
+	handler(token, nil, nil, slog.New(slog.NewTextHandler(log, nil))).ServeHTTP(recorder, asked)
 	return recorder.Code, recorder.Body.String()
 }
 

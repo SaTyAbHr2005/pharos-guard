@@ -216,6 +216,11 @@ var enterprise = cloud.Connector{
 	ID: claudeenterprise.ID, Vendor: "anthropic", HowToGoOn: claudeenterprise.HowToGoOn, Pace: cloud.Calm,
 }
 
+// watched never asks. Its records are read afterwards, so nobody can be told how to go on.
+var watched = cloud.Connector{
+	ID: "chatgpt_logs", Vendor: "openai", HowToGoOn: func(string) string { return "" }, Pace: cloud.Calm, Watched: true,
+}
+
 // openCore gets everything ready that needs the settings for one vendor.
 func openCore(connector cloud.Connector, setting func(string) string, log *slog.Logger) (*cloud.Core, *cloud.Database, error) {
 	keys, err := envelope.Keys(strings.FieldsFunc(setting("PHAROS_SIGNING_KEYS"), func(r rune) bool { return r == ',' || r == ' ' }))

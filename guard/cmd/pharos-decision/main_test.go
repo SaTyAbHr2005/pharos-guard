@@ -24,7 +24,7 @@ func ask(t *testing.T, method, path, login string, body []byte) (int, string) {
 		request.Header.Set("Authorization", login)
 	}
 	recorder := httptest.NewRecorder()
-	handler(token, nil, slog.New(slog.NewTextHandler(io.Discard, nil))).ServeHTTP(recorder, request)
+	handler(token, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil))).ServeHTTP(recorder, request)
 	return recorder.Code, recorder.Body.String()
 }
 

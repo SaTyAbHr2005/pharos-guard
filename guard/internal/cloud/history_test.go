@@ -110,3 +110,66 @@ func TestHistory(t *testing.T) {
 		t.Error("history was stored as if it were live")
 	}
 }
+
+// A vendor that never asks: the detectors see everything, and a call keeps its input.
+func TestHistoryOfAWatchedVendor(t *testing.T) {
+	s := start(t)
+	s.connector.ID, s.connector.Watched = "chatgpt_logs", true
+	body := pastBody(t, s.tenant, func(b map[string]any) {
+		b["messages"] = []any{
+			map[string]any{"id": "m1", "role": "user", "created_at": "2026-12-01T09:00:00Z", "content": "this is personal_data"},
+			map[string]any{"id": "m2", "role": "assistant", "created_at": "2026-12-01T09:00:01Z", "content": []any{
+				map[string]any{"type": "tool_use", "id": "t1", "name": "drive", "input": map[string]any{"q": "personal_data and " + secret}, "tool_info": map[string]any{"type": "third_party", "toolset_name": "drive"}},
+			}},
+			map[string]any{"id": "m3", "role": "user", "created_at": "2026-12-01T09:00:02Z", "content": []any{
+				map[string]any{"type": "tool_result", "tool_use_id": "t1", "content": "confidential_data"},
+			}},
+		}
+	})
+	read := func() ([]contracts.Event, error) {
+		from, err := ReadConversation(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found, err := s.History(t.Context(), from)
+		var events []contracts.Event
+		for _, data := range found {
+			var one contracts.Event
+			if json.Unmarshal(data, &one) != nil {
+				t.Errorf("%s", data)
+			}
+			events = append(events, one)
+		}
+		return events, err
+	}
+	events, err := read()
+	if err != nil || len(events) != 3 {
+		t.Fatalf("%d events, %v", len(events), err)
+	}
+	for i, want := range [][]string{{"personal_data"}, {"personal_data", "secret"}, {"confidential", "untrusted_content"}} {
+		one := events[i]
+		for _, label := range want {
+			if !slices.Contains(one.Labels, label) {
+				t.Errorf("%d has the labels %v", i, one.Labels)
+			}
+		}
+		if len(one.Findings) == 0 || one.Agent.Connector != "chatgpt_logs" || one.Verdict != nil {
+			t.Errorf("%d: %+v", i, one)
+		}
+	}
+	if *events[1].ActionID != *events[2].ActionID || *events[1].Tool.MCPServer != "unverified:drive" {
+		t.Errorf("%+v", events[1])
+	}
+	for _, parts := range s.server.asked {
+		for _, part := range parts {
+			if strings.Contains(part.Text, secret) {
+				t.Error("the detectors got a secret")
+			}
+		}
+	}
+	// Nobody may take a text that was not looked at for a clean one.
+	s.server.away = true
+	if events, err := read(); !errors.Is(err, ErrDetectors) || events != nil {
+		t.Errorf("%d events, %v", len(events), err)
+	}
+}

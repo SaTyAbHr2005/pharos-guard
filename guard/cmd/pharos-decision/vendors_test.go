@@ -489,8 +489,10 @@ func TestVendorSettings(t *testing.T) {
 }
 
 func TestHistoryNeedsTheToken(t *testing.T) {
-	if code, _ := ask(t, "POST", "/v1/claude-enterprise/history", "", nil); code != 401 {
-		t.Errorf("%d", code)
+	for _, path := range []string{"claude-enterprise", "chatgpt-logs"} {
+		if code, _ := ask(t, "POST", "/v1/"+path+"/history", "", nil); code != 401 {
+			t.Errorf("%s: %d", path, code)
+		}
 	}
 	if code, _ := ask(t, "POST", "/v1/claude-enterprise/history", "Bearer "+token, []byte(`{}`)); code != 503 {
 		t.Errorf("without settings: %d", code)
@@ -499,7 +501,7 @@ func TestHistoryNeedsTheToken(t *testing.T) {
 	asked := httptest.NewRequestWithContext(t.Context(), "POST", "/v1/claude-enterprise/history", strings.NewReader(`{"tenant_id":"`+privateText+`"}`))
 	asked.Header.Set("Authorization", "Bearer "+token)
 	recorder := httptest.NewRecorder()
-	handler(token, v.core, v.log).ServeHTTP(recorder, asked)
+	handler(token, v.core, v.studio, v.log).ServeHTTP(recorder, asked)
 	if recorder.Code != 422 || strings.Contains(recorder.Body.String(), privateText) {
 		t.Errorf("%d %s", recorder.Code, recorder.Body.String())
 	}
