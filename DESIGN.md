@@ -179,6 +179,7 @@ The main screen.
 
 - The device is "In the cloud of the vendor", and there is no ID of a computer. The server says it (`in_cloud`), and the name of the app never decides it. When an older server does not say it, the place is called "Device" and shows the ID.
 - **What was read afterwards never looks like it was checked.** Each such step says "Read afterwards. Nobody could stop it". When all steps on the page are like that, a box on `sunken` at the top says it once, the steps do not repeat it, and the sentence does not say that no stop is recorded.
+- **Where Pharos only reads the records of an agent** (`only_watched`), the box says "Pharos can only watch this agent. It cannot stop anything that it does." There is no button to stop it, the page of stops and the policy editor do not offer it, and nothing says that another session could show a decision.
 - A stopped message says that it comes again with each new message, until the person edits it or starts a new conversation.
 - A stopped tool call says that the app runs all calls of an answer or none. A call that was fine and did not run because of another one says "Did not run". It is not counted as stopped, and cannot be reported.
 
@@ -528,6 +529,7 @@ One block for each connector: its name, one sentence about what its level means,
 - **Does it work** is one line with a sign: "Requests arrive.", "Nothing has come for 14 hours." after 6 hours, or "Nothing has come yet.". It never says "protected". A silence also says that nobody may have worked.
 - **What to look at** has one entry on `asked-bg` for each thing that is wrong: what it is, what it means, and what to do. When there is none, the part is not there. No praise.
 - **What Pharos cannot see** is always there: whether the vendor lets requests through on a failure, and whether it only tries the checks out. It says where to look.
+- **A vendor that never asks**, such as ChatGPT Enterprise, has a block of its own: the eye and "Only watched. Pharos can see actions and cannot stop them.", when the records were read last, what to look at, and what Pharos cannot see. It has no numbers about requests and nothing about stops.
 - **Tools without a description** are the names that nobody described in `mcp_tools`, the most used first. After ten the list is closed. Each one opens to its line for `mcp_tools` and a button that copies it. **The line does not say what the tool does**, but `FILL THIS IN`, which the server refuses. So nobody publishes a guess. Letters outside of plain English are written as `\u202e` in the line. A server that the vendor has not checked says that anybody can use its name.
 
 ## 6. Motion

@@ -996,7 +996,7 @@ Both are only in the memory of the edge. When it starts again, there are more qu
 
 **Date:** 28 December 2026
 
-**Meaning:** what the Compliance API gives is stored as events with `imported`. They are in the sessions of a person and in the data map. They open no incident and are not used to test policies.
+**Meaning:** what a vendor gives from its records is stored as events with `imported`. They are in the sessions of a person and in the data map. They open no incident and are not used to test policies.
 
 **Why:** nobody could stop these actions, so a verdict would be made up. The same conversation can also be there from the live checks (F-19), and would count twice.
 
@@ -1066,8 +1066,25 @@ Both are only in the memory of the edge. When it starts again, there are more qu
 
 **Cost:** up to 1,000 answers in memory. This counts only for these two. In the terminal program, the same command with the same ID at another time is a new action, because something can have happened since then. In the app, an ID that came twice within a minute would get the old answer.
 
----
+## D-087: What nobody has checked goes through all detectors, or waits
 
+**Date:** 2 January 2027
+
+**Meaning:** ChatGPT Enterprise never asks Pharos, so its records are the only look at it. Each message, each input of an app and each answer goes to the detectors of the server, without the secrets in it. When they do not answer, the file is not done and is read again later. When they answer and could not look at all of it, they are asked up to four times. What is left then is counted, and the dashboard says it. The result is labels and findings in the sessions. **It opens no incident** (D-080).
+
+**Why:** otherwise a text that nobody looked at would look like a clean one.
+
+**Cost:** reading the records of a large company needs more power than importing them. While the detectors are away, records arrive later.
+
+## D-088: Pharos refuses a stop that would do nothing
+
+**Date:** 2 January 2027
+
+**Meaning:** for a session or an agent whose devices all stand for a vendor that Pharos can only watch, the server refuses a stop, and the dashboard does not offer one. The policy editor does not offer such an agent either. The vendor that a device stands for decides this (`devices.vendor`) and never the name of the app, because an app gives itself any name.
+
+**Why:** somebody who stops an agent in an emergency has to be able to trust it.
+
+---
 ## Open questions
 
 | ID | Question | Needed by | Suggested answer |

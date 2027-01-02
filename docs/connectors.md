@@ -840,7 +840,41 @@ The hooks of Codex are not read (Verified). Those of the desktop app are read on
 
 ## 10. ChatGPT Enterprise
 
-**Source:** [compliance platform](https://help.openai.com/en/articles/9261474-compliance-api-for-enterprise). Records are kept for 30 days, so they must be copied out continuously. The page describes no live blocking, so the level is `monitor_only`.
+**Sources**, all read on 2 January 2027: the [public reference](https://chatgpt.com/public/admin/api-reference) in version 2.5.56, the [help page](https://help.openai.com/en/articles/9261474-compliance-api-for-enterprise), the [guide for admins](https://learn.chatgpt.com/docs/enterprise/compliance-api) and the vendor's own [download script](https://developers.openai.com/downloads/compliance-api/download_compliance_files.sh). Everything here is **Verified** and nothing is Tested, because there was no ChatGPT Enterprise account (Q-4). The connector ID is `chatgpt_logs`.
+
+**The level is `monitor_only`.** These pages describe files with records and nothing that could stop an action. The guide also names hooks that an admin can set up for some agents in the cloud. What they can do was not looked at (F-27).
+
+| Topic | Fact |
+|---|---|
+| Who gets it | Workspaces of ChatGPT Enterprise and Edu |
+| Key | An Admin key, sent as `Authorization: Bearer`. A key can have the right to read each kind by itself: `chatgpt.enterprise.compliance_logs_platform.conversation_message.read`, and the same with `app_log` and `codex_log` |
+| List | `GET https://api.chatgpt.com/v1/compliance/workspaces/{workspace}/logs` with `event_type`, `after`, `before` and `limit` (1 to 100). Sorted by `end_time`. The answer has `data`, `has_more` and `last_end_time`, and each file has `id`, `event_type`, `end_time`, `file_name`, `file_size` and `file_sha256` |
+| `after` | Files whose `end_time` is strictly later. Two files with the same time at the border of a page would be lost, so Pharos goes back one second |
+| File | `GET .../logs/{id}` answers 307 with an address at another host, which counts for a short time. **The key must not go there** |
+| Content | One JSON object in each line. A file holds about 10 minutes and normally at most 15 MB |
+| Time | 99 of 100 records are in a file within 30 minutes. A late one can be in a later file |
+| Twice | A record can come more than once. `event_id` stays the same. A message comes again, with the same `message.id`, when something about it changes |
+| How long | 30 days. Nobody can ask for older ones, except by writing to the vendor's support |
+| Who | `actor` with `type`. `ACCOUNT_USER` has `user_id` and `user_email`. An `AGENT` can name the person in `agent_runtime.delegator` |
+| Too many requests | 429, with `Retry-After` in seconds. No number is named |
+
+**What Pharos reads**
+
+| Kind | Becomes |
+|---|---|
+| `CONVERSATION_MESSAGE` of a person | A message, with the names of its files. What is in a file is not in the records |
+| The same of the model | Only its `tools_used`, each as one action with an unknown effect. The answer itself is not kept, as with every other agent |
+| `APP_LOG` | One action for each use of an app. The request and the answer have no ID in common, so an answer belongs to the oldest open request to the same app in the conversation. When a file ends between the two, they are two steps |
+| `CODEX_LOG`: `PROMPT_SENT`, `TOOL_CALL_COMPLETED`, `TOOL_CALL_FAILED`, `APP_MCP_CALL` and `APP_MCP_RESULT` | Messages and actions, when the company switches it on. What Codex did on a computer with Pharos is then there twice |
+
+The name of an app is only a name (D-079), so its server is `unverified:` and the name. A company can describe it in `mcp_tools`.
+
+**Known gaps**
+
+- Chats that a person has locked are in the records too, and so in Pharos.
+- Agent traces, and the kinds about settings and sign-ins, are not read.
+- Nobody looks for orders in the answers of apps, because that takes seconds for each text and nothing could be stopped.
+- Which names the tools in `CODEX_LOG` have is not written down, so their effect is unknown.
 
 ---
 
@@ -892,6 +926,8 @@ Answer each one before the code that needs it. Then update the section above, ch
 | F-23 | GitHub Copilot: do hooks in `policy.d` run, also in a repository with `disableAllHooks`, and can a person without admin rights avoid them? | Install once as an administrator and try | A level above `partly_protected` cannot be reached, so only the facts |
 | F-24 | GitHub Copilot: does it all hold with a real account and model, in VS Code, and when the person answers the question of a hook? | A free account, one session in the terminal and one in VS Code | Saying in the README that VS Code is covered |
 | F-25 | Desktop app of Grok Build, the old Cursor: does the connector work in it? What are the fields of its tools, does it accept `{}`, and which shell runs commands on Windows? | A free account and the test in section 9 | Trusting `cursor` |
+| F-26 | ChatGPT Enterprise: do the records look like the reference says? Is a message of ChatGPT Work in `CONVERSATION_MESSAGE` and also in `CODEX_LOG`? Which values does `tools_used` have? | A real workspace, and the names in the dashboard | Saying in the README that it works |
+| F-27 | ChatGPT Enterprise: can the hooks for cloud agents stop an action, and for which agents? | The vendor's page about them, then a real workspace | A level above `monitor_only` |
 
 ## 13. Chat services
 

@@ -165,6 +165,10 @@ Pharos sees prompts, commands and private data, so attackers will want it. This 
 | T-134 | Grok Build cuts a long input, or writes a result as numbers, and hides something from Pharos | A call with a cut input is stopped. Numbers are turned back into text before the search | M25 |
 | T-135 | Somebody works with Grok Build in a folder that they do not trust there, and no hook runs | Installing says so. **Nothing stops it**, because Grok Build does not start Pharos | M25 |
 | T-136 | Cursor does something else than its page says, and the connector lets an action through | Every hook has `failClosed`, and a call that Pharos cannot read is stopped. Installing says that nobody tried it in the app. **Nothing else before the test in F-25** | M25 |
+| T-137 | Somebody believes that Pharos can stop ChatGPT | Its level is "Only watched" on every screen, the server refuses a stop for it, and the policy editor does not offer it (D-088) | M26 |
+| T-138 | Records get lost without anybody noticing, for example while the program was off | It goes on where it was, tries a broken file again in each run, and says when it was off for longer than the 30 days that the vendor keeps | M26 |
+| T-139 | The key for the log files goes to the host where the files are, or a file comes from inside the company | The key only goes to one fixed address. Another client without a key gets the file, only with https and only from a host with a public name. Size and checksum have to fit | M26 |
+| T-140 | The key for the log files leaks | It is only in the file of one worker. The guide asks for a key with the three rights that are needed. **Whoever has it can read every conversation of the last 30 days** | M26 |
 
 When a module adds a new way in, add a row here.
 

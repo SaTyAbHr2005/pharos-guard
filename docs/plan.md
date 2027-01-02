@@ -70,7 +70,7 @@ Values: `Not started`, `In progress`, `Blocked: <reason>`, `Done <date>`.
 | M23 | [Claude apps for Enterprise](#m23-claude-apps-for-enterprise) | M22 | Done 28 December 2026 |
 | M24 | [Copilot Studio](#m24-copilot-studio) | M23 | Done 29 December 2026 |
 | M25 | [GitHub Copilot and Cursor](#m25-github-copilot-and-cursor) | M22 | In progress |
-| M26 | [ChatGPT Enterprise logs](#m26-chatgpt-enterprise-logs) | M22 | Not started |
+| M26 | [ChatGPT Enterprise logs](#m26-chatgpt-enterprise-logs) | M22 | Done 2 January 2027 |
 | M27 | [Agent libraries](#m27-agent-libraries) | M22 | Not started |
 | M28 | [Browser extension](#m28-browser-extension) | M22 | Not started |
 | M29 | [Company integration](#m29-company-integration) | M22 | Not started |
@@ -758,18 +758,20 @@ A connector tested only against a simulator must say so in the README.
 
 **Goal:** include ChatGPT Enterprise in the history, clearly marked as monitor only.
 
-**Depends on:** M22. **Answer first:** Q-4. **Read first:** connectors section 10.
+**Depends on:** M22. It was started on 2 January 2027, while M22 only waited for the test with people. **Answer first:** Q-4. **Read first:** connectors section 10.
 
 **Tasks**
 
-- [ ] M26.1 Read the source page in full and build a simulator
-- [ ] M26.2 Copy records continuously, and continue after a stop without gaps
-- [ ] M26.3 Run detection on the records afterwards
+- [x] M26.1 Read the source page in full and build a simulator
+- [x] M26.2 Copy records continuously, and continue after a stop without gaps
+- [x] M26.3 Run detection on the records afterwards
 
 **Done when**
 
 - Stopping the importer for a day loses nothing.
 - No screen suggests that Pharos can block ChatGPT.
+
+**Proof (2 January 2027):** `server/tests/test_vendor_logs.py` stops the importer for a day of 144 files and misses nothing, with pages of 1, 3 and 100 files. `test_live_vendors.py` has the whole way with the real services, and there the server refuses a stop. `dashboard/browser/vendors.spec.ts` looks at the screens. All of it was with a pretend ChatGPT (F-26).
 
 ## M27: Agent libraries
 

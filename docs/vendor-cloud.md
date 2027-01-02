@@ -82,8 +82,8 @@ Pharos does not know what a tool of a connector does, so it asks for approval be
 A worker can also read past conversations, and learn from the vendor which requests went through unchecked. Then an incident opens. **Without the history, nobody notices such a gap.**
 
 1. Make a key for the Compliance API that can only read: `read:compliance_activities` and `read:compliance_user_data`.
-2. Copy `deploy/history.example.json` to a place outside of the repository, fill it in, and name it in `PHAROS_HISTORY_FILE`. `days` says how far back the first run goes.
-3. Start the worker: `py -3.11 -m pharos_server.workers.vendor_history`. With Compose it is the profile `history`.
+2. Copy `deploy/history.example.json` to a place outside of the repository, take out `chatgpt_logs` when you do not use it, fill in the rest, and name it in `PHAROS_HISTORY_FILE`. `days` says how far back the first run goes.
+3. Start the worker: `py -3.11 -m pharos_server.workers.vendor_records`. With Compose it is the profile `history`.
 
 **This key can read every conversation of the company.** Give it only to this worker, and never to the program on the internet. Talk to the people who look after privacy first: the history shows what was written before anybody knew about Pharos. Steps that were read afterwards are marked in the dashboard, because nobody could have stopped them.
 
@@ -92,6 +92,18 @@ A worker can also read past conversations, and learn from the vendor which reque
 The vendor names an account and an email address. When exactly one person of your company's login has this address, it is this person. **So the login service has to check addresses, or forbid that people change them.** Until somebody has signed in to Pharos once, the account is a person of its own, and what came before stays there. An export or a deletion for the person does not include it then.
 
 Who was deleted in Pharos and still uses the vendor is somebody new. Nothing from before comes back.
+
+# ChatGPT Enterprise
+
+With this, what people do in ChatGPT Enterprise is in the history of Pharos. **Pharos can only watch it. It cannot stop anything there.** The facts are in [connectors.md](connectors.md#10-chatgpt-enterprise). Nobody has tried this with a real workspace yet.
+
+1. Talk to the people who look after privacy first. The records hold what everybody in the workspace writes, also in chats that a person has locked.
+2. In the OpenAI Admin Console, a workspace owner makes an Admin key for this workspace with **Custom** permissions. It needs to read conversation messages and app logs, and Codex logs when you want them. Nothing else.
+3. Copy `deploy/history.example.json` to a place outside of the repository. Take out `claude_enterprise` when you do not use it. Fill in the key and the ID of the workspace, and name the file in `PHAROS_HISTORY_FILE`. Leave `codex` off when your people use Codex with Pharos, because then it would be there twice.
+4. Start the worker: `py -3.11 -m pharos_server.workers.vendor_records`. With Compose it is the profile `history`. It also needs `pharos-decision` with the settings for vendors, and the detectors.
+5. Look at "Agents" in the dashboard. It says when the records were read last, and what is missing.
+
+**Do not leave it off for more than 30 days.** OpenAI deletes its files after that. A shorter stop loses nothing.
 
 # Microsoft Copilot Studio
 

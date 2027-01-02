@@ -1175,7 +1175,7 @@ A stop is `{ "stop_id", "kind", "session_id", "user": { "id", "name" } or null, 
 | `session` | One session of one person, with all sub-agents. Needs `session_id` and `user_id`. For an agent that only uses the gateway, a session ends when the gateway starts again. Then stop the agent |
 | `agent` | One agent, such as `claude_code`. With `user_id` for one person, and without it for the whole company |
 
-- `POST /stops` takes `{ "kind", "session_id", "user_id", "agent", "reason", "incident_id" }`. The reason has 10 to 300 characters. The last one is optional, and the stop then appears in the history of the incident.
+- `POST /stops` takes `{ "kind", "session_id", "user_id", "agent", "reason", "incident_id" }`. The reason has 10 to 300 characters. The last one is optional, and the stop then appears in the history of the incident. For an agent that Pharos can only watch, the answer is 422 (D-088).
 - **What is stopped does nothing any more**: every tool call and every message of the person is denied, reading too. Only self-protection comes first. An approval, a policy, an exception or a cleaned version never changes this. A running command goes on, because nobody can take it back.
 - The verdict is `deny` with the reason `policy` and the policy ID `pharos.stop`. No approval is possible.
 - A stop has no end by itself. `POST /stops/{id}/lift` takes `{ "reason" }`.
@@ -1501,9 +1501,21 @@ The answers 401, 404, 409, 413, 422 and 503 have no content but `{ "title", "sta
 
 `organization` and `header` may be null. There are 1 to 3 secrets, so that a new one can be added before the old one goes. The file is read again when it changes. A broken file changes nothing and is logged.
 
-**History.** A worker reads the Compliance API for each company in `PHAROS_HISTORY_FILE`: `{ "<company ID>": { "claude_enterprise": { "key", "days", "chats", "local_sessions", "remote_sessions" } } }`. `days` (1 to 90) is how far the first run goes back, and the last three are true or false. **This key is in a file of its own, because the listener on the internet must never have it.** The worker sends conversations to `pharos-decision`, which turns them into events with `imported`. An event ID follows from the ID of the message, so reading twice changes nothing. **Who was deleted or forgotten does not come back:** a hash of the account stays in `vendor_gone` for 91 days, and nothing up to that moment is read again. Imported events open no incident and have no part in a test of a policy. The worker also reads the activities about the hook: a request that went through unchecked, or a stopped hook, opens the incident `gap.vendor_unchecked`.
+**History.** A worker reads the Compliance API for each company in `PHAROS_HISTORY_FILE`: `{ "<company ID>": { "claude_enterprise": { "key", "days", "chats", "local_sessions", "remote_sessions" }, "chatgpt_logs": { "key", "workspace", "days", "chats", "apps", "codex" } } }`. One of the two is enough. `days` (1 to 90, for `chatgpt_logs` 1 to 30) is how far the first run goes back. `workspace` is the ID at the vendor in small letters, and the others are true or false. **This key is in a file of its own, because the listener on the internet must never have it.** The worker sends conversations to `pharos-decision`, which turns them into events with `imported`. An event ID follows from the ID of the message, so reading twice changes nothing. **Who was deleted or forgotten does not come back:** a hash of the account stays in `vendor_gone` for 91 days, and nothing up to that moment is read again. Imported events open no incident and have no part in a test of a policy. The worker also reads the activities about the hook: a request that went through unchecked, or a stopped hook, opens the incident `gap.vendor_unchecked`.
 
 `GET /vendors` answers `{ "vendors": [{ "vendor", "last_request_at", "last_verdict_ms", "today": { "requests", "denied", "refused", "unknown_types", "late" }, "tools_unknown": [{ "server", "tool", "count" }], "history": { "last_run_at", "problem", "events" } }] }`. `today` is the day in UTC. `late` counts answers that came too late for the vendor. `history` is null when it was never on. After it was switched off, its last run stays there. `tools_unknown` has at most 50 names without a line in `mcp_tools`, so that an admin can add them.
+
+### ChatGPT Enterprise
+
+Nobody asks the listener here. The same worker as for the history above reads the log files of the vendor (connectors, section 10), and the connector is `chatgpt_logs`. `agent.product` is `chatgpt`, `chatgpt_work` or `chatgpt_codex`.
+
+- **A file is done only when all its events are in the queue.** For each kind the worker keeps `after` (the end of the newest file), `done` (the files of the last two hours), `missing` (those that could not be read) and `missed` (what will never come, or was not looked at completely). Each run first tries the missing ones again, and then goes back two hours in the list.
+- After three files in a row that cannot be read, the rest waits for the next run. One bad file holds up nothing.
+- An event ID follows from the ID of the record. For a message it follows from the message and its text, so the same message twice is one event, and a changed text is a new one.
+- What is in no conversation goes into one session for each person and day.
+- `problem` in `GET /vendors` says for a week what was missed, and which days are lost when nobody has read for more than 30 days.
+- `days` counts only for the first run. After a stop, everything that is new comes in, as far as the company keeps events.
+- `GET /sessions/{id}` and the agents in `GET /overview` have `only_watched`. It is true when Pharos can only read what an agent did.
 
 ### Copilot Studio
 
@@ -1557,6 +1569,7 @@ There are 1 to 3 audiences and 1 to 10 apps.
 | Endpoint | Takes | Answers |
 |---|---|---|
 | `POST /v1/claude-enterprise/history` | `{ "tenant_id", "session": { "id", "surface" }, "person": { "user_id", "device_id", "groups" }, "messages" }`: at most 1,000 messages, each `{ "id", "role", "created_at", "content" }` in the shape of a chat of the Compliance API | `{ "events" }` without `device_sequence` |
+| `POST /v1/chatgpt-logs/history` | The same, and a `tool_result` can have `tool_info` like a call | The same, for records that nobody has checked (D-087): all of it goes to the detectors, and a call and its answer are two events with one `action_id`. `unchecked` says how many things the detectors could not look at completely. Without an answer of the detectors it is 503 |
 
 **Requests of `pharos-decision` to the API**, with a token of its own (`PHAROS_VENDOR_TOKEN`). They are not for devices or people. **They are outside of `/api/v1`, like the health checks,** so a reverse proxy that passes on only `/api/v1` keeps them inside.
 

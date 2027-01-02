@@ -279,8 +279,8 @@ The same [15 scenarios](docs/testing.md#5-stage-1-scenarios) ran through all eig
 ## Planned agents
 
 - **Works now:** Claude Code, OpenAI Codex, GitHub Copilot CLI, Grok Build in the terminal, any agent that uses MCP, and agents built in Python, including with LangChain and LangGraph.
-- **Built, but never tried with a real account:** Cursor, Claude apps for Enterprise and Microsoft Copilot Studio.
-- **Later:** ChatGPT Enterprise (history only), OpenAI Agents SDK and AI chat websites.
+- **Built, but never tried with a real account:** Cursor, Claude apps for Enterprise, Microsoft Copilot Studio and ChatGPT Enterprise. In ChatGPT, Pharos can only read afterwards what happened. **It cannot stop anything there.**
+- **Later:** OpenAI Agents SDK and AI chat websites.
 
 What each one lets Pharos see and stop is listed in [connector facts](docs/connectors.md).
 

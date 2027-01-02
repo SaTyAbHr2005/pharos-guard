@@ -78,6 +78,7 @@ The last column says which module adds each command. A command exists only when 
 | How many incidents each task of the pretend company makes | `py -3.11 -m pytest tests/test_incidents.py -s` in `testbed/`. About 45 seconds. It needs Go | M20 |
 | From an attack to one incident, its evidence and the stop | `py -3.11 -m pytest server/tests/live/test_edge.py -m live -k incident_from`, with Docker and Go | M20 |
 | A pretend vendor cloud and the real services | `py -3.11 -m pytest server/tests/live/test_live_vendors.py -m live`, with Docker and Go. About two minutes | M23 |
+| The log files of a pretend ChatGPT Enterprise | `py -3.11 -m pytest server/tests/test_vendor_logs.py`, a few seconds. The whole way with the real services is in `test_live_vendors.py` | M26 |
 | A pretend Copilot Studio with a pretend Microsoft Entra | `py -3.11 -m pytest server/tests/live/test_live_studio.py -m live`, with Docker and Go. About 40 seconds | M24 |
 | The listener for vendor clouds with a real PostgreSQL | `go test ./internal/cloud ./cmd/pharos-decision` in `guard/`. `PHAROS_TEST_POSTGRES` names an own database with "test" in its name and a user that may make roles. Without it, these tests are skipped | M23 |
 | Its speed, and 64 MiB of tiny blocks | The same with `PHAROS_LOAD=1` and `-run 'TestLoad\|TestStudioLoad\|TestTinyBlocks' -v`. The [results](benchmarks/vendor-cloud.md) | M23 |
