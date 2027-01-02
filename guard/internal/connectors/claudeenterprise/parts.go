@@ -260,7 +260,11 @@ func (c *collector) link() {
 		if found && one.name == "" {
 			one.name = call.name
 		}
-		c.list[one.at].Tool = toolOf(one.name, one.id, jsontext.Value(`{}`), one.info)
+		tool := toolOf(one.name, one.id, jsontext.Value(`{}`), one.info)
+		if tool.Kind != "mcp_tool" { // without its call, nobody knows what a known tool got
+			tool = toolOf(one.name, one.id, jsontext.Value(`{}`), nil)
+		}
+		c.list[one.at].Tool = tool
 	}
 }
 

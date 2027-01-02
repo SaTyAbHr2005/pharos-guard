@@ -17,8 +17,9 @@ func history(w http.ResponseWriter, r *http.Request, core *cloud.Core, body []by
 	}
 	conversation, err := cloud.ReadConversation(body)
 	var events []jsontext.Value
+	unchecked := 0
 	if err == nil {
-		events, err = core.History(r.Context(), conversation)
+		events, unchecked, err = core.History(r.Context(), conversation)
 	}
 	switch {
 	case errors.Is(err, cloud.ErrHistory):
@@ -31,9 +32,10 @@ func history(w http.ResponseWriter, r *http.Request, core *cloud.Core, body []by
 		log.Error("a history cannot be turned into events")
 		answer(w, http.StatusInternalServerError, problem{"Something went wrong.", http.StatusInternalServerError})
 	default:
-		log.Info("read a history", "messages", len(conversation.Messages), "events", len(events))
+		log.Info("read a history", "messages", len(conversation.Messages), "events", len(events), "unchecked", unchecked)
 		answer(w, http.StatusOK, struct {
-			Events []jsontext.Value `json:"events"`
-		}{events})
+			Events    []jsontext.Value `json:"events"`
+			Unchecked int              `json:"unchecked"`
+		}{events, unchecked})
 	}
 }

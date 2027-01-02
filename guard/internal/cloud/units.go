@@ -435,7 +435,7 @@ func (a *asking) detect(ctx context.Context) {
 			}
 		}
 	}
-	a.sendAll(ctx, all.list, a.timeout()) // what has no answer counts as not checked
+	a.sendAll(ctx, all.list, a.timeout(), 1) // what has no answer counts as not checked
 	a.waitForOrders(ctx)
 }
 
@@ -465,7 +465,8 @@ func (q *questions) add(one *unit, field, text string) {
 }
 
 // sendAll sends the questions and hands out the answers. It returns why some have none.
-func (a *asking) sendAll(ctx context.Context, all []*question, timeout time.Duration) []error {
+// An answer that is not complete is asked for again, up to this many tries.
+func (a *asking) sendAll(ctx context.Context, all []*question, timeout time.Duration, tries int) []error {
 	var work sync.WaitGroup
 	places := make(chan struct{}, maxAsking)
 	answers, problems := make([]contracts.DetectAnswer, len(all)), make([]error, len(all))
@@ -479,6 +480,16 @@ func (a *asking) sendAll(ctx context.Context, all []*question, timeout time.Dura
 			}
 			defer func() { <-places }()
 			seen, err := a.server.Look(ctx, a.tenant, a.who.DeviceID, timeout, one.parts)
+			for range tries - 1 {
+				if err == nil && seen.Complete || ctx.Err() != nil {
+					break
+				}
+				select {
+				case <-time.After(pastPause):
+				case <-ctx.Done():
+				}
+				seen, err = a.server.Look(ctx, a.tenant, a.who.DeviceID, timeout, one.parts)
+			}
 			if err != nil {
 				a.log.Warn("the detectors did not answer", "company", a.tenant, "error", err)
 				seen, problems[i] = contracts.DetectAnswer{}, err

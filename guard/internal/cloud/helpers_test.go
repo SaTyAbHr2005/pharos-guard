@@ -222,6 +222,7 @@ func (s *pretendStore) AddTally(_ context.Context, _, _ string, one tally, _ fun
 type pretendServer struct {
 	lock    sync.Mutex
 	away    bool
+	partly  int   // so many answers that are not complete
 	refuses error // each request for an approval
 	asked   [][]contracts.DetectPart
 	effects []contracts.Effect
@@ -244,6 +245,10 @@ func (s *pretendServer) Look(ctx context.Context, _, device string, _ time.Durat
 	s.asked = append(s.asked, parts)
 	if s.away || device == "" {
 		return contracts.DetectAnswer{}, errors.New("no answer")
+	}
+	if s.partly > 0 {
+		s.partly--
+		return contracts.DetectAnswer{}, nil
 	}
 	answer := contracts.DetectAnswer{Complete: true, Effects: s.effects}
 	for _, part := range parts {

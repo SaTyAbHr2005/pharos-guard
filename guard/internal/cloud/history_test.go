@@ -46,7 +46,7 @@ func TestHistory(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		found, err := s.History(t.Context(), from)
+		found, _, err := s.History(t.Context(), from)
 		var events []contracts.Event
 		for _, data := range found {
 			var one contracts.Event
@@ -126,12 +126,14 @@ func TestHistoryOfAWatchedVendor(t *testing.T) {
 			}},
 		}
 	})
+	unchecked := 0
 	read := func() ([]contracts.Event, error) {
 		from, err := ReadConversation(body)
 		if err != nil {
 			t.Fatal(err)
 		}
-		found, err := s.History(t.Context(), from)
+		found, left, err := s.History(t.Context(), from)
+		unchecked = left
 		var events []contracts.Event
 		for _, data := range found {
 			var one contracts.Event
@@ -167,6 +169,19 @@ func TestHistoryOfAWatchedVendor(t *testing.T) {
 			}
 		}
 	}
+	if unchecked != 0 {
+		t.Errorf("%d were not looked at", unchecked)
+	}
+	// An answer that is not complete is asked for again, and then it is counted.
+	s.server.partly = 2
+	if events, err := read(); err != nil || len(events[0].Findings) == 0 || unchecked != 0 {
+		t.Errorf("%v, %d were not looked at", err, unchecked)
+	}
+	s.server.partly = 1000
+	if events, err := read(); err != nil || len(events) != 3 || unchecked != 3 {
+		t.Errorf("%v, %d were not looked at", err, unchecked)
+	}
+	s.server.partly = 0
 	// Nobody may take a text that was not looked at for a clean one.
 	s.server.away = true
 	if events, err := read(); !errors.Is(err, ErrDetectors) || events != nil {

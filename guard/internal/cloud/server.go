@@ -129,8 +129,9 @@ func (s *Server) post(ctx context.Context, path string, question any) ([]byte, e
 	if err != nil || len(data) > maxAnswer {
 		return nil, errors.New("the answer of the API is too late or too large")
 	}
-	if response.StatusCode == http.StatusTooManyRequests {
-		return nil, errBusy
+	switch response.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusRequestTimeout, http.StatusTooManyRequests:
+		return nil, errBusy // it is about this server and not about the question
 	}
 	if response.StatusCode >= 400 && response.StatusCode < 500 {
 		return nil, fmt.Errorf("%w with %d", errRefused, response.StatusCode)

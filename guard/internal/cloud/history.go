@@ -19,6 +19,8 @@ import (
 const (
 	maxHistory = 1000             // messages of one request
 	pastTime   = 20 * time.Second // for the detectors. Nobody waits for old messages
+	pastTries  = 4
+	pastPause  = 250 * time.Millisecond
 )
 
 // ErrHistory means that a request with history does not have the right form.
@@ -43,22 +45,23 @@ type Conversation struct {
 }
 
 // History turns what already happened into events. Nobody could stop anything, so there
-// is no verdict (D-080). The same messages always give the same IDs.
-func (c *Core) History(ctx context.Context, from Conversation) ([]jsontext.Value, error) {
+// is no verdict (D-080). The same messages always give the same IDs. The number says how
+// many things the detectors could not look at completely.
+func (c *Core) History(ctx context.Context, from Conversation) ([]jsontext.Value, int, error) {
 	if !strings.HasPrefix(from.TenantID, "ten_") || !strings.HasPrefix(from.Person.UserID, "usr_") || !strings.HasPrefix(from.Person.DeviceID, "dev_") ||
 		!ids.Valid(from.TenantID) || !ids.Valid(from.Person.UserID) || !ids.Valid(from.Person.DeviceID) || from.Session.ID == "" || len(from.Messages) > maxHistory {
-		return nil, ErrHistory
+		return nil, 0, ErrHistory
 	}
 	now, err := c.rules(ctx, from.TenantID)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	a := c.newAsking(from.TenantID, vendor.Frame{}, now)
 	a.who = person{from.Person.UserID, from.Person.DeviceID, groupsOf(from.Person.Groups)}
 	a.frame.SessionID, a.frame.Product = from.Session.ID, productOf(from.Session.Surface)
 	// The vendor's documents do not say if this is the ID of a live request (F-19).
 	if a.session, err = ids.From("ses", from.TenantID, c.connector.ID, "history", from.Session.ID); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	answered := map[string]bool{} // the calls with an answer in here
@@ -79,7 +82,7 @@ func (c *Core) History(ctx context.Context, from Conversation) ([]jsontext.Value
 	for _, one := range from.Messages {
 		at, err := time.Parse(time.RFC3339Nano, one.CreatedAt)
 		if err != nil || one.ID == "" || at.Year() < 2000 || at.Year() > 2099 {
-			return nil, ErrHistory
+			return nil, 0, ErrHistory
 		}
 		for _, unit := range conversation(one.Parts, 0) {
 			if unit.kind == ran && !c.connector.Watched && unit.tool.VendorCallID != nil && answered[*unit.tool.VendorCallID] {
@@ -91,12 +94,12 @@ func (c *Core) History(ctx context.Context, from Conversation) ([]jsontext.Value
 			a.lookAtPast(unit)
 		}
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
 	if c.connector.Watched {
 		if err := a.detectPast(ctx); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
 	found, known := []jsontext.Value{}, []string{}
@@ -105,25 +108,31 @@ func (c *Core) History(ctx context.Context, from Conversation) ([]jsontext.Value
 		known = union(known, labels)
 		event.OccurredAt = one.at.UTC().Format(timeFormat)
 		if event.EventID, err = pastID("evt", one.at, from.TenantID, c.connector.ID, from.Session.ID, one.message, strconv.Itoa(one.place)); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if one.action == "" { // the vendor gave this part no ID
 			if one.action, err = ids.From("act", event.EventID); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		}
 		for i := range event.Findings {
 			if event.Findings[i].FindingID, err = pastID("fnd", one.at, event.EventID, strconv.Itoa(i)); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		}
 		data, err := withoutSequence(event)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		found = append(found, data)
 	}
-	return found, ctx.Err()
+	unchecked := 0
+	for _, one := range a.units {
+		if !one.seen.Complete {
+			unchecked++
+		}
+	}
+	return found, unchecked, ctx.Err()
 }
 
 // lookAtPast does for an old message what needs no server.
@@ -159,10 +168,13 @@ func (a *asking) detectPast(ctx context.Context) error {
 			for _, text := range one.texts {
 				all.add(one, textField, text)
 			}
+			for i, file := range one.files {
+				all.add(one, "/files/"+strconv.Itoa(i), file.Text)
+			}
 		}
 	}
-	for _, err := range a.sendAll(ctx, all.list, longestTime) {
-		// What the API refuses, it refuses each time. The log has it.
+	for _, err := range a.sendAll(ctx, all.list, longestTime, pastTries) {
+		// What the API refuses, it refuses each time. It counts as not looked at.
 		if err != nil && (!errors.Is(err, errRefused) || errors.Is(err, errBusy)) {
 			return ErrDetectors
 		}
